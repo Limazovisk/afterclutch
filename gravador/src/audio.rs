@@ -514,13 +514,39 @@ mod process_loopback {
     }
 }
 
+/// O máximo que a Twitch aceita.
+const SOM_DA_LIVE: u32 = 160_000;
+
+/// Um tom baixo e contínuo, para o teste de conexão.
+pub struct Tom {
+    aac: AacEncoder,
+    origem: i64,
+    pos: i64,
+}
+
+impl Tom {
+    pub fn novo(origem: i64) -> Result<Self> {
+        Ok(Self { aac: AacEncoder::new(SOM_DA_LIVE)?, origem, pos: 0 })
+    }
+
+    pub fn ate(&mut self, agora: i64, live: &crate::live::Live) -> Result<()> {
+        while self.origem + (self.pos + FRAME as i64) * SECOND / AUDIO_RATE as i64 <= agora {
+            let onda = |n: i64| ((n as f64 * 440.0 * std::f64::consts::TAU / AUDIO_RATE as f64).sin() * 900.0) as i16;
+            let pcm: Vec<i16> = (self.pos..self.pos + FRAME as i64).flat_map(|n| [onda(n); CH]).collect();
+            self.aac.encode(&pcm, self.origem + self.pos * SECOND / AUDIO_RATE as i64, &mut |p| live.som(p))?;
+            self.pos += FRAME as i64;
+        }
+        Ok(())
+    }
+}
+
 struct AacEncoder {
     mft: IMFTransform,
     output_size: u32,
 }
 
 impl AacEncoder {
-    fn new() -> Result<Self> {
+    fn new(bitrate: u32) -> Result<Self> {
         unsafe {
             let mft: IMFTransform = CoCreateInstance(&AACMFTEncoder, None, CLSCTX_INPROC_SERVER)?;
 
@@ -539,7 +565,7 @@ impl AacEncoder {
             output.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
             output.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, AUDIO_RATE)?;
             output.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, CH as u32)?;
-            output.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AUDIO_BITRATE / 8)?;
+            output.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, bitrate / 8)?;
             output.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?; // raw AAC frames
 
             mft.SetInputType(0, &input, 0)?;
@@ -719,7 +745,8 @@ fn session(
     pos: &mut i64,
 ) -> Result<()> {
     let tracks = cfg.tracks();
-    let mut encoders = tracks.iter().map(|_| AacEncoder::new()).collect::<Result<Vec<_>>>()?;
+    let mut encoders = tracks.iter().map(|_| AacEncoder::new(AUDIO_BITRATE)).collect::<Result<Vec<_>>>()?;
+    let mut da_live = live.map(|l| AacEncoder::new(SOM_DA_LIVE).map(|e| (l, e))).transpose()?;
     let mut sources = Sources { list: Vec::new(), failed: Vec::new() };
     sources.update_devices(cfg);
     sources.update_apps(cfg, &tracks);
@@ -776,13 +803,11 @@ fn session(
                 for (o, &m) in pcm.iter_mut().zip(&mix) {
                     *o = (m.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
                 }
-                encoder.encode(&pcm, pts, &mut |p| {
-                    // A primeira faixa é a mistura de tudo o que foi escolhido.
-                    if let Some(l) = live.filter(|_| i == 0) {
-                        l.som(&p);
-                    }
-                    ring.lock().push_audio(i, p)
-                })?;
+                // A primeira faixa é a mistura de tudo o que foi escolhido.
+                if let Some((l, e)) = da_live.as_mut().filter(|_| i == 0) {
+                    e.encode(&pcm, pts, &mut |p| l.som(p))?;
+                }
+                encoder.encode(&pcm, pts, &mut |p| ring.lock().push_audio(i, p))?;
             }
             *pos += FRAME as i64;
         }

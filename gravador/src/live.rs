@@ -1,21 +1,24 @@
-//! Transmissão ao vivo. PROTÓTIPO: só na versão de teste e só para um servidor neste PC.
+//! Transmissão ao vivo. Por enquanto, só o teste de conexão, que não coloca o canal no ar.
 //! A captura comprime a mesma imagem do clipe uma segunda vez, na taxa da live; aqui os pacotes de imagem e
-//! a faixa "Tudo" viram FLV, que o FFmpeg repassa por RTMP sem comprimir de novo.
+//! a faixa "Tudo" ganham o tempo da live e seguem por RTMP (`rtmp.rs`), direto deste programa.
 
 use crate::clock::{self, SECOND};
 use crate::mux;
 use crate::ring::Packet;
 use crate::rt::Mutex;
+pub use crate::rtmp::Falha;
+use crate::rtmp::{Destino, Rtmp};
+use serde_json::json;
 use std::collections::VecDeque;
-use std::io::Write;
-use std::os::windows::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Com a internet lenta, a fila passa disto e o que está nela é jogado fora: melhor pular do que atrasar.
 const FILA: i64 = 3 * SECOND;
+/// O servidor da Twitch que encaminha para o mais próximo (https://ingest.twitch.tv/ingests).
+const TWITCH: &str = "ingest.global-contribute.live-video.net";
 
 enum Item {
     Cabeca(Vec<u8>),
@@ -26,44 +29,65 @@ enum Item {
 pub struct Live {
     pub altura: u32,
     pub bitrate: u32,
-    endereco: String,
+    destino: Destino,
     fila: Mutex<VecDeque<Item>>,
     /// Depois de pular um trecho, só volta em um quadro inteiro.
     esperar_inteiro: AtomicBool,
-    filho: Mutex<Option<Child>>,
+    tcp: Mutex<Option<TcpStream>>,
+    /// Quando o servidor aceitou a live.
+    pub no_ar: Mutex<Option<Instant>>,
+    pub quadros: AtomicU64,
+    pub bytes: AtomicU64,
+    /// O maior tempo que um quadro esperou para sair, em milissegundos.
+    pub espera: AtomicU64,
     pub pulados: AtomicU64,
+    /// Quadros que a placa de vídeo não teve tempo de comprimir.
+    pub perdidos: AtomicU64,
 }
 
-/// Só neste PC: o protótipo não transmite para fora.
-fn permitido(e: &str) -> bool {
-    e.strip_prefix("rtmp://127.0.0.1:").is_some_and(|r| r.split('/').next().is_some_and(|p| p.parse::<u16>().is_ok()))
+/// Só no teste, `CORTA_LIVE=rtmp://127.0.0.1:<porta>/...` ou `rtmps://`: um servidor neste PC, nunca fora.
+fn local(e: &str) -> Option<Destino> {
+    let (seguro, r) = e.strip_prefix("rtmps://").map(|r| (true, r)).or_else(|| e.strip_prefix("rtmp://").map(|r| (false, r)))?;
+    let (porta, resto) = r.strip_prefix("127.0.0.1:")?.split_once('/')?;
+    let (app, nome) = resto.split_once('/')?;
+    Some(Destino { seguro, servidor: "127.0.0.1".into(), porta: porta.parse().ok()?, app: app.into(), nome: nome.into(), conferir: false })
+}
+
+pub fn de_mentira() -> Option<Destino> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    local(&std::env::var("CORTA_LIVE").ok()?)
+}
+
+/// O teste da Twitch: ela recebe e mede, mas o canal não aparece ao vivo.
+/// https://dev.twitch.tv/docs/video-broadcast/
+pub fn teste_na_twitch(chave: &str) -> Destino {
+    Destino { seguro: true, servidor: TWITCH.into(), porta: 443, app: "app".into(), nome: format!("{chave}?bandwidthtest=true"), conferir: true }
 }
 
 impl Live {
-    /// `CORTA_LIVE=rtmp://127.0.0.1:<porta>/...` liga a live de teste; `CORTA_LIVE_ALTURA`, 1080 ou 720.
+    /// A live da gravação. Só existe no teste, até o botão de entrar ao vivo ficar pronto.
     pub fn de_teste() -> Option<Arc<Self>> {
-        if !cfg!(debug_assertions) {
-            return None;
-        }
-        let endereco = std::env::var("CORTA_LIVE").ok()?;
-        if !permitido(&endereco) {
-            log!("live: endereco recusado, o prototipo so transmite para este PC");
-            return None;
-        }
         let altura = std::env::var("CORTA_LIVE_ALTURA").ok().and_then(|a| a.parse().ok()).unwrap_or(1080);
-        let bitrate = if altura > 720 { 6_000_000 } else { 4_500_000 };
-        Some(Arc::new(Self::nova(endereco, altura, bitrate)))
+        Some(Arc::new(Self::nova(de_mentira()?, altura)))
     }
 
-    fn nova(endereco: String, altura: u32, bitrate: u32) -> Self {
+    pub fn nova(destino: Destino, altura: u32) -> Self {
         Self {
             altura,
-            bitrate,
-            endereco,
+            // Com os 160 mil do som, fecha os 6000 kbps que a Twitch aceita.
+            bitrate: if altura > 720 { 5_840_000 } else { 4_340_000 },
+            destino,
             fila: Mutex::default(),
             esperar_inteiro: AtomicBool::new(true),
-            filho: Mutex::default(),
+            tcp: Mutex::default(),
+            no_ar: Mutex::default(),
+            quadros: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+            espera: AtomicU64::new(0),
             pulados: AtomicU64::new(0),
+            perdidos: AtomicU64::new(0),
         }
     }
 
@@ -90,34 +114,20 @@ impl Live {
         f.push_back(Item::Imagem(p));
     }
 
-    pub fn som(&self, p: &Packet) {
-        self.fila.lock().push_back(Item::Som(Packet { pts: p.pts, key: true, data: p.data.clone() }));
-    }
-
-    fn abrir(&self) -> std::io::Result<Child> {
-        let relato = std::fs::File::create(crate::ajustes::pasta().join("live.log"))?;
-        Command::new("ffmpeg")
-            .creation_flags(0x0800_0000)
-            .args(["-hide_banner", "-loglevel", "warning", "-nostats"])
-            // O começo do FLV já traz tudo: não espera para adivinhar o formato.
-            .args(["-probesize", "2000000", "-analyzeduration", "500000", "-f", "flv", "-i", "pipe:0"])
-            .args(["-c", "copy", "-flush_packets", "1", "-flvflags", "no_duration_filesize", "-rw_timeout", "10000000", "-f", "flv"])
-            .arg(&self.endereco)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(relato)
-            .spawn()
+    pub fn som(&self, p: Packet) {
+        self.fila.lock().push_back(Item::Som(p));
     }
 
     /// Envia até `parar`. Se a conexão cair, espera um pouco e liga de novo.
     pub fn run(&self, com_som: bool, parar: &AtomicBool) {
-        let mut cabeca = None;
         let mut espera = 1;
         while !parar.load(Relaxed) {
             let inicio = Instant::now();
-            match self.conexao(com_som, parar, &mut cabeca) {
+            match self.conexao(com_som, parar) {
                 Ok(()) => return,
-                Err(e) => log!("live: a conexao caiu depois de {:.1} s: {e}", inicio.elapsed().as_secs_f32()),
+                Err(Falha::Rede(e) | Falha::Recusada(e) | Falha::Caiu(e)) => {
+                    log!("live: a conexao caiu depois de {:.1} s: {}", inicio.elapsed().as_secs_f32(), self.sem_chave(&e))
+                }
             }
             if inicio.elapsed() > Duration::from_secs(20) {
                 espera = 1;
@@ -130,70 +140,90 @@ impl Live {
         }
     }
 
-    fn conexao(&self, com_som: bool, parar: &AtomicBool, cabeca: &mut Option<Vec<u8>>) -> std::io::Result<()> {
-        let mut filho = self.abrir()?;
-        let mut saida = filho.stdin.take().unwrap();
-        *self.filho.lock() = Some(filho);
-        // O que ficou parado durante a queda não interessa mais.
+    /// O servidor pode repetir a chave na resposta: ela não vai para o registro.
+    pub fn sem_chave(&self, t: &str) -> String {
+        let chave = self.destino.nome.split('?').next().unwrap_or("");
+        if chave.is_empty() { t.into() } else { t.replace(chave, "***") }
+    }
+
+    /// Uma conexão, do começo ao fim. Termina bem só quando mandam parar.
+    pub fn conexao(&self, com_som: bool, parar: &AtomicBool) -> Result<(), Falha> {
+        let mut r = Rtmp::abrir(&self.destino, |t| *self.tcp.lock() = Some(t))?;
+        *self.no_ar.lock() = Some(Instant::now());
+        // O que ficou parado antes de conectar não interessa mais.
+        let mut cabeca = None;
         {
             let mut f = self.fila.lock();
             f.retain(|i| matches!(i, Item::Cabeca(_)));
             self.esperar_inteiro.store(true, Relaxed);
         }
-        let mut flv = Flv::novo(com_som);
-        let r = (|| {
-            saida.write_all(&flv.buf)?;
-            let (mut quadros, mut bytes, mut aviso) = (0u64, 0u64, Instant::now());
-            while !parar.load(Relaxed) {
-                let Some(item) = self.fila.lock().pop_front() else {
-                    if self.filho.lock().as_mut().is_none_or(|f| !matches!(f.try_wait(), Ok(None))) {
-                        return Err(std::io::Error::other("o FFmpeg fechou"));
-                    }
-                    std::thread::sleep(Duration::from_millis(4));
-                    continue;
-                };
-                flv.buf.clear();
-                match item {
-                    Item::Cabeca(b) => *cabeca = Some(b),
-                    Item::Imagem(p) => {
-                        if flv.imagem(&p, cabeca.as_deref()) {
-                            let atras = (clock::now() - p.pts) / 10_000;
-                            log!("live: no ar, tempo zero em {}", agora_ms() - atras);
-                        }
-                        quadros += 1;
-                    }
-                    Item::Som(p) => flv.som(&p),
-                }
-                bytes += flv.buf.len() as u64;
-                saida.write_all(&flv.buf)?;
-                if aviso.elapsed() > Duration::from_secs(5) {
-                    let s = aviso.elapsed().as_secs_f32();
-                    log!("live: {:.1} quadros/s, {:.0} kbps, {} na fila, {} pulados", quadros as f32 / s, bytes as f32 / s / 125.0, self.fila.lock().len(), self.pulados.load(Relaxed));
-                    (quadros, bytes, aviso) = (0, 0, Instant::now());
-                }
-            }
-            Ok(())
-        })();
-        drop(saida);
-        self.fechar(if r.is_ok() { 1500 } else { 0 });
-        r
+        let fim = self.enviar(&mut r, com_som, parar, &mut cabeca);
+        // Uma conexão nova precisa dela outra vez.
+        if let Some(c) = cabeca {
+            self.fila.lock().push_front(Item::Cabeca(c));
+        }
+        // Com `parar`, um envio preso é cortado por `encerrar`: não é queda.
+        if fim.is_err() && !parar.load(Relaxed) {
+            *self.no_ar.lock() = None;
+            return fim.map_err(|e| Falha::Caiu(e.to_string()));
+        }
+        r.despedir(&self.destino.nome);
+        Ok(())
     }
 
-    /// Dá um tempo para o FFmpeg se despedir do servidor e encerra.
-    pub fn fechar(&self, ms: u64) {
-        let limite = Instant::now() + Duration::from_millis(ms);
-        loop {
-            let mut f = self.filho.lock();
-            let Some(c) = f.as_mut() else { return };
-            if !matches!(c.try_wait(), Ok(None)) || Instant::now() >= limite {
-                let _ = c.kill();
-                let _ = c.wait();
-                *f = None;
-                return;
+    fn enviar(&self, r: &mut Rtmp, com_som: bool, parar: &AtomicBool, cabeca: &mut Option<Vec<u8>>) -> std::io::Result<()> {
+        let mut m = Montagem { com_som, ..Default::default() };
+        let (mut quadros, mut bytes, mut aviso) = (0, 0, Instant::now());
+        while !parar.load(Relaxed) {
+            r.atender()?;
+            let Some(item) = self.fila.lock().pop_front() else {
+                std::thread::sleep(Duration::from_millis(4));
+                continue;
+            };
+            m.prontas.clear();
+            let mut saiu = None;
+            match item {
+                Item::Cabeca(b) => *cabeca = Some(b),
+                Item::Imagem(p) => {
+                    if m.imagem(&p, cabeca.as_deref()) {
+                        r.descrever(json!({
+                            "width": self.altura * 16 / 9, "height": self.altura, "framerate": 60, "videocodecid": 7, "videodatarate": self.bitrate / 1000,
+                            "audiocodecid": 10, "audiosamplerate": 48000, "audiosamplesize": 16, "stereo": true, "encoder": "AfterClutch",
+                        }))?;
+                        log!("live: no ar, tempo zero em {}", agora_ms() - (clock::now() - p.pts) / 10_000);
+                    }
+                    saiu = Some(p.pts);
+                }
+                Item::Som(p) => m.som(&p),
             }
-            drop(f);
-            std::thread::sleep(Duration::from_millis(20));
+            for (tipo, ms, corpo) in &m.prontas {
+                r.midia(*tipo, *ms, corpo)?;
+                bytes += corpo.len() as u64;
+                self.bytes.fetch_add(corpo.len() as u64, Relaxed);
+            }
+            if let Some(pts) = saiu {
+                quadros += 1;
+                self.quadros.fetch_add(1, Relaxed);
+                self.espera.fetch_max(((clock::now() - pts) / 10_000).max(0) as u64, Relaxed);
+            }
+            if aviso.elapsed() > Duration::from_secs(5) {
+                let s = aviso.elapsed().as_secs_f32();
+                log!("live: {:.1} quadros/s, {:.0} kbps, {} na fila, {} pulados", quadros as f32 / s, bytes as f32 / s / 125.0, self.fila.lock().len(), self.pulados.load(Relaxed));
+                (quadros, bytes, aviso) = (0, 0, Instant::now());
+            }
         }
+        Ok(())
+    }
+
+    /// Depois de mandar parar: dá um tempo para a despedida e corta o que estiver preso na rede.
+    pub fn encerrar(self: &Arc<Self>) {
+        let l = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1000));
+            if let Some(t) = l.tcp.lock().take() {
+                let _ = t.shutdown(Shutdown::Both);
+            }
+        });
     }
 }
 
@@ -201,29 +231,20 @@ fn agora_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Monta o FLV: um cabeçalho e, para cada pacote, uma etiqueta com o tempo em milissegundos.
-struct Flv {
-    buf: Vec<u8>,
+/// Põe cada pacote no tempo da live, em milissegundos, no formato que o RTMP pede.
+#[derive(Default)]
+struct Montagem {
+    /// Tipo, tempo e conteúdo.
+    prontas: Vec<(u8, u32, Vec<u8>)>,
     com_som: bool,
     /// O primeiro quadro inteiro. O som de antes dele fica de fora.
     zero: Option<i64>,
     enviada: Option<(Vec<u8>, Vec<u8>)>,
 }
 
-impl Flv {
-    fn novo(com_som: bool) -> Self {
-        let buf = [b"FLV\x01".as_slice(), &[if com_som { 5 } else { 1 }, 0, 0, 0, 9, 0, 0, 0, 0]].concat();
-        Self { buf, com_som, zero: None, enviada: None }
-    }
-
+impl Montagem {
     fn etiqueta(&mut self, tipo: u8, ms: u32, partes: &[&[u8]]) {
-        let n: usize = partes.iter().map(|p| p.len()).sum();
-        self.buf.push(tipo);
-        self.buf.extend(&(n as u32).to_be_bytes()[1..]);
-        self.buf.extend(&ms.to_be_bytes()[1..]);
-        self.buf.extend([(ms >> 24) as u8, 0, 0, 0]);
-        partes.iter().for_each(|p| self.buf.extend_from_slice(p));
-        self.buf.extend((n as u32 + 11).to_be_bytes());
+        self.prontas.push((tipo, ms, partes.concat()));
     }
 
     fn ms(&self, pts: i64) -> Option<u32> {
@@ -274,32 +295,21 @@ mod testes {
         Packet { pts: ms * 10_000, key, data: nal.to_vec() }
     }
 
-    /// Tipo, tempo e conteúdo de cada etiqueta.
-    fn ler(b: &[u8]) -> Vec<(u8, u32, Vec<u8>)> {
-        let (mut i, mut r) = (0, vec![]);
-        while i < b.len() {
-            let n = u32::from_be_bytes([0, b[i + 1], b[i + 2], b[i + 3]]) as usize;
-            r.push((b[i], u32::from_be_bytes([b[i + 7], b[i + 4], b[i + 5], b[i + 6]]), b[i + 11..i + 11 + n].to_vec()));
-            assert_eq!(b[i + 11 + n..i + 15 + n], (n as u32 + 11).to_be_bytes());
-            i += n + 15;
-        }
-        r
-    }
-
     #[test]
-    fn so_transmite_para_este_pc() {
-        assert!(permitido("rtmp://127.0.0.1:19350/app/teste"));
-        for e in ["rtmp://live.twitch.tv/app/x", "rtmps://127.0.0.1:1/a", "rtmp://127.0.0.1:80@fora.com/app", "rtmp://127.0.0.1.fora.com:80/a"] {
-            assert!(!permitido(e), "{e}");
+    fn endereco_de_mentira_so_neste_pc() {
+        assert!(local("rtmp://127.0.0.1:19350/app/teste").is_some_and(|d| !d.seguro && d.app == "app" && d.nome == "teste"));
+        for e in ["rtmp://live.twitch.tv/app/x", "rtmp://127.0.0.1/a/b", "rtmp://127.0.0.1:80@fora.com/app/x", "rtmp://127.0.0.1.fora.com:80/a/b"] {
+            assert!(local(e).is_none(), "{e}");
         }
+        let d = teste_na_twitch("live_1_a");
+        assert!(d.seguro && d.conferir && d.nome == "live_1_a?bandwidthtest=true");
+        assert_eq!(Live::nova(d, 720).sem_chave("erro em live_1_a?x"), "erro em ***?x");
     }
 
     #[test]
     fn imagem_e_som_no_mesmo_tempo() {
         let cabeca = [0, 0, 0, 1, 0x67, 0x64, 0, 0x2a, 5, 0, 0, 0, 1, 0x68, 6];
-        let mut f = Flv::novo(true);
-        assert_eq!(f.buf, b"FLV\x01\x05\0\0\0\x09\0\0\0\0");
-        f.buf.clear();
+        let mut f = Montagem { com_som: true, ..Default::default() };
         let som = |ms: i64| Packet { pts: ms * 10_000, key: true, data: vec![1, 2] };
         f.som(&som(990));
         assert!(f.imagem(&quadro(1000, true), Some(&cabeca)));
@@ -307,7 +317,7 @@ mod testes {
         f.som(&som(1021));
         assert!(!f.imagem(&quadro(1016, false), Some(&cabeca)));
         assert!(!f.imagem(&quadro(1000 + 20_000_000, true), Some(&cabeca)));
-        let t = ler(&f.buf);
+        let t = &f.prontas;
         // Cabeçalhos uma vez só, e o som de antes da imagem fica de fora.
         assert_eq!(t.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), [(9, 0), (8, 0), (9, 0), (8, 21), (9, 16), (9, 20_000_000)]);
         assert_eq!(t[0].2, [0x17, 0, 0, 0, 0, 1, 0x64, 0, 0x2a, 0xff, 0xe1, 0, 5, 0x67, 0x64, 0, 0x2a, 5, 1, 0, 2, 0x68, 6]);
@@ -317,7 +327,7 @@ mod testes {
 
     #[test]
     fn internet_lenta_pula_e_volta_em_quadro_inteiro() {
-        let l = Live::nova(String::new(), 1080, 1);
+        let l = Live::nova(teste_na_twitch(""), 1080);
         l.cabeca(vec![1]);
         for n in 0..500 {
             l.imagem(quadro(n * 16, n % 120 == 0));

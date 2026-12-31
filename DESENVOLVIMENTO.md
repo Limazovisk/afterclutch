@@ -15,12 +15,17 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Discord: 20 ou 50 MB, em duas passadas, só com a faixa que mistura todos os sons. A resolução
   (1080p a 360p) depende da duração; se passar do limite, tenta de novo menor.
 
-## Transmissão (protótipo, só na versão de teste)
-- `gravador/src/live.rs`: com `CORTA_LIVE=rtmp://127.0.0.1:<porta>/app/<nome>`, a captura comprime a mesma imagem uma segunda vez (`Transmissao`, em
-  `capture.rs`), e o FFmpeg repassa imagem e a faixa "Tudo" sem comprimir de novo. Outro endereço é recusado. `CORTA_LIVE_ALTURA`: 1080 (6.000 kbps) ou 720 (4.500).
-- Quadro inteiro a cada 2 s, sem quadros B, taxa presa em um segundo (`firme`). Conexão que cai religa em 1, 2, 4 e 8 s; fila acima de 3 s é descartada.
-- Para medir sem o peso da versão de teste: `cargo build --release --config profile.release.debug-assertions=true`.
-- Falta: tela, chave guardada com proteção e fora da linha de comando, "Já volto", mudo, som a 160 kbps, live que continue quando a gravação recomeça.
+## Transmissão (por enquanto, só o teste de conexão)
+- `gravador/src/live.rs`: fila, tempos e resultado. A captura comprime a mesma imagem uma segunda vez (`Transmissao`, em `capture.rs`) e o som "Tudo"
+  tem um AAC próprio de 160 kbps. Imagem e som somam 6.000 kbps em 1080p e 4.500 em 720p, com quadro inteiro a cada 2 s.
+- `gravador/src/rtmp.rs`: o envio (RTMP), escrito aqui. `gravador/src/tls.rs`: a criptografia e a conferência do certificado, feitas pelo Windows (SChannel).
+  O FFmpeg não participa: na linha de comando dele, qualquer programa do PC leria a chave.
+- `gravador/src/chave.rs`: a chave fica em `transmissao.chave`, protegida pelo Windows (DPAPI). Ela nunca volta para a tela nem entra em registro.
+- O teste (`testar_live`) envia uma imagem inventada e um tom por 20 s, com `?bandwidthtest=true`: a Twitch recebe, mas o canal não aparece ao vivo.
+- Só na compilação de teste, `CORTA_LIVE=rtmp://127.0.0.1:<porta>/<app>/<nome>` (ou `rtmps://`) troca a Twitch por um servidor neste PC e transmite a gravação.
+  Outro endereço é ignorado. `CORTA_LIVE_ALTURA`: 1080 ou 720.
+- A porta de controle da janela (9377) só abre com `CORTA_FORA`. Com uma pessoa colando a chave, ela fica fechada.
+- `cargo test -- --ignored twitch_atende` fala com a Twitch até a hora de mandar a chave, e para ali.
 
 ## Atualização
 - `src/atualizar.rs`: com a janela aberta, consulta a última versão no GitHub, baixa o instalador para `%LOCALAPPDATA%\AfterClutch\atualizacao` e confere o

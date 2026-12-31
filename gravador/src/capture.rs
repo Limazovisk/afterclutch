@@ -433,7 +433,6 @@ struct Transmissao {
     menor: Option<(Vec<ID3D11Texture2D>, Converter)>,
     passo: i64,
     proximo: i64,
-    perdidos: u64,
 }
 
 impl Transmissao {
@@ -467,7 +466,7 @@ impl Transmissao {
             live.cabeca(c);
         }
         log!("live: {w}x{h} @ {fps_live} fps, {} kbps", live.bitrate / 1000);
-        Ok(Self { live: live.clone(), encoder, menor, passo: SECOND / fps_live as i64, proximo: 0, perdidos: 0 })
+        Ok(Self { live: live.clone(), encoder, menor, passo: SECOND / fps_live as i64, proximo: 0 })
     }
 
     fn ler(&mut self) -> Result<()> {
@@ -482,9 +481,9 @@ impl Transmissao {
         self.proximo = if pts - self.proximo > 4 * self.passo { pts } else { self.proximo } + self.passo;
         self.ler()?;
         if !self.encoder.wants_input() {
-            self.perdidos += 1;
-            if self.perdidos.is_power_of_two() {
-                log!("live: placa ocupada, {} quadros perdidos", self.perdidos);
+            let n = self.live.perdidos.fetch_add(1, Ordering::Relaxed) + 1;
+            if n.is_power_of_two() {
+                log!("live: placa ocupada, {n} quadros perdidos");
             }
             return Ok(());
         }
@@ -496,6 +495,69 @@ impl Transmissao {
             None => self.encoder.submit(&pool[vez], pts, self.passo),
         }
     }
+}
+
+/// O teste de conexão: uma imagem inventada, difícil de comprimir como um jogo, pelo mesmo caminho da live.
+/// A tela da pessoa não aparece.
+pub fn ensaio(live: &Arc<crate::live::Live>, parar: &AtomicBool) -> Result<()> {
+    const FOLGA: u32 = 256;
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+    }
+    let _relogio = crate::util::RelogioFino::pedir();
+    let (device, context, placa) = dispositivo()?;
+    let (w, h) = (even(live.altura * 16 / 9), even(live.altura));
+    let quadro = texture(&device, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
+    let (fw, fh) = (w + FOLGA, h + FOLGA);
+    let fundo = texture(&device, fw, fh, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE)?;
+    let mut x = 0x9e37_79b9u32;
+    let mut sorte = || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
+    };
+    // Blocos em tons de roxo, com textura fina por cima.
+    let blocos: Vec<u32> = (0..(fw / 32 + 1) * (fh / 32 + 1)).map(|_| sorte()).collect();
+    let mut pixels = Vec::with_capacity((fw * fh * 4) as usize);
+    for y in 0..fh {
+        for x in 0..fw {
+            let (b, r) = (blocos[(y / 32 * (fw / 32 + 1) + x / 32) as usize] & 127, sorte() & 31);
+            pixels.extend([(b + 60 + r) as u8, (b / 3 + r) as u8, (b / 2 + 40 + r) as u8, 255]);
+        }
+    }
+    unsafe { context.UpdateSubresource(&fundo, 0, None, pixels.as_ptr() as _, fw * 4, 0) };
+    drop(pixels);
+    let pool: Vec<ID3D11Texture2D> = (0..POOL)
+        .map(|_| {
+            texture(&device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER)
+                .or_else(|_| texture(&device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET))
+        })
+        .collect::<Result<_>>()?;
+    let cores = Converter::new(&device, &context, &[&quadro], (w, h), &pool, (w, h), 60, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
+    let mut t = Transmissao::nova(live, &device, &context, placa, &pool, (w, h), 60)?;
+    let inicio = clock::now();
+    let mut tom = crate::audio::Tom::novo(inicio)?;
+    let mut n = 0i64;
+    while !parar.load(Ordering::Relaxed) {
+        let pts = inicio + n * SECOND / 60;
+        // Metade da imagem desliza, metade muda por completo a cada quadro.
+        let salto = sorte();
+        for (de, ate, dx, dy) in [(0, w / 2, n as u32 * 2 % FOLGA, n as u32 % FOLGA), (w / 2, w, salto % FOLGA, (salto >> 8) % FOLGA)] {
+            let parte = D3D11_BOX { left: de + dx, top: dy, front: 0, right: ate + dx, bottom: h + dy, back: 1 };
+            unsafe { context.CopySubresourceRegion(&quadro, 0, de, 0, 0, &fundo, 0, Some(&parte)) };
+        }
+        let vez = n as usize % POOL;
+        cores.convert(0, vez)?;
+        t.quadro(&pool, vez, pts)?;
+        tom.ate(clock::now(), live)?;
+        n = (n + 1).max((clock::now() - inicio) * 60 / SECOND);
+        let falta = inicio + n * SECOND / 60 - clock::now();
+        if falta > 0 {
+            std::thread::sleep(std::time::Duration::from_nanos(falta as u64 * 100));
+        }
+    }
+    Ok(())
 }
 
 fn duplicate(output: &IDXGIOutput1, device: &ID3D11Device) -> Result<IDXGIOutputDuplication> {

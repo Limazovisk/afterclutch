@@ -151,6 +151,9 @@ option { background: var(--alto); color: var(--texto); }
 .tempo { display: flex; align-items: center; gap: 6px; color: var(--suave); }
 .tempo input { width: 62px; height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: #302e39; color: inherit; font: inherit; text-align: right; }
 .tempo input { color: #f1f5f9; } .tempo input:hover { background: #3b3945; } .tempo input::-webkit-inner-spin-button { display: none; }
+.chave-live { width: 250px; height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: #302e39; color: #f1f5f9; user-select: text; } .chave-live:hover { background: #3b3945; } .chave-live::placeholder { color: #8f8c9d; }
+.andar { height: 4px; border-radius: 2px; background: #474653; overflow: hidden; margin: 0 0 14px; } .andar i { display: block; height: 100%; width: 0; background: var(--roxo); transition: width .25s linear; }
+#l-fim { display: block; padding: 0 0 14px; user-select: text; } #l-fim b { display: block; font-weight: 600; } #l-fim.bom b { color: #7fe0a8; } #l-fim.ruim b { color: #ffb0b0; }
 .bt.ouvindo { background: var(--roxo); color: #fff; }
 #pergunta { margin: auto; width: 400px; padding: 20px; border: 1px solid var(--borda); border-radius: 14px; background: #24222c; color: inherit; box-shadow: 0 24px 70px #000c; }
 #pergunta::backdrop { background: #08070bb3; }
@@ -251,6 +254,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.6"/><path d="m15.5 11 5.5-3v8l-5.5-3"/></symbol>
   <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM15.8 9.2a4 4 0 0 1 0 5.6M18.6 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
   <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/></symbol>
   <symbol id="i-janela" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/></symbol>
   <symbol id="i-seta" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
@@ -300,6 +304,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
       <button class="ir" data-ir="aj-audio"><svg><use href="#i-som"/></svg>Áudio</button>
       <button class="ir" data-ir="aj-atalhos"><svg><use href="#i-teclado"/></svg>Atalhos</button>
       <button class="ir" data-ir="aj-jogos"><svg><use href="#i-jogo"/></svg>Jogos</button>
+      <button class="ir" data-ir="aj-live"><svg><use href="#i-live"/></svg>Transmitir</button>
       <div class="grupo">Aplicativo</div>
       <button class="ir" data-ir="aj-inicio"><svg><use href="#i-janela"/></svg>Inicialização</button>
     </nav>
@@ -403,6 +408,20 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             </div>
             <div class="cartao"><h2>Não apareceu? Adicione um programa aberto</h2><div id="g-abertos"></div></div>
             <div class="cartao"><h2>Sua lista</h2><div id="g-jogos"></div></div>
+          </div>
+          <div id="aj-live" data-aj>
+            <h1>Transmitir</h1><p class="sub">Prepare a sua conta da Twitch e confira se a internet aguenta. Entrar ao vivo ainda não está disponível.</p>
+            <div class="cartao"><h2>Twitch</h2>
+              <div class="linha-aj" id="l-sem"><div><b>Chave de transmissão</b><span class="sub">Fica na Twitch, em Configurações, Transmissão. Quem tem a chave transmite no seu canal: não mostre a ninguém.</span></div><button class="bt" id="l-onde">Abrir a Twitch</button></div>
+              <div class="linha-aj" id="l-colar"><div><span class="sub" id="l-erro" role="alert">Cole com Ctrl+V. Ela não aparece na tela.</span></div><input type="password" class="chave-live" id="l-chave" aria-label="Chave de transmissão da Twitch" placeholder="Cole a chave aqui" autocomplete="off" spellcheck="false"><button class="bt" id="l-guardar">Guardar</button></div>
+              <div class="linha-aj" id="l-com" hidden><div><b>Chave guardada</b><span class="sub">Protegida pelo Windows: só abre na sua conta, neste PC</span></div><button class="bt" id="l-apagar">Remover</button></div>
+              <div class="linha-aj"><div><b>Qualidade</b><span class="sub" id="l-altura-d"></span></div><select id="l-altura" aria-label="Qualidade da live"><option value="1080">1080p, 60 quadros</option><option value="720">720p, 60 quadros</option></select></div>
+            </div>
+            <div class="cartao"><h2>Teste de conexão</h2>
+              <div class="linha-aj"><div><b>Enviar por 20 segundos</b><span class="sub">Vai só uma imagem inventada com um tom baixo. A sua tela e o seu som não são enviados, e o canal não aparece ao vivo.</span></div><button class="bt" id="l-testar">Testar conexão</button></div>
+              <div class="andar" id="l-andar" hidden><i></i></div>
+              <div id="l-fim" role="status" hidden><b></b><span class="sub"></span></div>
+            </div>
           </div>
           <div id="aj-inicio" data-aj>
             <h1>Inicialização</h1><p class="sub">Fechar no X não para a gravação: o AfterClutch continua perto do relógio. Para fechar de vez, clique com o botão direito no ícone.</p>
@@ -973,6 +992,7 @@ function ir(nova) {
   document.querySelectorAll('.ir[data-ir]').forEach(b => b.setAttribute('aria-current', b.dataset.ir === nova && !(nova === 'clipes' && b.closest('#menu-ajustes'))));
   document.querySelectorAll('[data-aj]').forEach(d => { d.hidden = d.id !== nova; });
   $('painel').scrollTop = 0;
+  if (nova === 'aj-live') { live.fim = null; telaLive(); mandar('live'); } else $('l-chave').value = '';
   if (aj) { cameras = null; pediu = false; lugarPrevia = null; mandar('gravador_listar'); telaGravador(); } else lista();
 }
 document.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { if (b.dataset.ir === 'clipes') filtro.jogo = ''; ir(b.dataset.ir); }; });
@@ -1011,6 +1031,51 @@ window.fechar = () => {
   else if (pendente()) perguntar('Fechar sem exportar?', 'Este corte ainda não foi exportado. Se você fechar agora, ele se perde. O vídeo original não muda.', 'Continuar editando', 'Descartar e fechar', ja);
   else ja();
 };
+
+// ---------- transmitir ----------
+// A chave só vai da tela para o programa: ele a guarda e nunca a devolve.
+let live = { tem: false, testando: false, pct: 0, kbps: 0, fim: null };
+const megabits = k => (k / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const FINS = {
+  boa: f => ['bom', 'A conexão está boa', `O envio ficou em ${megabits(f.kbps)} megabits por segundo, a ${Math.round(f.fps)} quadros, sem atrasos.`],
+  instavel: f => ['ruim', 'A conexão não acompanhou', `O envio ficou em ${megabits(f.kbps)} megabits por segundo, a ${Math.round(f.fps)} quadros. ${grav.live_altura > 720 ? 'Tente em 720p.' : 'Veja se há outro programa usando a internet e use cabo em vez de Wi-Fi.'}`],
+  recusada: () => ['ruim', 'A Twitch não aceitou a chave', 'Copie a chave de novo na Twitch, remova a atual e cole a nova.'],
+  rede: () => ['ruim', 'Não consegui chegar à Twitch', 'Confira a internet e tente de novo.'],
+  caiu: () => ['ruim', 'A conexão caiu no meio do teste', 'Tente de novo. Se repetir, a internet está instável.'],
+  placa: () => ['ruim', 'A placa de vídeo não começou o teste', 'Feche outros programas que gravam a tela e tente de novo.'],
+  sem_chave: () => ['ruim', 'A chave não abriu', 'Ela foi guardada em outra conta ou outro PC. Remova e cole de novo.'],
+};
+function telaLive() {
+  const { tem, testando, pct, kbps, fim } = live, f = fim && FINS[fim.fim]?.(fim);
+  $('l-sem').hidden = $('l-colar').hidden = tem; $('l-com').hidden = !tem;
+  $('l-altura').value = grav.live_altura; $('l-altura').disabled = $('l-apagar').disabled = testando;
+  const precisa = grav.live_altura > 720 ? 8 : 6;
+  $('l-altura-d').textContent = `Envia ${megabits(grav.live_altura > 720 ? 6000 : 4500)} megabits por segundo. Pede uma internet com pelo menos ${precisa} de envio.`;
+  $('l-testar').textContent = testando ? 'Parar' : 'Testar conexão'; $('l-testar').disabled = !tem && !testando;
+  $('l-andar').hidden = !testando; $('l-andar').firstChild.style.width = pct + '%';
+  $('l-fim').hidden = !testando && !f; $('l-fim').className = !testando && f ? f[0] : '';
+  $('l-fim').firstChild.textContent = testando ? (kbps ? 'Enviando…' : 'Conectando…') : f ? f[1] : '';
+  $('l-fim').lastChild.textContent = testando ? (kbps ? `${megabits(kbps)} megabits por segundo` : '') : f ? f[2] : '';
+}
+function guardarChave() {
+  const chave = $('l-chave').value; $('l-chave').value = '';
+  if (chave.trim()) mandar('live_chave', { chave });
+}
+$('l-guardar').onclick = guardarChave;
+$('l-chave').onkeydown = e => { if (e.key === 'Enter') guardarChave(); };
+$('l-onde').onclick = () => mandar('live_onde');
+$('l-apagar').onclick = () => perguntar('Remover a chave?', 'Para testar ou transmitir, você vai precisar colar a chave de novo.', 'Manter', 'Remover', () => { live.fim = null; mandar('live_apagar'); });
+$('l-altura').onchange = e => { live.fim = null; salvarGravador({ live_altura: +e.target.value }); telaLive(); };
+$('l-testar').onclick = () => {
+  if (live.testando) return mandar('live_parar');
+  Object.assign(live, { testando: true, pct: 0, kbps: 0, fim: null }); telaLive(); mandar('live_testar', { altura: grav.live_altura });
+};
+function chegouLive(m) {
+  if (m.tipo === 'live') { live.tem = m.tem; $('l-erro').textContent = { formato: 'Isso não parece uma chave da Twitch. Ela começa com live_.', windows: 'O Windows não conseguiu proteger a chave.', disco: 'Não consegui guardar a chave.' }[m.erro] || 'Cole com Ctrl+V. Ela não aparece na tela.'; }
+  else if (m.v.fim) Object.assign(live, { testando: false, fim: m.v });
+  else Object.assign(live, { testando: true, pct: m.v.pct, kbps: m.v.kbps });
+  telaLive();
+}
 
 // ---------- versão nova ----------
 // passo: '' (nada), 'procurando', 'nova', 'baixando' ou 'pronta'
@@ -1370,7 +1435,7 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null };
+const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080 };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
@@ -1618,6 +1683,7 @@ function receber(m) {
     if (m.pc) pc = m.pc;
     $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...(m.microfones || []).map(x => new Option(x.nome, x.id)));
     telaGravador();
+  } else if (m.tipo === 'live' || m.tipo === 'live_teste') { chegouLive(m);
   } else if (m.tipo === 'versao') {
     if (m.erro) mudarVersao({ atual: m.atual, passo: versao.nova ? 'nova' : '', nota: 'Não consegui consultar agora. Confira a internet e tente de novo.' });
     else mudarVersao({ atual: m.atual, nova: m.nova || '', passo: m.nova ? m.pronta ? 'pronta' : 'nova' : '', nota: m.nova ? '' : 'Você já tem a versão mais recente' });
@@ -1638,7 +1704,7 @@ function receber(m) {
     aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
   }
 }
-addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('contextmenu', e => { if (e.target.id !== 'l-chave') e.preventDefault(); });
 telaGravador(); ir('clipes');
 mandar('inicio');
 mandar('gravador');

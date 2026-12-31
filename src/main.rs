@@ -498,6 +498,26 @@ fn receber(app: &Arc<App>, texto: &str) {
         }
         "versao" => procurar_versao(&app),
         "baixar_versao" => baixar_versao(&app),
+        "live" => app.mandar(json!({"tipo": "live", "tem": gravador::tem_chave()})),
+        "live_chave" => {
+            let r = gravador::guardar_chave(m["chave"].as_str().unwrap_or(""));
+            app.mandar(json!({"tipo": "live", "tem": gravador::tem_chave(), "erro": r.err()}));
+        }
+        "live_apagar" => {
+            gravador::parar_teste_da_live();
+            gravador::apagar_chave();
+            app.mandar(json!({"tipo": "live", "tem": false}));
+        }
+        "live_onde" => {
+            let _ = Command::new("explorer.exe").arg("https://dashboard.twitch.tv/settings/stream").spawn();
+        }
+        "live_testar" => {
+            let fim = gravador::testar_live(m["altura"].as_u64().unwrap_or(1080) as u32, |v| app.mandar(json!({"tipo": "live_teste", "v": v})));
+            if !fim.is_null() {
+                app.mandar(json!({"tipo": "live_teste", "v": fim}));
+            }
+        }
+        "live_parar" => gravador::parar_teste_da_live(),
         "copiar" => copiar(&app, &m),
         "excluir" => excluir(&app, &m),
         "janela" => {
@@ -685,12 +705,14 @@ fn abrir_janela(app: &Arc<App>, alvo: &EventLoopWindowTarget<String>) -> Result<
     let mut contexto = WebContext::new(Some(pasta_dados().join(interna)));
     let (a1, a2) = (app.clone(), app.clone());
     let tela = WebViewBuilder::new_with_web_context(&mut contexto);
-    // Só na compilação de teste: permite operar a janela por script.
+    // Só na compilação de teste, e com a janela fora da tela: permite operar por script.
+    // Com uma pessoa usando, a porta fica fechada: por ela, outro programa leria a chave digitada.
     #[cfg(debug_assertions)]
-    let tela = wry::WebViewBuilderExtWindows::with_additional_browser_args(
-        tela,
-        "--remote-debugging-port=9377 --remote-allow-origins=*",
-    );
+    let tela = if std::env::var_os("CORTA_FORA").is_some() {
+        wry::WebViewBuilderExtWindows::with_additional_browser_args(tela, "--remote-debugging-port=9377 --remote-allow-origins=*")
+    } else {
+        tela
+    };
     let tela = tela
         .with_background_color((18, 16, 24, 255))
         .with_asynchronous_custom_protocol("app".into(), move |_, pedido, responder| {
@@ -834,6 +856,7 @@ fn main() {
         }
         if fechar {
             app.ctl.cancelar();
+            gravador::parar_teste_da_live();
             app.janela.store(0, Ordering::Relaxed);
             aberta = None;
             if saindo || !gravador::ligado() {

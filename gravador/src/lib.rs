@@ -14,6 +14,7 @@ mod ajustes;
 #[allow(dead_code)]
 mod audio;
 mod camera;
+mod chave;
 #[allow(dead_code)]
 mod capture;
 mod clock;
@@ -32,6 +33,8 @@ mod prelude;
 mod ring;
 mod qualidade;
 mod rt;
+mod rtmp;
+mod tls;
 mod util;
 
 use ajustes::{Ajustes, MAXIMO};
@@ -42,7 +45,7 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Once, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
@@ -153,6 +156,9 @@ impl Gravacao {
 impl Drop for Gravacao {
     fn drop(&mut self) {
         self.parar.store(true, Ordering::Relaxed);
+        if let Some(l) = &self.live {
+            l.encerrar();
+        }
         // O driver da placa às vezes trava ao desligar o codificador: não espera para sempre.
         let limite = Instant::now() + Duration::from_secs(3);
         for l in self.linhas.drain(..) {
@@ -164,9 +170,6 @@ impl Drop for Gravacao {
             } else {
                 log!("o codificador nao desligou; seguindo sem ele");
             }
-        }
-        if let Some(l) = &self.live {
-            l.fechar(0);
         }
     }
 }
@@ -521,6 +524,87 @@ pub fn listar_cameras() {
 pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
     let a = Ajustes::ler();
     if a.camera { camera::previa(&a.camera_id, visto) } else { Err("") }
+}
+
+pub use chave::{apagar as apagar_chave, existe as tem_chave, guardar as guardar_chave};
+
+const ENSAIO: Duration = Duration::from_secs(20);
+static ENSAIANDO: AtomicBool = AtomicBool::new(false);
+static PARAR_ENSAIO: AtomicBool = AtomicBool::new(false);
+
+pub fn parar_teste_da_live() {
+    PARAR_ENSAIO.store(true, Ordering::Relaxed);
+}
+
+/// Envia uma imagem inventada por 20 segundos, com a chave guardada, sem colocar o canal no ar.
+/// `avisar` recebe o andamento; a resposta traz `fim` com o resultado.
+pub fn testar_live(altura: u32, avisar: impl Fn(Value)) -> Value {
+    let fim = |r: &str| json!({"fim": r});
+    if ENSAIANDO.swap(true, Ordering::Relaxed) {
+        return Value::Null;
+    }
+    PARAR_ENSAIO.store(false, Ordering::Relaxed);
+    let destino = live::de_mentira().or_else(|| chave::ler().map(|c| live::teste_na_twitch(&c)));
+    let r = match destino {
+        None => fim("sem_chave"),
+        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, if altura > 720 { 1080 } else { 720 })), avisar),
+    };
+    ENSAIANDO.store(false, Ordering::Relaxed);
+    util::devolver_memoria();
+    r
+}
+
+fn ensaiar(l: &Arc<live::Live>, avisar: impl Fn(Value)) -> Value {
+    preparar();
+    let parar = Arc::new(AtomicBool::new(false));
+    let (a, p) = (l.clone(), parar.clone());
+    let imagem = std::thread::spawn(move || capture::ensaio(&a, &p));
+    let (a, p) = (l.clone(), parar.clone());
+    let envio = std::thread::spawn(move || a.conexao(true, &p));
+    let (comeco, mut durou) = (Instant::now(), Duration::ZERO);
+    // Conectar pode levar alguns segundos; os vinte contam a partir de quando o servidor aceita.
+    while !imagem.is_finished() && !envio.is_finished() && !PARAR_ENSAIO.load(Ordering::Relaxed) && comeco.elapsed() < ENSAIO * 3 {
+        std::thread::sleep(Duration::from_millis(250));
+        if let Some(t) = *l.no_ar.lock() {
+            durou = t.elapsed();
+        }
+        if durou >= ENSAIO {
+            break;
+        }
+        let s = durou.as_secs_f64().max(0.001);
+        let kbps = if durou.is_zero() { 0.0 } else { l.bytes.load(Ordering::Relaxed) as f64 / 125.0 / s };
+        avisar(json!({"pct": (durou.as_secs_f64() * 100.0 / ENSAIO.as_secs_f64()) as u32, "kbps": kbps as u32}));
+    }
+    let placa = imagem.is_finished();
+    parar.store(true, Ordering::Relaxed);
+    l.encerrar();
+    let (imagem, envio) = (imagem.join(), envio.join());
+    let n = |c: &AtomicU64| c.load(Ordering::Relaxed);
+    let s = durou.as_secs_f64().max(0.001);
+    let (fps, kbps) = (n(&l.quadros) as f64 / s, n(&l.bytes) as f64 / 125.0 / s);
+    let resultado = if placa {
+        log!("live: o teste nao comecou: {:?}", imagem.ok().and_then(|r| r.err()));
+        "placa"
+    } else {
+        match envio {
+            Ok(Err(f)) => {
+                let (r, t) = match f {
+                    live::Falha::Rede(t) => ("rede", t),
+                    live::Falha::Recusada(t) => ("recusada", t),
+                    // Aceitou e desligou logo: é o que acontece com uma chave errada.
+                    live::Falha::Caiu(t) if durou < Duration::from_secs(8) => ("recusada", t),
+                    live::Falha::Caiu(t) => ("caiu", t),
+                };
+                log!("live: teste {r}: {}", l.sem_chave(&t));
+                r
+            }
+            _ if PARAR_ENSAIO.load(Ordering::Relaxed) => "parado",
+            _ if fps < 54.0 || n(&l.pulados) > 150 || n(&l.espera) > 1500 => "instavel",
+            _ => "boa",
+        }
+    };
+    log!("live: teste {resultado}, {fps:.1} quadros/s, {kbps:.0} kbps, maior espera {} ms, {} pulados, {} perdidos na placa", n(&l.espera), n(&l.pulados), n(&l.perdidos));
+    json!({"fim": resultado, "kbps": kbps as u32, "fps": fps, "espera": n(&l.espera)})
 }
 
 /// `--testar <segundos> <arquivo.mp4>`: grava a tela agora, com os ajustes atuais.
