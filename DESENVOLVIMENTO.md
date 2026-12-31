@@ -25,7 +25,10 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Webcam (`gravador/src/camera.rs`): desligada de fábrica, e então não há linha, codificador nem câmera aberta. Ligada, vira a última faixa do
   MP4 (`handler_name` "Camera"), com horário próprio e desativada, para os players mostrarem só o jogo. A tela de corte copia essa faixa para
   `%LOCALAPPDATA%\AfterClutch\camera` enquanto o clipe está aberto, porque o player toca uma faixa de vídeo por arquivo. Posição e tamanho vão de 0 a 1;
-  na exportação, as duas imagens são juntadas antes do corte. Sem câmera no PC, `CORTA_CAMERA=<video>` faz um vídeo passar por ela no teste.
+  na exportação, as duas imagens são juntadas antes do corte. Prévia nos ajustes: a tela pede `/previa/<último número>` e recebe a imagem
+  em RGBA, com metade do tamanho, a uns 15 quadros por segundo. Durante a gravação, os quadros vêm dela; fora disso, a câmera abre só para a prévia e fecha
+  2 segundos depois do último pedido (saiu dos ajustes, minimizou ou trocou de janela). `Vez` impede dois usos ao mesmo tempo. O lugar fica no
+  `localStorage.camera` da janela, o mesmo que a tela de corte usa. Sem câmera no PC, `CORTA_CAMERA=<video>` faz um vídeo passar por ela no teste.
 - Duração de 10 segundos a 30 minutos. Mudar só a duração ou a pasta não recomeça o trecho guardado.
 - Pasta (`gravador/src/pastas.rs`): sem escolha, `Vídeos\Clipes` e `Vídeos\Clipes editados`. Na escolhida, os exportados ficam em `Editados`,
   dentro dela, e só aparece o que está solto na pasta. As usadas antes ficam em `pastas_antigas`, para os clipes delas não sumirem da tela.

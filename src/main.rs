@@ -546,6 +546,13 @@ fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
             let faixa = r.headers().get(header::RANGE).and_then(|h| h.to_str().ok());
             servir_video(&arquivo_camera(&p), faixa).unwrap_or_else(|_| nada())
         }
+        // A webcam ao vivo, nos ajustes. Com a janela minimizada, ninguém está vendo: a câmera fecha.
+        ("previa", _) if unsafe { IsIconic(HWND.load(Ordering::Relaxed)) } == 0 => {
+            match gravador::previa_da_camera(partes.get(1).and_then(|n| n.parse().ok()).unwrap_or(0)) {
+                Ok(q) => resposta(200, "application/octet-stream", q.to_vec()),
+                Err(t) => resposta(200, "text/plain; charset=utf-8", t.into()),
+            }
+        }
         ("tira", Some(p)) => fs::read(arquivo_tira(&p)).map_or_else(|_| nada(), |b| resposta(200, "image/jpeg", b)),
         ("capa", Some(p)) => {
             let nome = format!("{}.jpg", p.file_stem().unwrap_or_default().to_string_lossy());
@@ -564,6 +571,14 @@ fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
         }
         _ => nada(),
     }
+}
+
+/// A janela aberta, para saber se está minimizada.
+static HWND: AtomicIsize = AtomicIsize::new(0);
+
+#[link(name = "user32")]
+extern "system" {
+    fn IsIconic(janela: isize) -> i32;
 }
 
 #[link(name = "dwmapi")]
@@ -623,6 +638,7 @@ fn abrir_janela(app: &Arc<App>, alvo: &EventLoopWindowTarget<String>) -> Result<
         janela
     };
     let janela = janela.build(alvo).map_err(|e| e.to_string())?;
+    HWND.store(janela.hwnd() as isize, Ordering::Relaxed);
     enfeitar(janela.hwnd() as isize);
 
     // Pasta separada no teste: o WebView2 não abre a mesma com opções diferentes.

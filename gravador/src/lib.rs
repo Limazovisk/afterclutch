@@ -500,6 +500,13 @@ pub fn listar_cameras() {
     println!("{}", json!(c));
 }
 
+/// A imagem ao vivo da webcam para a tela de ajustes, mais nova que a número `visto`. Com a webcam
+/// desligada nos ajustes, a câmera não é aberta por aqui também.
+pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
+    let a = Ajustes::ler();
+    if a.camera { camera::previa(&a.camera_id, visto) } else { Err("") }
+}
+
 /// `--testar <segundos> <arquivo.mp4>`: grava a tela agora, com os ajustes atuais.
 pub fn testar(segundos: u64, destino: &Path) {
     jogo::LIVRE.store(true, Ordering::Relaxed);

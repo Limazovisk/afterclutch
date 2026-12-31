@@ -28,7 +28,7 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Guarda os últimos segundos do jogo, de 10 segundos a 30 minutos, usando pouca memória.
 - Grava o jogo, o Discord e o microfone em faixas separadas. O microfone pode gravar só enquanto você segura uma tecla.
 - Se você quiser, grava a tela inteira em vez de só o jogo, com os mesmos sons à sua escolha.
-- Se você quiser, grava a webcam junto. Ela fica separada, e o lugar e o tamanho são escolhidos na hora de cortar.
+- Se você quiser, grava a webcam junto. Você vê a câmera ao vivo em Configurações e escolhe onde ela aparece. Como fica separada do jogo, ainda dá para mudar o lugar e o tamanho na hora de cortar.
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.
 - Exporta em 20 ou 50 MB, para caber no Discord.
 - Não envia nada para a internet: os clipes ficam só no seu PC.
@@ -48,7 +48,7 @@ O código inteiro está aqui, para qualquer pessoa conferir. O que ele faz enqua
 
 - Grava a imagem da tela pelo recurso do próprio Windows (Desktop Duplication) e o som pelo do Windows (WASAPI).
 - Pergunta ao Windows o nome e o caminho dos programas abertos, para reconhecer o jogo.
-- Só abre a webcam se você ligar essa opção.
+- Só abre a webcam se você ligar essa opção: durante a gravação, e em Configurações enquanto a prévia dela está à vista.
 - Não lê nem altera a memória do jogo, não injeta nada nele e não mexe nos arquivos dele.
 - O código dele não acessa a internet. A janela é desenhada pelo WebView2, da Microsoft, que faz parte do Windows.
 
