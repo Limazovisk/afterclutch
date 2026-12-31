@@ -20,6 +20,7 @@ mod clock;
 mod deposito;
 mod encoder;
 mod jogo;
+mod live;
 #[allow(dead_code)]
 mod mux;
 mod notificacao;
@@ -105,6 +106,7 @@ struct Gravacao {
     camera: Arc<Mutex<String>>,
     /// Jogos que valiam ao começar: um jogo novo na frente recomeça, para o som dele entrar.
     jogos: Vec<String>,
+    live: Option<Arc<live::Live>>,
 }
 
 impl Gravacao {
@@ -122,15 +124,21 @@ impl Gravacao {
         // A webcam entra na imagem ou, no modo separado, vira uma faixa à parte.
         *camera::LUGAR.lock() = a.camera_lugar;
         let webcam = (a.camera && a.camera_dentro).then(Arc::<camera::Ultima>::default);
+        let live = live::Live::de_teste();
         let (height, fps, mbps) = capture::pc().resolver(a.altura, a.fps, a.mbps);
-        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela, webcam: webcam.clone() };
+        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela, webcam: webcam.clone(), live: live.clone() };
         let mut linhas = Vec::new();
         preparar();
         let (r, p, e) = (anel.clone(), parar.clone(), estado.clone());
         linhas.push(std::thread::spawn(move || capture::run(video, r, p, e)));
         if !faixas.is_empty() {
             let (r, p) = (anel.clone(), parar.clone());
-            linhas.push(std::thread::spawn(move || audio::run(som, r, p)));
+            let l = live.clone();
+            linhas.push(std::thread::spawn(move || audio::run(som, r, l, p)));
+        }
+        if let Some(l) = live.clone() {
+            let (com_som, p) = (!faixas.is_empty(), parar.clone());
+            linhas.push(std::thread::spawn(move || l.run(com_som, &p)));
         }
         let camera = Arc::new(Mutex::new(String::new()));
         if a.camera {
@@ -138,7 +146,7 @@ impl Gravacao {
             let r = webcam.map_or_else(|| camera::Destino::Faixa(anel.clone()), camera::Destino::Imagem);
             linhas.push(std::thread::spawn(move || camera::run(id, r, p, c)));
         }
-        Self { parar, linhas, estado, camera, jogos }
+        Self { parar, linhas, estado, camera, jogos, live }
     }
 }
 
@@ -156,6 +164,9 @@ impl Drop for Gravacao {
             } else {
                 log!("o codificador nao desligou; seguindo sem ele");
             }
+        }
+        if let Some(l) = &self.live {
+            l.fechar(0);
         }
     }
 }

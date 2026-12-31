@@ -23,6 +23,8 @@ pub struct EncoderSettings {
     pub bitrate: u32,
     /// Quadros entre um quadro inteiro e o próximo.
     pub gop: u32,
+    /// Taxa presa a um segundo de folga, para não estourar o limite de quem recebe a live.
+    pub firme: bool,
 }
 
 pub struct H264Encoder {
@@ -98,6 +100,10 @@ fn set_codec_api(codec: &ICodecAPI, s: &EncoderSettings, verbose: bool) {
     };
     set(&CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32), "rate control");
     set(&CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(s.bitrate), "bitrate");
+    if s.firme {
+        set(&CODECAPI_AVEncCommonBufferSize, VARIANT::from(s.bitrate), "buffer size");
+        set(&CODECAPI_AVEncCommonMaxBitRate, VARIANT::from(s.bitrate), "max bitrate");
+    }
     set(&CODECAPI_AVEncMPVGOPSize, VARIANT::from(s.gop), "GOP size");
     // No B-frames keeps latency down. Low latency mode implies it on most
     // encoders anyway (NVIDIA rejects the explicit setting), and the muxer

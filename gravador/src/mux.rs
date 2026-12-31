@@ -65,6 +65,16 @@ pub fn avcc_size(annexb: &[u8]) -> u32 {
     nal_units(annexb).filter(|n| keep_nal(n)).map(|n| 4 + n.len() as u32).sum()
 }
 
+/// O quadro como o MP4 e o FLV pedem: cada parte com o tamanho na frente.
+pub fn avcc(annexb: &[u8]) -> Vec<u8> {
+    let mut r = Vec::with_capacity(annexb.len() + 16);
+    for nal in nal_units(annexb).filter(|n| keep_nal(n)) {
+        r.extend_from_slice(&(nal.len() as u32).to_be_bytes());
+        r.extend_from_slice(nal);
+    }
+    r
+}
+
 fn write_avcc(annexb: &[u8], w: &mut BufWriter) -> rt::Result<()> {
     for nal in nal_units(annexb).filter(|n| keep_nal(n)) {
         w.write_all(&(nal.len() as u32).to_be_bytes())?;
@@ -74,7 +84,7 @@ fn write_avcc(annexb: &[u8], w: &mut BufWriter) -> rt::Result<()> {
 }
 
 /// SPS and PPS from the first of `sources` that has both.
-fn find_param_sets<'a>(sources: impl IntoIterator<Item = &'a [u8]>) -> Option<(Vec<u8>, Vec<u8>)> {
+pub fn find_param_sets<'a>(sources: impl IntoIterator<Item = &'a [u8]>) -> Option<(Vec<u8>, Vec<u8>)> {
     for data in sources {
         let mut sps = None;
         let mut pps = None;

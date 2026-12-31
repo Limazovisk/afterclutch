@@ -482,7 +482,7 @@ fn sessao(id: &str, anel: &Mutex<Ring>, parar: &AtomicBool, estado: &Mutex<Strin
     // Perto de 4 Mbps em 720p a 30 quadros.
     let bitrate = ((larg * alt) as f64 * fps.min(30) as f64 * 0.145).clamp(1_500_000.0, 5_000_000.0) as u32;
     // Um quadro inteiro a cada meio segundo: é o máximo que a câmera pode faltar no começo do clipe.
-    let ajuste = EncoderSettings { width: larg, height: alt, fps, bitrate, gop: (fps / 2).max(1) };
+    let ajuste = EncoderSettings { width: larg, height: alt, fps, bitrate, gop: (fps / 2).max(1), firme: false };
     let mut codificador = H264Encoder::new(&device, luid, &ajuste)?;
     let texturas: Vec<ID3D11Texture2D> = (0..TEXTURAS)
         .map(|_| {

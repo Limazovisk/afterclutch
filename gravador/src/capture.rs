@@ -48,6 +48,7 @@ pub struct VideoConfig {
     pub desktop: bool,
     /// A webcam que entra na imagem, por cima do jogo.
     pub webcam: Option<Arc<crate::camera::Ultima>>,
+    pub live: Option<Arc<crate::live::Live>>,
 }
 
 pub struct MonitorInfo {
@@ -424,6 +425,79 @@ impl Webcam {
     }
 }
 
+/// A mesma imagem do clipe, comprimida de novo na taxa da live.
+struct Transmissao {
+    live: Arc<crate::live::Live>,
+    encoder: H264Encoder,
+    /// Só quando a live é menor que o clipe. Do mesmo tamanho, os dois leem a mesma textura.
+    menor: Option<(Vec<ID3D11Texture2D>, Converter)>,
+    passo: i64,
+    proximo: i64,
+    perdidos: u64,
+}
+
+impl Transmissao {
+    fn nova(
+        live: &Arc<crate::live::Live>,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        placa: LUID,
+        pool: &[ID3D11Texture2D],
+        clipe: (u32, u32),
+        fps: u32,
+    ) -> Result<Self> {
+        let (w, h) = output_size(clipe.0, clipe.1, live.altura);
+        let fps_live = fps.min(60);
+        let menor = if (w, h) == clipe {
+            None
+        } else {
+            let texturas: Vec<_> = (0..pool.len())
+                .map(|_| {
+                    texture(device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER)
+                        .or_else(|_| texture(device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET))
+                })
+                .collect::<Result<_>>()?;
+            let entradas: Vec<_> = pool.iter().collect();
+            let c = Converter::new(device, context, &entradas, clipe, &texturas, (w, h), fps, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709)?;
+            Some((texturas, c))
+        };
+        // Um quadro inteiro a cada dois segundos, como as plataformas pedem.
+        let encoder = H264Encoder::new(device, placa, &EncoderSettings { width: w, height: h, fps: fps_live, bitrate: live.bitrate, gop: fps_live * 2, firme: true })?;
+        if let Some(c) = encoder.sequence_header() {
+            live.cabeca(c);
+        }
+        log!("live: {w}x{h} @ {fps_live} fps, {} kbps", live.bitrate / 1000);
+        Ok(Self { live: live.clone(), encoder, menor, passo: SECOND / fps_live as i64, proximo: 0, perdidos: 0 })
+    }
+
+    fn ler(&mut self) -> Result<()> {
+        let l = &self.live;
+        self.encoder.poll(&mut |p| l.imagem(p), &mut |c| l.cabeca(c))
+    }
+
+    fn quadro(&mut self, pool: &[ID3D11Texture2D], vez: usize, pts: i64) -> Result<()> {
+        if pts < self.proximo - self.passo / 4 {
+            return Ok(());
+        }
+        self.proximo = if pts - self.proximo > 4 * self.passo { pts } else { self.proximo } + self.passo;
+        self.ler()?;
+        if !self.encoder.wants_input() {
+            self.perdidos += 1;
+            if self.perdidos.is_power_of_two() {
+                log!("live: placa ocupada, {} quadros perdidos", self.perdidos);
+            }
+            return Ok(());
+        }
+        match &self.menor {
+            Some((texturas, c)) => {
+                c.convert(vez, vez)?;
+                self.encoder.submit(&texturas[vez], pts, self.passo)
+            }
+            None => self.encoder.submit(&pool[vez], pts, self.passo),
+        }
+    }
+}
+
 fn duplicate(output: &IDXGIOutput1, device: &ID3D11Device) -> Result<IDXGIOutputDuplication> {
     unsafe {
         // DuplicateOutput1 is the modern path (needs per-monitor DPI awareness);
@@ -551,8 +625,14 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
     let mut webcam = cfg.webcam.clone().map(|fonte| Webcam { fonte, pronta: None, numero: 0 });
 
     // One keyframe per second: clips start at most 1s earlier than asked.
-    let settings = EncoderSettings { width: out_w, height: out_h, fps: cfg.fps, bitrate: cfg.bitrate, gop: cfg.fps };
+    let settings = EncoderSettings { width: out_w, height: out_h, fps: cfg.fps, bitrate: cfg.bitrate, gop: cfg.fps, firme: false };
     let mut encoder = H264Encoder::new(&device, adapter_luid, &settings)?;
+    // Um problema na live não pode derrubar a gravação.
+    let mut live = cfg.live.as_ref().and_then(|l| {
+        Transmissao::nova(l, &device, &context, adapter_luid, &pool, (out_w, out_h), cfg.fps)
+            .inspect_err(|e| log!("live: nao comecou: {e}"))
+            .ok()
+    });
 
     ring.lock().set_format(VideoFormat {
         width: out_w,
@@ -636,6 +716,10 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                 }
             }
             encoder.submit(&pool[next_surface], pts, interval as i64)?;
+            if let Some(Err(e)) = live.as_mut().map(|l| l.quadro(&pool, next_surface, pts)) {
+                log!("live: a imagem parou: {e}");
+                live = None;
+            }
             next_surface = (next_surface + 1) % POOL;
             Ok(())
         };

@@ -600,7 +600,7 @@ impl AacEncoder {
     }
 }
 
-pub fn run(cfg: AudioConfig, ring: Arc<Mutex<Ring>>, stop: Arc<AtomicBool>) {
+pub fn run(cfg: AudioConfig, ring: Arc<Mutex<Ring>>, live: Option<Arc<crate::live::Live>>, stop: Arc<AtomicBool>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -609,7 +609,7 @@ pub fn run(cfg: AudioConfig, ring: Arc<Mutex<Ring>>, stop: Arc<AtomicBool>) {
     let origin = clock::now();
     let mut pos: i64 = 0;
     while !stop.load(Ordering::Relaxed) {
-        match session(&cfg, &ring, &stop, origin, &mut pos) {
+        match session(&cfg, &ring, live.as_deref(), &stop, origin, &mut pos) {
             Ok(()) => break,
             Err(e) => {
                 log!("audio: session ended: {e}");
@@ -710,7 +710,14 @@ impl Sources {
     }
 }
 
-fn session(cfg: &AudioConfig, ring: &Mutex<Ring>, stop: &AtomicBool, origin: i64, pos: &mut i64) -> Result<()> {
+fn session(
+    cfg: &AudioConfig,
+    ring: &Mutex<Ring>,
+    live: Option<&crate::live::Live>,
+    stop: &AtomicBool,
+    origin: i64,
+    pos: &mut i64,
+) -> Result<()> {
     let tracks = cfg.tracks();
     let mut encoders = tracks.iter().map(|_| AacEncoder::new()).collect::<Result<Vec<_>>>()?;
     let mut sources = Sources { list: Vec::new(), failed: Vec::new() };
@@ -769,7 +776,13 @@ fn session(cfg: &AudioConfig, ring: &Mutex<Ring>, stop: &AtomicBool, origin: i64
                 for (o, &m) in pcm.iter_mut().zip(&mix) {
                     *o = (m.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
                 }
-                encoder.encode(&pcm, pts, &mut |p| ring.lock().push_audio(i, p))?;
+                encoder.encode(&pcm, pts, &mut |p| {
+                    // A primeira faixa é a mistura de tudo o que foi escolhido.
+                    if let Some(l) = live.filter(|_| i == 0) {
+                        l.som(&p);
+                    }
+                    ring.lock().push_audio(i, p)
+                })?;
             }
             *pos += FRAME as i64;
         }

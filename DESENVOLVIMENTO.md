@@ -15,6 +15,13 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Discord: 20 ou 50 MB, em duas passadas, só com a faixa que mistura todos os sons. A resolução
   (1080p a 360p) depende da duração; se passar do limite, tenta de novo menor.
 
+## Transmissão (protótipo, só na versão de teste)
+- `gravador/src/live.rs`: com `CORTA_LIVE=rtmp://127.0.0.1:<porta>/app/<nome>`, a captura comprime a mesma imagem uma segunda vez (`Transmissao`, em
+  `capture.rs`), e o FFmpeg repassa imagem e a faixa "Tudo" sem comprimir de novo. Outro endereço é recusado. `CORTA_LIVE_ALTURA`: 1080 (6.000 kbps) ou 720 (4.500).
+- Quadro inteiro a cada 2 s, sem quadros B, taxa presa em um segundo (`firme`). Conexão que cai religa em 1, 2, 4 e 8 s; fila acima de 3 s é descartada.
+- Para medir sem o peso da versão de teste: `cargo build --release --config profile.release.debug-assertions=true`.
+- Falta: tela, chave guardada com proteção e fora da linha de comando, "Já volto", mudo, som a 160 kbps, live que continue quando a gravação recomeça.
+
 ## Atualização
 - `src/atualizar.rs`: com a janela aberta, consulta a última versão no GitHub, baixa o instalador para `%LOCALAPPDATA%\AfterClutch\atualizacao` e confere o
   SHA-256 que o GitHub informa. Ao reiniciar, chama o instalador com `/SILENT /atualizar=1`, que espera o programa fechar e abre a versão nova.
