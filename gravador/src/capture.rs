@@ -286,6 +286,11 @@ impl Converter {
         }
     }
 
+    /// Desenha neste pedaço e pinta o resto de preto.
+    fn encaixar(&self, r: &RECT) {
+        unsafe { self.video_context.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(r)) };
+    }
+
     /// Desenha só neste pedaço da imagem; o resto fica como está.
     fn mirar(&self, r: &RECT) {
         unsafe {
@@ -425,6 +430,99 @@ impl Webcam {
     }
 }
 
+/// De onde vem a imagem do jogo. Na frente e ocupando a tela, da própria tela, que serve para todo tipo de jogo.
+/// Atrás de outra janela, ou sem ocupar a tela toda, da janela dele: o jogo continua no clipe e nada mais aparece.
+struct Olhar {
+    tela: RECT,
+    janela: Option<crate::janela::Janela>,
+    /// Tamanho do jogo, a última imagem dele e quem a encaixa na saída.
+    pronta: Option<((u32, u32), ID3D11Texture2D, Converter)>,
+    subida: Option<ID3D11Texture2D>,
+    /// Desde quando a imagem da tela serve.
+    desde: Option<i64>,
+    /// Último quadro copiado da tela.
+    copiada: i64,
+    tentou: i64,
+    /// Desde quando espera a primeira cópia da janela.
+    espera: Option<i64>,
+    /// Última vez que a imagem do jogo estava em dia.
+    em_dia: i64,
+}
+
+impl Olhar {
+    fn novo(tela: RECT) -> Self {
+        let agora = clock::now();
+        let ocupa = crate::jogo::na_frente() && crate::jogo::janela().is_none_or(|j| crate::janela::cobre(j, &tela));
+        Self { tela, janela: None, pronta: None, subida: None, desde: ocupa.then_some(agora - SECOND), copiada: 0, tentou: 0, espera: None, em_dia: 0 }
+    }
+
+    /// A imagem da tela pode ser usada? Só com o jogo ocupando tudo, ou se a cópia da janela não vem: antes disso,
+    /// apareceria o que está em volta dele.
+    fn tela_serve(&self) -> bool {
+        self.desde.is_some() || self.espera.is_some_and(|e| clock::now() - e > SECOND)
+    }
+
+    /// Escolhe a imagem deste quadro. Devolve se ela vem da janela, e se o jogo está mesmo à vista.
+    fn olhar(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        pool: &[ID3D11Texture2D],
+        saida: (u32, u32),
+        fps: u32,
+    ) -> (bool, bool) {
+        let agora = clock::now();
+        let frente = crate::jogo::na_frente();
+        let Some(hwnd) = crate::jogo::janela() else {
+            // Jogo na frente sem janela conhecida, ou jogo fechado.
+            self.espera = None;
+            (self.janela, self.pronta, self.subida) = (None, None, None);
+            return (false, frente);
+        };
+        let ocupa = frente && crate::janela::cobre(hwnd, &self.tela);
+        // Na volta, a tela ainda pode mostrar por um instante o que estava na frente.
+        self.desde = if ocupa { self.desde.or(Some(agora)) } else { None };
+        if self.desde.is_some_and(|d| agora - d >= SECOND / 2 && (self.janela.is_none() || self.copiada - d >= SECOND * 4 / 10)) {
+            (self.janela, self.pronta, self.subida) = (None, None, None);
+            self.em_dia = agora;
+            return (false, true);
+        }
+        if self.janela.as_ref().is_none_or(|j| j.hwnd != hwnd) && agora - self.tentou > SECOND / 2 {
+            self.tentou = agora;
+            self.janela = Some(crate::janela::Janela::abrir(device, hwnd, fps));
+        }
+        self.espera = if self.pronta.is_some() { None } else { self.espera.or(Some(agora)) };
+        if let Some(j) = &mut self.janela {
+            let (pronta, subida) = (&mut self.pronta, &mut self.subida);
+            let r = j.ler(|imagem| {
+                let t = imagem.tamanho();
+                if pronta.as_ref().is_none_or(|p| p.0 != t) {
+                    let copia = texture(device, t.0, t.1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
+                    let c = Converter::new(device, context, &[&copia], t, pool, saida, fps, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
+                    c.encaixar(&crate::janela::encaixar(t, saida));
+                    log!("video: copiando a janela do jogo, {}x{}", t.0, t.1);
+                    *pronta = Some((t, copia, c));
+                    *subida = None;
+                }
+                imagem.copiar(device, context, &pronta.as_ref().unwrap().1, subida)
+            });
+            if let Err(e) = r {
+                log!("video: a janela do jogo parou: {e}");
+                self.janela = None;
+            }
+        }
+        let minimizada = crate::janela::minimizada(hwnd);
+        if self.pronta.is_some() {
+            if !minimizada && self.janela.is_some() {
+                self.em_dia = agora;
+            }
+            return (true, !minimizada && agora - self.em_dia < SECOND);
+        }
+        // A cópia da janela ainda não chegou, ou este jogo não deixa: vale a tela, como sempre foi.
+        (false, !minimizada && (frente && self.tela_serve() || agora - self.em_dia < SECOND))
+    }
+}
+
 /// A mesma imagem do clipe, comprimida de novo na taxa da live.
 struct Transmissao {
     live: Arc<crate::live::Live>,
@@ -478,9 +576,13 @@ impl Transmissao {
         self.encoder.poll(&mut |p| l.imagem(f, p), &mut |c| l.cabeca(f, c))
     }
 
-    /// Fora do jogo, a imagem não entra na live, nem com a gravação em "Tela inteira". Na volta, espera meio
-    /// segundo: a janela do jogo já está na frente, mas a tela ainda pode mostrar o que havia antes.
-    fn vigiar(&mut self, pts: i64) -> bool {
+    /// `a_vista`: o que o `Olhar` respondeu. Com a gravação em "Tela inteira" não há resposta, e só vale o jogo na
+    /// frente. Na volta, espera meio segundo: a tela ainda pode mostrar o que havia antes.
+    fn vigiar(&mut self, pts: i64, a_vista: Option<bool>) -> bool {
+        if let Some(v) = a_vista {
+            self.live.fora.store(!v, Ordering::Relaxed);
+            return v;
+        }
         self.na_frente = if crate::jogo::na_frente() { self.na_frente.or(Some(pts)) } else { None };
         let dentro = self.na_frente.is_some_and(|d| pts - d >= SECOND / 2);
         self.live.fora.store(!dentro, Ordering::Relaxed);
@@ -761,6 +863,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
     let inputs: Vec<_> = [&frame].into_iter().chain(mouse.as_ref().map(|m| &m.com_mouse)).collect();
     let converter =
         Converter::new(&device, &context, &inputs, (src_w, src_h), &pool, (out_w, out_h), cfg.fps, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
+    let mut olhar = if cfg.desktop { None } else { Some(Olhar::novo(unsafe { output.GetDesc()? }.DesktopCoordinates)) };
     let mut webcam = cfg.webcam.clone().map(|fonte| Webcam { fonte, pronta: None, numero: 0 });
 
     // One keyframe per second: clips start at most 1s earlier than asked.
@@ -805,10 +908,13 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                         m.lugar = p.Visible.as_bool().then_some((p.Position.x, p.Position.y));
                     }
                     // Fora do jogo, repete a última imagem dele: a área de trabalho não entra no clipe.
-                    if info.LastPresentTime != 0 && (cfg.desktop || crate::jogo::na_frente()) {
+                    if info.LastPresentTime != 0 && (cfg.desktop || crate::jogo::na_frente() && olhar.as_ref().is_none_or(|o| o.tela_serve() || crate::jogo::janela().is_none())) {
                         if let Some(tex) = resource.and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
                             unsafe { context.CopyResource(&frame, &tex) };
                             have_frame = true;
+                            if let Some(o) = &mut olhar {
+                                o.copiada = clock::now();
+                            }
                         }
                     }
                     unsafe { d.ReleaseFrame()? };
@@ -845,6 +951,9 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
             da_live = agora;
         }
 
+        let vista = olhar.as_mut().map(|o| o.olhar(&device, &context, &pool, (out_w, out_h), cfg.fps));
+        let da_janela = vista.is_some_and(|v| v.0);
+
         // 2. Feed the encoder.
         let mut encode = |encoder: &mut H264Encoder, pts: i64| -> Result<()> {
             match mouse.as_ref().filter(|m| m.lugar.is_some()) {
@@ -852,7 +961,10 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                     m.desenhar(&context, &frame)?;
                     converter.convert(1, next_surface)?;
                 }
-                None => converter.convert(0, next_surface)?,
+                None => match olhar.as_ref().and_then(|o| o.pronta.as_ref()).filter(|_| da_janela) {
+                    Some((_, _, c)) => c.convert(0, next_surface)?,
+                    None => converter.convert(0, next_surface)?,
+                },
             }
             if let Some(w) = webcam.as_mut() {
                 // Um problema na webcam não pode derrubar a gravação do jogo.
@@ -862,7 +974,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                 }
             }
             encoder.submit(&pool[next_surface], pts, interval as i64)?;
-            if let Some(Err(e)) = live.as_mut().map(|l| if l.vigiar(pts) { l.quadro(&pool, next_surface, pts) } else { Ok(()) }) {
+            if let Some(Err(e)) = live.as_mut().map(|l| if l.vigiar(pts, vista.map(|v| v.1)) { l.quadro(&pool, next_surface, pts) } else { Ok(()) }) {
                 log!("live: a imagem parou: {e}");
                 live = None;
             }
@@ -871,7 +983,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
         };
         encoder.poll(&mut on_packet, &mut on_seq)?;
         let pts = start + (tick as f64 * interval) as i64;
-        if have_frame {
+        if have_frame || da_janela {
             if pending.take().is_some() {
                 // The encoder never got to the last one.
                 dropped += 1;

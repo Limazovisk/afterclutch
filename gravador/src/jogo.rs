@@ -6,14 +6,17 @@ use crate::rt::path::{file_name, file_stem};
 use crate::util::{self, combina};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, GetWindowThreadProcessId};
 
 /// Só no teste por linha de comando: grava o que estiver na tela.
 pub static LIVRE: AtomicBool = AtomicBool::new(false);
 
 static ULTIMA: AtomicIsize = AtomicIsize::new(0);
 static ERA_JOGO: AtomicBool = AtomicBool::new(false);
+/// A última janela do jogo que esteve na frente.
+static JANELA: AtomicIsize = AtomicIsize::new(0);
 
 /// Onde as lojas instalam. A pasta seguinte é o nome do jogo.
 const LOJAS: [&str; 10] = [
@@ -69,7 +72,8 @@ pub fn definir(lista: Vec<String>, ignorados: Vec<String>, automatico: bool) {
         r.lista = lista;
         r.ignorados = ignorados;
         r.automatico = automatico;
-        r.atual = None;
+        // O jogo de agora continua sendo, se as regras novas ainda o aceitam.
+        r.atual = r.atual.take().filter(|a| util::process_path(a.pid).is_some_and(|p| reconhecer(&r, &p, || false).is_some()));
     }
     ULTIMA.store(0, Ordering::Relaxed);
 }
@@ -156,9 +160,26 @@ pub fn na_frente() -> bool {
         r.atual = Some(Atual { pid, exe, nome });
         true
     });
+    if sim {
+        JANELA.store(id, Ordering::Relaxed);
+    }
     ERA_JOGO.store(sim, Ordering::Relaxed);
     ULTIMA.store(id, Ordering::Relaxed);
     sim
+}
+
+/// A janela do jogo aberto, na frente ou não.
+pub fn janela() -> Option<isize> {
+    if cfg!(debug_assertions) {
+        // Só no teste: a janela com este título faz o papel do jogo.
+        if let Ok(t) = std::env::var("CORTA_JANELA") {
+            return unsafe { FindWindowW(None, &windows::core::HSTRING::from(t)) }.ok().map(|h| h.0 as isize);
+        }
+    }
+    let id = JANELA.load(Ordering::Relaxed);
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(HWND(id as _), Some(&mut pid)) };
+    (pid != 0 && REGRAS.lock().atual.as_ref().is_some_and(|a| a.pid == pid)).then_some(id)
 }
 
 /// Um jogo pode entrar em tela cheia, ou ser reconhecido pelo Windows, depois de já estar na frente.

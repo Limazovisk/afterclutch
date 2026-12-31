@@ -20,6 +20,7 @@ mod capture;
 mod clock;
 mod deposito;
 mod encoder;
+mod janela;
 mod jogo;
 mod live;
 #[allow(dead_code)]
@@ -273,7 +274,7 @@ impl App {
             self.gravacao = None;
             self.anel.lock().clear();
         }
-        if gravar && self.gravacao.is_none() && (frente || self.ajustes.tela) {
+        if gravar && self.gravacao.is_none() && (frente || self.ajustes.tela || jogo::janela().is_some()) {
             log!("jogo {:?}, tela {}: comecando", self.jogo, self.ajustes.tela);
             self.gravacao = Some(Gravacao::iniciar(&self.ajustes, &self.anel));
         } else if !gravar && self.gravacao.is_some() {

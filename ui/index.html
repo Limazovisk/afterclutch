@@ -418,7 +418,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             <div class="cartao" id="l-cartao"><h2>Ao vivo</h2>
               <div class="linha-aj"><div><b id="l-ar-t"></b><span class="sub" id="l-ar-d" role="status"></span></div><button class="bt" id="l-mudo" hidden></button><button class="bt" id="l-entrar"></button></div>
               <div class="linha-aj" id="l-linha-ensaio"><div><b>Ensaio</b><span class="sub">A Twitch recebe tudo, mas o canal não aparece ao vivo. Desligue para transmitir de verdade.</span></div><button class="chave" role="switch" id="l-ensaio" aria-label="Ensaio"></button></div>
-              <div class="linha-aj"><div><b>O que aparece</b><span class="sub">O jogo e os sons ligados em Áudio. Fora do jogo, entra a tela “Já volto”, sem som: a área de trabalho não aparece. Com o jogo em janela, quem assiste vê também o que está em volta dele.</span></div><button class="bt" data-ir="aj-audio">Ver os sons</button></div>
+              <div class="linha-aj"><div><b>O que aparece</b><span class="sub" id="l-oque"></span></div><button class="bt" data-ir="aj-audio">Ver os sons</button></div>
             </div>
             <div class="cartao"><h2>Twitch</h2>
               <div class="linha-aj" id="l-sem"><div><b>Chave de transmissão</b><span class="sub">Fica na Twitch, em Configurações, Transmissão. Quem tem a chave transmite no seu canal: não mostre a ninguém.</span></div><button class="bt" id="l-onde">Abrir a Twitch</button></div>
@@ -1073,6 +1073,8 @@ function telaAr() {
     : !live.tem ? 'Guarde a chave da Twitch aqui embaixo para começar.'
     : !grav.ligado ? 'Ligue a gravação lá em cima: é dela que vem a imagem do jogo.'
     : 'Pode começar antes de abrir o jogo: até lá aparece a tela “Já volto”.';
+  $('l-oque').textContent = grav.tela ? 'O jogo e os sons ligados em Áudio. Com “Gravar a tela inteira” ligado, ao sair do jogo entra a tela “Já volto”, sem som.'
+    : 'Só o jogo e os sons ligados em Áudio. Ele continua no ar quando você troca de janela, com o microfone aberto. Com o jogo minimizado ou fechado, entra a tela “Já volto”, sem som.';
   $('l-entrar').textContent = on ? (ensaio ? 'Encerrar ensaio' : 'Encerrar live') : grav.live_ensaio ? 'Começar ensaio' : 'Entrar ao vivo';
   $('l-entrar').className = `bt ${on ? 'sai' : 'ao'}`; $('l-entrar').disabled = !on && (!live.tem || !grav.ligado || live.testando);
   $('l-mudo').hidden = !on || !grav.microfone; $('l-mudo').textContent = a?.mudo ? 'Abrir microfone' : 'Silenciar microfone';
@@ -1573,7 +1575,7 @@ function telaGravador() {
   $('g-recomendado').textContent = $('g-recomendado').disabled ? 'Em uso' : 'Usar o recomendado';
   $('g-windows').setAttribute('aria-checked', grav.com_windows);
   $('g-oque').value = grav.tela ? '1' : ''; $('g-ligar-t').textContent = grav.tela ? 'Gravar a tela inteira' : 'Gravar os jogos'; $('g-ligar').setAttribute('aria-label', $('g-ligar-t').textContent);
-  $('g-tela-d').textContent = grav.tela ? 'O monitor principal, com a área de trabalho, conversas e notificações. Grava o tempo todo enquanto estiver ligado.' : 'Só com um jogo aberto. A área de trabalho não aparece no clipe.';
+  $('g-tela-d').textContent = grav.tela ? 'O monitor principal, com a área de trabalho, conversas e notificações. Grava o tempo todo enquanto estiver ligado.' : 'Só com um jogo aberto. Ele continua no clipe quando você troca de janela, e a área de trabalho não aparece.';
   $('g-jogos-d').textContent = grav.tela ? 'Você está gravando a tela inteira, então a gravação não espera um jogo. Esta lista serve para separar o som do jogo e dar nome ao clipe.' : 'A gravação só acontece com um jogo aberto.';
   $('g-camera').setAttribute('aria-checked', grav.camera); $('g-linha-camera').hidden = $('g-linha-dentro').hidden = !grav.camera;
   $('g-dentro').value = grav.camera_dentro ? '1' : '';

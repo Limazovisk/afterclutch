@@ -130,6 +130,10 @@ pub fn windows_diz_que_e_jogo(caminho: &str) -> bool {
 
 /// Liga ou desliga a abertura junto com o Windows, só para este usuário.
 pub fn abrir_com_windows(sim: bool) {
+    // A versão de teste não mexe no início automático do programa instalado.
+    if cfg!(debug_assertions) {
+        return;
+    }
     let chave = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
     let nome = w!("AfterClutch");
     unsafe {

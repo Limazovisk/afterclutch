@@ -51,7 +51,7 @@ O código inteiro está aqui, para qualquer pessoa conferir. O que ele faz enqua
 - Pergunta ao Windows o nome e o caminho dos programas abertos, para reconhecer o jogo.
 - Só abre a webcam se você ligar essa opção: durante a gravação, e em Configurações enquanto a prévia dela está à vista.
 - Não lê nem altera a memória do jogo, não injeta nada nele e não mexe nos arquivos dele.
-- Em Configurações > Transmitir, o jogo só vai para a Twitch depois que você clica. Fora do jogo aparece a tela "Já volto", sem som. O teste de conexão envia uma imagem inventada. A chave fica protegida pelo Windows, neste PC ([código](gravador/src/chave.rs)).
+- Em Configurações > Transmitir, o jogo só vai para a Twitch depois que você clica. Com o jogo minimizado ou fechado, aparece a tela "Já volto", sem som. O teste de conexão envia uma imagem inventada. A chave fica protegida pelo Windows, neste PC ([código](gravador/src/chave.rs)).
 - Fora isso, só usa a internet para ver, ao abrir a janela, se saiu versão nova nesta página do GitHub, e para baixar o instalador se você mandar ([código](src/atualizar.rs)). O aviso pode ser desligado em Configurações > Inicialização. Nenhum clipe ou ajuste é enviado. A janela é desenhada pelo WebView2, da Microsoft, que faz parte do Windows.
 
 Duas coisas podem chamar a atenção em uma verificação, e é melhor saber antes:

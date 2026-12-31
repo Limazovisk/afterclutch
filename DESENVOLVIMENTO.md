@@ -18,8 +18,8 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 ## Transmissão (Twitch)
 - A live não pertence à gravação. `entrar_ao_vivo` (`lib.rs`) cria a `Live`, que tem linhas próprias; a captura e o som olham `live::atual()` a cada
   quadro. Por isso ela continua quando a gravação recomeça, e pode começar sem jogo aberto. No **ensaio**, que vem ligado, o canal não aparece ao vivo.
-- "Já volto" (`volto.rs` desenha, `capture::ja_volto` envia): entra quando o jogo não está na frente ou quando falta imagem por 0,5 s. Vale também com a
-  gravação em "Tela inteira". O som é cortado no mesmo quadro. Na volta, espera meio segundo com o jogo na frente. A troca é sempre em quadro inteiro.
+- "Já volto" (`volto.rs` desenha, `capture::ja_volto` envia): entra com o jogo minimizado ou fechado, ou quando falta imagem por 0,5 s. Com a
+  gravação em "Tela inteira", entra sempre que o jogo sai da frente. O som é cortado no mesmo quadro. A troca é sempre em quadro inteiro.
 - Sem som do jogo, `Montagem` completa com silêncio, sem buraco: as duas faixas nunca param.
 - Mudo: `audio::silenciar` age só na mistura da live. A tecla (Ctrl + F9 de fábrica) só é ocupada durante a live.
 - Queda: depois de entrar no ar, tenta voltar por 5 minutos e avisa dentro do jogo. Recusa na primeira tentativa encerra na hora.
@@ -81,7 +81,10 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Microfone por tecla: opcional; a voz entra de 50 ms antes do aperto até 200 ms depois. Se o jogo rodar como
   administrador, o AfterClutch pode não enxergar a tecla.
 - Qualidade: zero em altura, fps ou mbps significa recomendado para o PC (`gravador/src/qualidade.rs`).
-- Fora do jogo, a imagem congela no último quadro: a área de trabalho não entra no clipe. O som escolhido continua.
+- `Olhar` (`capture.rs`) escolhe a imagem: com o jogo na frente e ocupando a tela, a da tela; coberto ou em modo janela, só a da janela dele
+  (`janela.rs`). A área de trabalho não entra no clipe. Minimizado, o jogo não desenha: a imagem para no último quadro. O som escolhido continua.
+- A cópia da janela usa o Windows.Graphics.Capture. Sem o serviço CaptureService (muitos "otimizadores" o desativam), usa o PrintWindow, em até
+  60 cópias por segundo: ~50 MB e ~35% de um núcleo enquanto o jogo está coberto (1080p). `CORTA_JANELA=<título>` finge a janela do jogo no teste.
 - Captura a tela (Desktop Duplication); não coloca nada dentro do jogo.
 - Ajustes em `%LOCALAPPDATA%\AfterClutch\gravador.json`, registro em `gravador.log`. Jogos fora da lista de fábrica:
   adicione em Configurações > Jogos com o jogo aberto.
