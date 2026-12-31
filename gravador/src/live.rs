@@ -20,8 +20,76 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Com a internet lenta, a fila passa disto e o que está nela é jogado fora: melhor pular do que atrasar.
 const FILA: i64 = 3 * SECOND;
-/// O servidor da Twitch que encaminha para o mais próximo (https://ingest.twitch.tv/ingests).
-const TWITCH: &str = "ingest.global-contribute.live-video.net";
+
+/// Onde a live aparece.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Plataforma {
+    Twitch,
+    Kick,
+    YouTube,
+}
+
+impl Plataforma {
+    pub const TODAS: [Self; 3] = [Self::Twitch, Self::Kick, Self::YouTube];
+
+    pub fn de(id: &str) -> Option<Self> {
+        Self::TODAS.into_iter().find(|p| p.id() == id)
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Twitch => "twitch",
+            Self::Kick => "kick",
+            Self::YouTube => "youtube",
+        }
+    }
+
+    /// Onde a pessoa pega a chave.
+    pub fn painel(self) -> &'static str {
+        match self {
+            Self::Twitch => "https://dashboard.twitch.tv/settings/stream",
+            Self::Kick => "https://dashboard.kick.com/stream",
+            Self::YouTube => "https://www.youtube.com/livestreaming",
+        }
+    }
+
+    /// Twitch: o que encaminha para o mais próximo (https://ingest.twitch.tv/ingests).
+    /// Kick: o da ajuda deles (https://help.kick.com/en/articles/7066931); a pessoa pode colar outro.
+    /// YouTube: o que o OBS usa.
+    pub fn servidor(self) -> &'static str {
+        match self {
+            Self::Twitch => "ingest.global-contribute.live-video.net",
+            Self::Kick => "fa723fc1b171.global-contribute.live-video.net",
+            Self::YouTube => "a.rtmps.youtube.com",
+        }
+    }
+
+    /// Imagem e som juntos. A Twitch aceita até 6000 kbps e o Kick até 8000. O YouTube pede de 6000 a 17000 em 1080p60.
+    fn taxa(self, altura: u32) -> u32 {
+        match (self, altura > 720) {
+            (Self::YouTube, true) => 9_000_000,
+            (Self::YouTube, false) | (_, true) => 6_000_000,
+            _ => 4_500_000,
+        }
+    }
+
+    /// `guardado` é a chave e, no Kick, o servidor na linha de baixo. No ensaio, a plataforma recebe e mede, mas o canal
+    /// não aparece ao vivo. Só a Twitch tem isso (https://dev.twitch.tv/docs/video-broadcast/): nas outras, não há destino.
+    pub fn destino(self, guardado: &str, ensaio: bool) -> Option<Destino> {
+        let (chave, servidor) = guardado.split_once('\n').unwrap_or((guardado, self.servidor()));
+        if ensaio && self != Self::Twitch {
+            return None;
+        }
+        Some(Destino {
+            seguro: true,
+            servidor: servidor.into(),
+            porta: 443,
+            app: if self == Self::YouTube { "live2" } else { "app" }.into(),
+            nome: if ensaio { format!("{chave}?bandwidthtest=true") } else { chave.into() },
+            conferir: true,
+        })
+    }
+}
 
 /// Sem imagem do jogo por este tempo, entra o "Já volto".
 const SUMIU: i64 = SECOND / 2;
@@ -67,6 +135,8 @@ pub struct Live {
     pub fps: u32,
     pub bitrate: u32,
     destino: Destino,
+    pub plataforma: Plataforma,
+    pub ensaio: bool,
     fila: Mutex<VecDeque<Item>>,
     mesa: Mutex<Mesa>,
     /// Quando o último quadro do jogo entrou no codificador.
@@ -117,17 +187,6 @@ pub fn de_mentira() -> Option<Destino> {
     local(&std::env::var("CORTA_LIVE").ok()?)
 }
 
-/// O teste da Twitch: ela recebe e mede, mas o canal não aparece ao vivo.
-/// https://dev.twitch.tv/docs/video-broadcast/
-pub fn teste_na_twitch(chave: &str) -> Destino {
-    Destino { seguro: true, servidor: TWITCH.into(), porta: 443, app: "app".into(), nome: format!("{chave}?bandwidthtest=true"), conferir: true }
-}
-
-/// O canal aparece ao vivo.
-pub fn na_twitch(chave: &str) -> Destino {
-    Destino { nome: chave.into(), ..teste_na_twitch("") }
-}
-
 impl Live {
     /// Põe a live no ar em linhas próprias. Ela segue até `encerrar`, com ou sem jogo aberto.
     pub fn comecar(self: Arc<Self>) {
@@ -144,14 +203,14 @@ impl Live {
         });
     }
 
-    pub fn nova(destino: Destino, tamanho: (u32, u32), fps: u32) -> Self {
-        let altura = tamanho.1;
+    pub fn nova(destino: Destino, plataforma: Plataforma, ensaio: bool, tamanho: (u32, u32), fps: u32) -> Self {
         Self {
             tamanho,
             fps,
-            // Com os 160 mil do som, fecha os 6000 kbps que a Twitch aceita.
-            bitrate: if altura > 720 { 5_840_000 } else { 4_340_000 },
+            bitrate: plataforma.taxa(tamanho.1) - crate::audio::SOM_DA_LIVE,
             destino,
+            plataforma,
+            ensaio,
             fila: Mutex::default(),
             mesa: Mutex::default(),
             visto: AtomicI64::new(clock::now()),
@@ -281,7 +340,7 @@ impl Live {
             Fase::Fim(m) => ("fim", m),
         };
         json!({
-            "fase": fase, "motivo": motivo, "ensaio": self.destino.nome.ends_with("?bandwidthtest=true"), "volto": self.volto(), "mudo": self.mudo.load(Relaxed),
+            "fase": fase, "motivo": motivo, "ensaio": self.ensaio, "plataforma": self.plataforma.id(), "volto": self.volto(), "mudo": self.mudo.load(Relaxed),
             "segundos": self.comeco.lock().map_or(0, |t| t.elapsed().as_secs()), "kbps": self.kbps.load(Relaxed),
         })
     }
@@ -297,7 +356,7 @@ impl Live {
         let mut r = Rtmp::abrir(&self.destino, |t| *self.tcp.lock() = Some(t))?;
         *self.no_ar.lock() = Some(Instant::now());
         if self.comeco.lock().is_some() {
-            crate::notificacao::mostrar("A live voltou", "A Twitch está recebendo de novo", true);
+            crate::notificacao::mostrar("A live voltou", "Quem assiste volta a ver o jogo", true);
         }
         self.comeco.lock().get_or_insert_with(Instant::now);
         *self.fase.lock() = Fase::NoAr;
@@ -466,9 +525,9 @@ mod testes {
         for e in ["rtmp://live.twitch.tv/app/x", "rtmp://127.0.0.1/a/b", "rtmp://127.0.0.1:80@fora.com/app/x", "rtmp://127.0.0.1.fora.com:80/a/b"] {
             assert!(local(e).is_none(), "{e}");
         }
-        let d = teste_na_twitch("live_1_a");
+        let d = Plataforma::Twitch.destino("live_1_a", true).unwrap();
         assert!(d.seguro && d.conferir && d.nome == "live_1_a?bandwidthtest=true");
-        assert_eq!(Live::nova(d, (1280, 720), 60).sem_chave("erro em live_1_a?x"), "erro em ***?x");
+        assert_eq!(Live::nova(d, Plataforma::Twitch, true, (1280, 720), 60).sem_chave("erro em live_1_a?x"), "erro em ***?x");
     }
 
     #[test]
@@ -492,7 +551,7 @@ mod testes {
 
     #[test]
     fn internet_lenta_pula_e_volta_em_quadro_inteiro() {
-        let l = Live::nova(teste_na_twitch(""), (1920, 1080), 60);
+        let l = Live::nova(Plataforma::Twitch.destino("", true).unwrap(), Plataforma::Twitch, true, (1920, 1080), 60);
         l.cabeca(Fonte::Jogo, vec![1]);
         for n in 0..500 {
             l.imagem(Fonte::Jogo, quadro(n * 16, n % 120 == 0));
@@ -505,14 +564,22 @@ mod testes {
 
     #[test]
     fn so_o_ensaio_fica_fora_do_ar() {
-        let (e, v) = (teste_na_twitch("live_1_a"), na_twitch("live_1_a"));
+        use Plataforma::*;
+        let (e, v) = (Twitch.destino("live_1_a", true).unwrap(), Twitch.destino("live_1_a", false).unwrap());
         assert_eq!((e.nome.as_str(), v.nome.as_str()), ("live_1_a?bandwidthtest=true", "live_1_a"));
+        // Sem ensaio na plataforma, pedir um não pode pôr o canal no ar.
+        assert!(Kick.destino("sk_1", true).is_none() && YouTube.destino("a-b", true).is_none());
+        let (k, o, y) = (Kick.destino("sk_1", false).unwrap(), Kick.destino("sk_1\nx.live-video.net", false).unwrap(), YouTube.destino("a-b", false).unwrap());
+        assert_eq!((k.servidor.as_str(), k.app.as_str(), k.nome.as_str()), (Kick.servidor(), "app", "sk_1"));
+        assert_eq!((o.servidor.as_str(), o.nome.as_str()), ("x.live-video.net", "sk_1"));
+        assert_eq!((y.servidor.as_str(), y.app.as_str(), y.nome.as_str()), ("a.rtmps.youtube.com", "live2", "a-b"));
+        assert!([k, o, y].iter().all(|d| d.seguro && d.conferir && d.porta == 443));
         assert!(v.seguro && v.conferir && v.servidor == e.servidor);
     }
 
     #[test]
     fn ja_volto_entra_e_sai_em_quadro_inteiro() {
-        let l = Live::nova(teste_na_twitch(""), (1920, 1080), 60);
+        let l = Live::nova(Plataforma::Twitch.destino("", true).unwrap(), Plataforma::Twitch, true, (1920, 1080), 60);
         l.cabeca(Fonte::Jogo, vec![1]);
         l.cabeca(Fonte::Volto, vec![2]);
         let som = || l.som(Packet { pts: 0, key: true, data: vec![1] });

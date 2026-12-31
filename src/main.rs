@@ -466,6 +466,15 @@ fn baixar_versao(app: &App) {
     }
 }
 
+fn plataforma(m: &Value) -> gravador::Plataforma {
+    m["plataforma"].as_str().and_then(gravador::Plataforma::de).unwrap_or(gravador::Plataforma::Twitch)
+}
+
+/// Em quais plataformas há chave guardada.
+fn chaves() -> Value {
+    gravador::Plataforma::TODAS.iter().map(|&p| (p.id().to_string(), json!(gravador::tem_chave(p)))).collect::<serde_json::Map<_, _>>().into()
+}
+
 fn receber(app: &Arc<App>, texto: &str) {
     let Ok(m) = serde_json::from_str::<Value>(texto) else { return };
     let app = app.clone();
@@ -494,9 +503,9 @@ fn receber(app: &Arc<App>, texto: &str) {
         }
         "versao" => procurar_versao(&app),
         "baixar_versao" => baixar_versao(&app),
-        "live" => app.mandar(json!({"tipo": "live", "tem": gravador::tem_chave(), "ar": gravador::estado_da_live()})),
+        "live" => app.mandar(json!({"tipo": "live", "tem": chaves(), "ar": gravador::estado_da_live()})),
         "live_entrar" => {
-            let r = gravador::entrar_ao_vivo(m["altura"].as_u64().unwrap_or(1080) as u32, m["ensaio"].as_bool().unwrap_or(true));
+            let r = gravador::entrar_ao_vivo(plataforma(&m), m["altura"].as_u64().unwrap_or(1080) as u32, m["ensaio"].as_bool().unwrap_or(true));
             if let Err(e) = r {
                 app.mandar(json!({"tipo": "live_ar", "v": {"fase": "fim", "motivo": e}}));
                 return;
@@ -515,16 +524,16 @@ fn receber(app: &Arc<App>, texto: &str) {
         "live_sair" => gravador::sair_do_ar(),
         "live_mudo" => gravador::silenciar(Some(m["mudo"].as_bool().unwrap_or(true))),
         "live_chave" => {
-            let r = gravador::guardar_chave(m["chave"].as_str().unwrap_or(""));
-            app.mandar(json!({"tipo": "live", "tem": gravador::tem_chave(), "erro": r.err()}));
+            let r = gravador::guardar_chave(plataforma(&m), m["chave"].as_str().unwrap_or(""), m["servidor"].as_str().unwrap_or(""));
+            app.mandar(json!({"tipo": "live", "tem": chaves(), "erro": r.err()}));
         }
         "live_apagar" => {
             gravador::parar_teste_da_live();
-            gravador::apagar_chave();
-            app.mandar(json!({"tipo": "live", "tem": false}));
+            gravador::apagar_chave(plataforma(&m));
+            app.mandar(json!({"tipo": "live", "tem": chaves()}));
         }
         "live_onde" => {
-            let _ = Command::new("explorer.exe").arg("https://dashboard.twitch.tv/settings/stream").spawn();
+            let _ = Command::new("explorer.exe").arg(plataforma(&m).painel()).spawn();
         }
         "live_testar" => {
             let fim = gravador::testar_live(m["altura"].as_u64().unwrap_or(1080) as u32, |v| app.mandar(json!({"tipo": "live_teste", "v": v})));

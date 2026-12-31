@@ -514,8 +514,8 @@ mod process_loopback {
     }
 }
 
-/// O máximo que a Twitch aceita.
-const SOM_DA_LIVE: u32 = 160_000;
+/// O máximo que a Twitch aceita. Serve também para Kick e YouTube.
+pub const SOM_DA_LIVE: u32 = 160_000;
 
 /// Um tom baixo e contínuo, para o teste de conexão.
 pub struct Tom {

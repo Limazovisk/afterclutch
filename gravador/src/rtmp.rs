@@ -146,6 +146,10 @@ impl Rtmp {
         let limite = Instant::now() + Duration::from_secs(10);
         while Instant::now() < limite {
             while let Some(c) = self.comando().map_err(|e| Falha::Rede(e.to_string()))? {
+                // `releaseStream` e `FCPublish` são cortesia: há servidor que não os conhece e responde com erro.
+                if c.len() > 1 && c[0] == "_error" && (c[1] == 2.0 || c[1] == 3.0) {
+                    continue;
+                }
                 if let Some(m) = recusa(&c) {
                     return Err(Falha::Recusada(m));
                 }
@@ -373,13 +377,15 @@ mod testes {
         }
     }
 
-    /// Fala com a Twitch de verdade até a hora de mandar a chave, e para ali.
+    /// Fala com as três de verdade até a hora de mandar a chave, e para ali.
     #[test]
     #[ignore]
-    fn twitch_atende() {
-        match Rtmp::conectar(&crate::live::teste_na_twitch(""), |_| {}) {
-            Ok(_) => {}
-            Err(Falha::Rede(e) | Falha::Recusada(e) | Falha::Caiu(e)) => panic!("{e}"),
+    fn plataformas_atendem() {
+        for p in crate::live::Plataforma::TODAS {
+            match Rtmp::conectar(&p.destino("", false).unwrap(), |_| {}) {
+                Ok(_) => println!("{} atendeu", p.id()),
+                Err(Falha::Rede(e) | Falha::Recusada(e) | Falha::Caiu(e)) => panic!("{}: {e}", p.id()),
+            }
         }
     }
 

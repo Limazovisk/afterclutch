@@ -533,6 +533,7 @@ pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
     if a.camera { camera::previa(&a.camera_id, visto) } else { Err("") }
 }
 
+pub use live::Plataforma;
 pub use chave::{apagar as apagar_chave, existe as tem_chave, guardar as guardar_chave};
 
 /// Ajustes, chave e registros ficam aqui.
@@ -545,20 +546,23 @@ static LIVE: Mutex<Option<Arc<live::Live>>> = Mutex::new(None);
 static MUDO_OK: AtomicBool = AtomicBool::new(true);
 
 /// Operado por script (`CORTA_FORA`), o programa só fala com o servidor deste PC: um teste nunca põe um canal no ar.
-fn destino(na_twitch: impl Fn(&str) -> live::Destino) -> Option<live::Destino> {
+fn destino(p: Plataforma, ensaio: bool) -> Option<live::Destino> {
     if cfg!(debug_assertions) && std::env::var_os("CORTA_FORA").is_some() {
         return live::de_mentira();
     }
-    live::de_mentira().or_else(|| chave::ler().map(|c| na_twitch(&c)))
+    live::de_mentira().or_else(|| p.destino(&chave::ler(p)?, ensaio))
 }
 
-/// Começa a live. No ensaio, a Twitch recebe tudo, mas o canal não aparece ao vivo.
-pub fn entrar_ao_vivo(altura: u32, ensaio: bool) -> Result<(), &'static str> {
+/// Começa a live. No ensaio, que só a Twitch tem, ela recebe tudo, mas o canal não aparece ao vivo.
+pub fn entrar_ao_vivo(p: Plataforma, altura: u32, ensaio: bool) -> Result<(), &'static str> {
     let mut ultima = LIVE.lock();
     if ENSAIANDO.load(Ordering::Relaxed) || ao_vivo() {
         return Err("ocupada");
     }
-    let d = destino(if ensaio { live::teste_na_twitch } else { live::na_twitch }).ok_or("sem_chave")?;
+    if ensaio && p != Plataforma::Twitch {
+        return Err("sem_ensaio");
+    }
+    let d = destino(p, ensaio).ok_or("sem_chave")?;
     preparar();
     let a = Ajustes::ler();
     let pc = capture::pc();
@@ -567,8 +571,8 @@ pub fn entrar_ao_vivo(altura: u32, ensaio: bool) -> Result<(), &'static str> {
     // Nunca maior que o clipe: aumentar a imagem só gastaria internet.
     let clipe = capture::output_size(tela.0, tela.1, do_clipe);
     let tamanho = capture::output_size(clipe.0, clipe.1, if altura > 720 { 1080 } else { 720 });
-    let l = Arc::new(live::Live::nova(d, tamanho, fps.min(60)));
-    log!("live: comecando{}", if ensaio { " (ensaio)" } else { "" });
+    let l = Arc::new(live::Live::nova(d, p, ensaio, tamanho, fps.min(60)));
+    log!("live: comecando, {}{}", p.id(), if ensaio { " (ensaio)" } else { "" });
     *ultima = Some(l.clone());
     l.comecar();
     reler();
@@ -614,7 +618,7 @@ pub fn parar_teste_da_live() {
     PARAR_ENSAIO.store(true, Ordering::Relaxed);
 }
 
-/// Envia uma imagem inventada por 20 segundos, com a chave guardada, sem colocar o canal no ar.
+/// Envia uma imagem inventada por 20 segundos à Twitch, com a chave guardada, sem colocar o canal no ar.
 /// `avisar` recebe o andamento; a resposta traz `fim` com o resultado.
 pub fn testar_live(altura: u32, avisar: impl Fn(Value)) -> Value {
     let fim = |r: &str| json!({"fim": r});
@@ -622,10 +626,10 @@ pub fn testar_live(altura: u32, avisar: impl Fn(Value)) -> Value {
         return Value::Null;
     }
     PARAR_ENSAIO.store(false, Ordering::Relaxed);
-    let destino = destino(live::teste_na_twitch);
+    let destino = destino(Plataforma::Twitch, true);
     let r = match destino {
         None => fim("sem_chave"),
-        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, if altura > 720 { (1920, 1080) } else { (1280, 720) }, 60)), avisar),
+        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, Plataforma::Twitch, true, if altura > 720 { (1920, 1080) } else { (1280, 720) }, 60)), avisar),
     };
     ENSAIANDO.store(false, Ordering::Relaxed);
     util::devolver_memoria();
@@ -693,7 +697,7 @@ pub fn testar(segundos: u64, destino: &Path) {
     jogo::definir(a.lista_de_jogos(), vec![], false);
     if live::de_mentira().is_some() {
         let altura = std::env::var("CORTA_LIVE_ALTURA").ok().and_then(|a| a.parse().ok()).unwrap_or(1080);
-        println!("live: {:?}", entrar_ao_vivo(altura, true));
+        println!("live: {:?}", entrar_ao_vivo(Plataforma::Twitch, altura, true));
     }
     let g = Gravacao::iniciar(&a, &anel);
     // Igual ao programa: cinco segundos depois de ligar, devolve o que sobrou.
