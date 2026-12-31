@@ -212,7 +212,9 @@ impl Placa {
         let sessao = quadros.CreateCaptureSession(&item)?;
         // O que o Windows desta pessoa não tiver fica como ele decidir.
         let _ = sessao.SetIsCursorCaptureEnabled(false);
-        let _ = sessao.SetIsBorderRequired(false);
+        if let Err(e) = sessao.SetIsBorderRequired(false) {
+            log!("video: o Windows vai mostrar uma borda em volta do jogo ({e})");
+        }
         let _ = sessao.SetMinUpdateInterval(TimeSpan { Duration: 5_000_000 / fps.max(1) as i64 });
         sessao.StartCapture()?;
         Ok(Self { hwnd, aparelho, quadros, sessao, tamanho })
@@ -228,7 +230,9 @@ impl Placa {
         let Some(q) = novo else { return Ok(false) };
         let t = q.ContentSize()?;
         let mesmo = t == self.tamanho;
-        if mesmo {
+        // Ao minimizar, a última imagem ainda vem, mas já sem a medida do jogo: iria com a barra de título.
+        let serve = mesmo && !minimizada(self.hwnd);
+        if serve {
             let textura: ID3D11Texture2D = unsafe { q.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()? };
             usar(Imagem::Placa(&textura, area_do_jogo(self.hwnd, (t.Width, t.Height))))?;
         }
@@ -237,7 +241,7 @@ impl Placa {
             self.tamanho = t;
             self.quadros.Recreate(&self.aparelho, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, t)?;
         }
-        Ok(mesmo)
+        Ok(serve)
     }
 }
 

@@ -84,7 +84,8 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - `Olhar` (`capture.rs`) escolhe a imagem: com o jogo na frente e ocupando a tela, a da tela; coberto ou em modo janela, só a da janela dele
   (`janela.rs`). A área de trabalho não entra no clipe. Minimizado, o jogo não desenha: a imagem para no último quadro. O som escolhido continua.
 - A cópia da janela usa o Windows.Graphics.Capture. Sem o serviço CaptureService (muitos "otimizadores" o desativam), usa o PrintWindow, em até
-  60 cópias por segundo: ~50 MB e ~35% de um núcleo enquanto o jogo está coberto (1080p). `CORTA_JANELA=<título>` finge a janela do jogo no teste.
+  60 cópias por segundo: ~50 MB e ~37% de um núcleo enquanto o jogo está coberto (1080p, com live). Pelo
+  Windows.Graphics.Capture: ~25 MB e ~14%. Ligar o serviço só vale depois de um novo login. `CORTA_JANELA=<título>` finge a janela do jogo no teste.
 - Captura a tela (Desktop Duplication); não coloca nada dentro do jogo.
 - Ajustes em `%LOCALAPPDATA%\AfterClutch\gravador.json`, registro em `gravador.log`. Jogos fora da lista de fábrica:
   adicione em Configurações > Jogos com o jogo aberto.
