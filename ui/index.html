@@ -116,6 +116,7 @@ option { background: var(--alto); color: var(--texto); }
 .vazio { display: grid; justify-items: center; gap: 6px; padding: 96px 20px; text-align: center; color: var(--suave); }
 .vazio b { color: var(--texto); font-size: 16px; font-weight: 600; }
 .vazio .bt { margin-top: 12px; }
+.bt.nova { background: var(--roxo); color: #fff; } #v-aviso { margin-right: 8px; } .bt.nova:hover:enabled { filter: brightness(1.12); } .bt.nova:disabled { opacity: .75; }
 .bt { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 12px; background: var(--controle); font-weight: 600; white-space: nowrap; }
 .bt:hover:enabled { background: #33313c; }
 .bt.forte { background: var(--roxo); color: #fff; }
@@ -309,6 +310,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
       <button class="chip" id="estado" aria-haspopup="menu"><i class="luz" id="luz"></i><span id="g-estado">Gravação</span><svg><use href="#i-seta"/></svg></button>
       <button class="chip" data-ir="aj-atalhos" title="Salvar os últimos segundos"><kbd class="g-tecla"></kbd><span id="g-dura"></span></button>
       <div class="espaco" data-arrasta></div>
+      <button class="bt nova" id="v-aviso" hidden></button>
       <button class="icone" id="recarregar" title="Procurar clipes novos" aria-label="Procurar clipes novos"><svg><use href="#i-atualizar"/></svg></button>
     </div>
 
@@ -351,6 +353,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             <div class="cartao"><h2>Webcam</h2>
               <div class="linha-aj"><svg><use href="#i-camera"/></svg><div><b>Gravar a webcam junto</b><span class="sub" id="g-camera-d"></span></div><button class="chave" role="switch" id="g-camera" aria-label="Gravar a webcam junto"></button></div>
               <div class="linha-aj" id="g-linha-camera" hidden><div><b>Câmera</b></div><select id="g-camera-id" aria-label="Câmera"></select></div>
+              <div class="linha-aj" id="g-linha-dentro" hidden><div><b>Como gravar</b><span class="sub" id="g-dentro-d"></span></div><select id="g-dentro" aria-label="Como gravar a webcam"><option value="1">Dentro do clipe</option><option value="">Separada</option></select></div>
               <div id="g-previa" hidden>
                 <div class="previa" id="p-tela"><p id="p-aviso"></p><div class="cam" id="p-cam" hidden><canvas></canvas><i></i></div></div>
                 <div class="linha-aj"><div><b>Tamanho</b></div><input type="range" id="p-tamanho" aria-label="Tamanho da webcam nos próximos clipes" min="8" max="60" step="0.5"></div>
@@ -404,6 +407,10 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
           <div id="aj-inicio" data-aj>
             <h1>Inicialização</h1><p class="sub">Fechar no X não para a gravação: o AfterClutch continua perto do relógio. Para fechar de vez, clique com o botão direito no ícone.</p>
             <div class="cartao"><div class="linha-aj"><div><b>Abrir com o Windows</b><span class="sub">Começa escondido, pronto para quando você abrir um jogo</span></div><button class="chave" role="switch" id="g-windows" aria-label="Abrir o gravador com o Windows"></button></div></div>
+            <div class="cartao"><h2>Versão</h2>
+              <div class="linha-aj"><div><b id="v-atual">AfterClutch</b><span class="sub" id="v-estado"></span></div><button class="bt" id="v-botao">Procurar atualização</button></div>
+              <div class="linha-aj"><div><b>Avisar quando sair versão nova</b><span class="sub">Ao abrir esta janela, pergunta à página do AfterClutch no GitHub. Seus clipes e ajustes não são enviados.</span></div><button class="chave" role="switch" id="v-avisar" aria-label="Avisar quando sair versão nova"></button></div>
+            </div>
           </div>
         </div>
       </section>
@@ -756,9 +763,9 @@ const noCorte = posicao({
   lugar: () => lugar, tela: () => clipe.largura / clipe.altura, cam: () => clipe.camera.largura / clipe.camera.altura,
   mostrar: () => telaCam(), antes: () => foto(), guardar: a => guardarCam(a),
 });
+const soLugar = ({ x, y, l }) => ({ x, y, l });
 // O lugar usado por último, no corte ou nos ajustes, é onde a webcam começa no próximo clipe.
-function lugarInicial() {
-  const antes = JSON.parse(localStorage.camera || 'null');
+function lugarInicial(antes = JSON.parse(localStorage.camera || 'null')) {
   return { novo: !antes, lugar: { x: 0, y: 0, l: .22, ...antes, liga: true } };
 }
 function telaCam() {
@@ -792,6 +799,8 @@ function guardarCam(antes) {
   if (foto() === antes) return;
   volta.push(antes); vai = [];
   localStorage.camera = JSON.stringify(lugar);
+  // Com a webcam dentro do clipe, mexer em um corte antigo não muda a gravação de agora.
+  if (!grav.camera_dentro) salvarGravador({ camera_lugar: soLugar(lugar) });
   botoes();
 }
 $('c-liga').onclick = () => { const a = foto(); lugar.liga = !lugar.liga; telaCam(); guardarCam(a); };
@@ -809,8 +818,9 @@ new ResizeObserver(() => telaCam()).observe(document.querySelector('.palco'));
 let lugarPrevia = null, formaPrevia = 0, previaAVista = false, vendoPrevia = false, numeroPrevia = 0;
 const naPrevia = posicao({
   lugar: () => lugarPrevia, tela: () => pc.largura / pc.altura || 16 / 9, cam: () => formaPrevia,
-  mostrar: () => telaPrevia(), antes: () => 0, guardar: () => { localStorage.camera = JSON.stringify(lugarPrevia); },
+  mostrar: () => telaPrevia(), antes: () => 0, guardar: () => guardarPrevia(),
 });
+function guardarPrevia() { localStorage.camera = JSON.stringify(lugarPrevia); salvarGravador({ camera_lugar: soLugar(lugarPrevia) }); }
 const querPrevia = () => tela === 'aj-gravacao' && grav.camera && previaAVista && document.hasFocus();
 function telaPrevia() {
   $('g-previa').hidden = !grav.camera;
@@ -821,7 +831,7 @@ function telaPrevia() {
   $('p-tela').classList.toggle('parada', !querPrevia());
   $('p-cam').hidden = !pronta; $('p-tamanho').disabled = !pronta; document.querySelectorAll('[data-p]').forEach(b => { b.disabled = !pronta; });
   $('p-nota').textContent = (pronta && !document.hasFocus() ? 'Prévia pausada: clique nesta janela para voltar. ' : '')
-    + `Arraste a webcam para escolher onde ela começa nos próximos clipes. Depois de gravar, ainda dá para mudar na tela de corte.${capa ? ' O fundo é o seu clipe mais recente.' : ''}`;
+    + `${grav.camera_dentro ? 'Arraste a webcam para escolher onde ela aparece. A mudança vale na hora, até durante a gravação.' : 'Arraste a webcam para escolher onde ela começa nos próximos clipes. Depois de gravar, ainda dá para mudar na tela de corte.'}${capa ? ' O fundo é o seu clipe mais recente.' : ''}`;
   if (!pronta) return;
   $('p-tamanho').max = naPrevia.maior() * 100; $('p-tamanho').value = lugarPrevia.l * 100;
   $('p-cam').style.cssText = `left:${lugarPrevia.x * 100}%;top:${lugarPrevia.y * 100}%;width:${lugarPrevia.l * 100}%;height:${naPrevia.altura(lugarPrevia.l) * 100}%`;
@@ -835,7 +845,7 @@ function pintarPrevia(b) {
   avisoPrevia('');
   if (lugarPrevia && formaPrevia === l / a) return;
   formaPrevia = l / a;
-  const i = lugarInicial(); lugarPrevia = i.lugar;
+  const i = lugarInicial(grav.camera_lugar); lugarPrevia = i.lugar;
   i.novo ? naPrevia.canto('11') : naPrevia.por(lugarPrevia.x, lugarPrevia.y, lugarPrevia.l);
 }
 async function verPrevia() {
@@ -856,8 +866,8 @@ async function verPrevia() {
 }
 naPrevia.arrastar($('p-cam'));
 $('p-tamanho').oninput = e => naPrevia.tamanho(e.target.value / 100);
-$('p-tamanho').onchange = () => { localStorage.camera = JSON.stringify(lugarPrevia); };
-document.querySelectorAll('[data-p]').forEach(b => { b.onclick = () => { naPrevia.canto(b.dataset.p); localStorage.camera = JSON.stringify(lugarPrevia); }; });
+$('p-tamanho').onchange = guardarPrevia;
+document.querySelectorAll('[data-p]').forEach(b => { b.onclick = () => { naPrevia.canto(b.dataset.p); guardarPrevia(); }; });
 new IntersectionObserver(v => { previaAVista = v.at(-1).isIntersecting; verPrevia(); }).observe($('p-tela'));
 addEventListener('focus', () => verPrevia()); addEventListener('blur', () => telaPrevia());
 
@@ -977,10 +987,10 @@ function largarClipe() {      // fecha o clipe: da próxima vez ele abre inteiro
   clipe = null; volta = []; vai = [];
   video.removeAttribute('src'); video.load();
 }
-function perguntar(titulo, texto, nao, sim, acao) {
+function perguntar(titulo, texto, nao, sim, acao, cor = 'perigo') {
   if ($('pergunta').open) return;
   if (tocando) tocar(false);
-  $('p-titulo').textContent = titulo; $('p-texto').textContent = texto; $('p-nao').textContent = nao; $('p-sim').textContent = sim;
+  $('p-titulo').textContent = titulo; $('p-texto').textContent = texto; $('p-nao').textContent = nao; $('p-sim').textContent = sim; $('p-sim').className = `bt ${cor}`;
   $('p-sim').onclick = () => { $('pergunta').close(); acao(); };
   $('pergunta').showModal(); $('p-nao').focus();
 }
@@ -1001,6 +1011,31 @@ window.fechar = () => {
   else if (pendente()) perguntar('Fechar sem exportar?', 'Este corte ainda não foi exportado. Se você fechar agora, ele se perde. O vídeo original não muda.', 'Continuar editando', 'Descartar e fechar', ja);
   else ja();
 };
+
+// ---------- versão nova ----------
+// passo: '' (nada), 'procurando', 'nova', 'baixando' ou 'pronta'
+let versao = { atual: '', nova: '', passo: '', pct: 0, nota: '' };
+function telaVersao() {
+  const { atual, nova, passo, pct, nota } = versao, ocupada = passo === 'procurando' || passo === 'baixando';
+  const t = { nova: `Atualizar para a ${nova}`, baixando: `Baixando ${pct}%`, pronta: 'Reiniciar e atualizar' }[passo];
+  $('v-aviso').hidden = !t || passo === 'nova' && !!localStorage.semAviso; $('v-aviso').textContent = t || ''; $('v-aviso').disabled = ocupada;
+  $('v-atual').textContent = atual ? `AfterClutch ${atual}` : 'AfterClutch';
+  $('v-estado').textContent = nota || { procurando: 'Procurando…', nova: `A versão ${nova} está disponível`, baixando: 'Você pode continuar usando enquanto baixa', pronta: `A versão ${nova} está pronta. Seus clipes e ajustes continuam.` }[passo] || '';
+  $('v-botao').textContent = t || 'Procurar atualização'; $('v-botao').disabled = ocupada;
+  $('v-avisar').setAttribute('aria-checked', !localStorage.semAviso);
+}
+function mudarVersao(m) { Object.assign(versao, { nota: '' }, m); telaVersao(); }
+function procurarVersao() { if (['', 'nova'].includes(versao.passo)) { mudarVersao({ passo: 'procurando' }); mandar('versao'); } }
+function avancarVersao() {
+  if (versao.passo === 'nova') { $('aviso').classList.remove('on'); mudarVersao({ passo: 'baixando', pct: 0 }); mandar('baixar_versao'); }
+  else if (versao.passo !== 'pronta') procurarVersao();
+  else if (exportando) aviso('Espere a exportação terminar', 'Depois clique em atualizar de novo.', '', 4000);
+  else perguntar(`Atualizar para a ${versao.nova}?`, `O AfterClutch fecha e abre de novo sozinho em alguns segundos. O trecho guardado que você ainda não salvou se perde${pendente() ? ', e este corte não exportado também' : ''}.`, 'Agora não', 'Atualizar', () => mandar('janela', { acao: 'instalar' }), 'nova');
+}
+$('v-aviso').onclick = $('v-botao').onclick = avancarVersao;
+$('v-avisar').onclick = () => { if (localStorage.semAviso) { localStorage.removeItem('semAviso'); procurarVersao(); } else localStorage.semAviso = '1'; telaVersao(); };
+const olharVersao = () => { if (!localStorage.semAviso) procurarVersao(); };
+setTimeout(olharVersao, 3000); setInterval(olharVersao, 6 * 3600e3); telaVersao();
 
 // Menu que abre em um botão: [ícone, texto, ação, perigo]
 // Com `ponto`, abre onde o mouse clicou (botão direito).
@@ -1335,7 +1370,7 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '' };
+const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
@@ -1424,8 +1459,10 @@ function telaGravador() {
   $('g-oque').value = grav.tela ? '1' : ''; $('g-ligar-t').textContent = grav.tela ? 'Gravar a tela inteira' : 'Gravar os jogos'; $('g-ligar').setAttribute('aria-label', $('g-ligar-t').textContent);
   $('g-tela-d').textContent = grav.tela ? 'O monitor principal, com a área de trabalho, conversas e notificações. Grava o tempo todo enquanto estiver ligado.' : 'Só com um jogo aberto. A área de trabalho não aparece no clipe.';
   $('g-jogos-d').textContent = grav.tela ? 'Você está gravando a tela inteira, então a gravação não espera um jogo. Esta lista serve para separar o som do jogo e dar nome ao clipe.' : 'A gravação só acontece com um jogo aberto.';
-  $('g-camera').setAttribute('aria-checked', grav.camera); $('g-linha-camera').hidden = !grav.camera;
-  $('g-camera-d').textContent = !grav.camera ? 'Desligada: a câmera nem é aberta e não pesa nada' : cameras && !cameras.length ? 'Nenhuma câmera ligada a este PC' : estadoCam && estadoCam !== 'ok' ? estadoCam : 'Fica separada da imagem gravada. Escolha abaixo onde ela aparece';
+  $('g-camera').setAttribute('aria-checked', grav.camera); $('g-linha-camera').hidden = $('g-linha-dentro').hidden = !grav.camera;
+  $('g-dentro').value = grav.camera_dentro ? '1' : '';
+  $('g-dentro-d').textContent = grav.camera_dentro ? 'O vídeo salvo já sai com a webcam. Depois não dá para tirar nem mudar de lugar.' : 'O vídeo salvo mostra só o jogo. A webcam aparece ao exportar pelo AfterClutch, onde ainda dá para mudar o lugar.';
+  $('g-camera-d').textContent = !grav.camera ? 'Desligada: a câmera nem é aberta e não pesa nada' : cameras && !cameras.length ? 'Nenhuma câmera ligada a este PC' : estadoCam && estadoCam !== 'ok' ? estadoCam : 'Ligada. Escolha abaixo onde ela aparece';
   $('g-camera-d').style.color = grav.camera && (cameras?.length === 0 || (estadoCam && estadoCam !== 'ok')) ? 'var(--coral)' : '';
   if (grav.camera && !cameras) pedirCameras();
   telaPrevia(); verPrevia();
@@ -1435,7 +1472,7 @@ function telaGravador() {
   $('g-volume').value = grav.volume_mic * 100; $('g-volume-v').textContent = Math.round(grav.volume_mic * 100) + '%'; $('g-mic').value = grav.mic;
   $('g-mic').disabled = $('g-volume').disabled = !grav.microfone;
   $('g-dura').textContent = `Clipe ${porExtenso(grav.segundos)}`;
-  const cheio = grav.segundos * (q.mbps + .8 + (grav.camera ? 4 : 0)) / 8 * 1e6;
+  const cheio = grav.segundos * (q.mbps + .8 + (grav.camera && !grav.camera_dentro ? 4 : 0)) / 8 * 1e6;
   $('g-memoria').textContent = `${grav.tela ? 'Enquanto grava' : 'Durante o jogo'}, o trecho guardado fica em arquivos temporários no disco do Windows, apagados sozinhos: uns ${tamanho(cheio)} com o clipe cheio. O clipe salvo sai com esse mesmo tamanho.${grav.segundos > 300 ? ' Clipes longos demoram um pouco mais para salvar.' : ''} Mudar a qualidade ou os sons recomeça o trecho guardado; mudar a duração ou a pasta, não.`;
 }
 let pediu = false;
@@ -1443,7 +1480,10 @@ function pedirCameras() { if (!pediu) { pediu = true; mandar('cameras'); } }
 function mostrarGravador(m) {
   const e = m.estado || {}, on = m.aberto, mudou = on !== aberto;
   aberto = on;
-  if (m.ajustes && !lidos) { grav = { ...PADRAO, ...m.ajustes }; if (m.ajustes.altura === undefined) grav.mbps = 0; lidos = true; telaGravador(); }
+  if (m.ajustes && !lidos) { grav = { ...PADRAO, ...m.ajustes }; if (m.ajustes.altura === undefined) grav.mbps = 0; lidos = true; telaGravador();
+    // Quem escolheu o lugar na versão anterior continua com ele.
+    if (grav.camera && !grav.camera_lugar && localStorage.camera) salvarGravador({ camera_lugar: soLugar(JSON.parse(localStorage.camera)) });
+  }
   if (e.exe !== jogoAgora.exe) { jogoAgora = { jogo: e.jogo, exe: e.exe }; telaGravador(); }
   if ((e.camera || '') !== estadoCam) { estadoCam = e.camera || ''; telaGravador(); }
   $('g-pasta').textContent = m.pasta;
@@ -1476,6 +1516,7 @@ for (const k of ['altura', 'fps', 'mbps']) $('g-' + k).onchange = e => salvarGra
 $('g-recomendado').onclick = () => salvarGravador({ altura: 0, fps: 0, mbps: 0 });
 $('g-oque').onchange = e => salvarGravador({ tela: !!e.target.value });
 $('g-camera').onclick = () => { cameras = null; pediu = false; salvarGravador({ camera: !grav.camera }); };
+$('g-dentro').onchange = e => salvarGravador({ camera_dentro: !!e.target.value });
 $('g-camera-id').onchange = e => salvarGravador({ camera_id: e.target.value });
 $('g-automatico').onclick = () => salvarGravador({ automatico: !grav.automatico });
 $('g-modo').onchange = e => salvarGravador({ mic_segurar: !!e.target.value });
@@ -1577,6 +1618,13 @@ function receber(m) {
     if (m.pc) pc = m.pc;
     $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...(m.microfones || []).map(x => new Option(x.nome, x.id)));
     telaGravador();
+  } else if (m.tipo === 'versao') {
+    if (m.erro) mudarVersao({ atual: m.atual, passo: versao.nova ? 'nova' : '', nota: 'Não consegui consultar agora. Confira a internet e tente de novo.' });
+    else mudarVersao({ atual: m.atual, nova: m.nova || '', passo: m.nova ? m.pronta ? 'pronta' : 'nova' : '', nota: m.nova ? '' : 'Você já tem a versão mais recente' });
+  } else if (m.tipo === 'baixando') { if (versao.passo === 'baixando') mudarVersao({ pct: m.pct });
+  } else if (m.tipo === 'baixou') {
+    mudarVersao(m.erro ? { passo: 'nova', nota: 'A atualização não baixou direito. Tente de novo.' } : { passo: 'pronta' });
+    if (m.erro) aviso('A atualização não baixou direito', 'Confira a internet e tente de novo.', '', 5000);
   } else if (m.tipo === 'copiado') {
     const b = document.querySelector('#aviso.on [data-f=copiar]'), t = m.ok ? (m.n > 1 ? `${m.n} clipes copiados, cole com Ctrl+V` : 'Copiado, cole com Ctrl+V') : 'Não consegui copiar';
     if (b) b.textContent = t; else aviso(t, '', '', 2500);

@@ -50,6 +50,9 @@ pub struct Ajustes {
     /// A webcam só é aberta com isto ligado. `camera_id` vazio: a primeira que houver.
     pub camera: bool,
     pub camera_id: String,
+    /// A webcam sai na própria imagem do clipe. Desligado: vai separada, para escolher o lugar no editor.
+    pub camera_dentro: bool,
+    pub camera_lugar: crate::camera::Lugar,
 }
 
 pub fn pasta() -> PathBuf {
@@ -92,6 +95,11 @@ impl Ajustes {
             tela: sim("tela", false),
             camera: sim("camera", false),
             camera_id: v["camera_id"].as_str().unwrap_or("").into(),
+            camera_dentro: sim("camera_dentro", true),
+            camera_lugar: (|| {
+                let n = |c: &str| v["camera_lugar"][c].as_f64().filter(|n| (0.0..=1.0).contains(n));
+                Some((n("x")?, n("y")?, n("l")?))
+            })(),
         }
     }
 
@@ -101,9 +109,9 @@ impl Ajustes {
         v.map_or_else(|| Self { ligado: false, ..Self::de(&Value::Null) }, |v| Self::de(&v))
     }
 
-    /// Mudar só o tempo ou a pasta não atrapalha o que já está guardado.
-    pub fn so_mudou_tempo_ou_pasta(&self, novos: &Self) -> bool {
-        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), ..novos.clone() }
+    /// Mudar só o tempo, a pasta ou o lugar da webcam não atrapalha o que já está guardado.
+    pub fn continua_gravando(&self, novos: &Self) -> bool {
+        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), camera_lugar: self.camera_lugar, ..novos.clone() }
     }
 
     pub fn lista_de_jogos(&self) -> Vec<String> {
@@ -158,7 +166,10 @@ mod testes {
         let a = Ajustes::de(&json!({"segundos": 99999, "mbps": 0, "jogos": [" Doom.exe "]}));
         assert_eq!((a.segundos, a.mbps), (1800, 0));
         let b = Ajustes { segundos: 60, pasta: "D:\\Jogos".into(), ..a.clone() };
-        assert!(a.so_mudou_tempo_ou_pasta(&b) && !a.so_mudou_tempo_ou_pasta(&Ajustes { mbps: 20, ..b }));
+        assert!(a.continua_gravando(&b) && !a.continua_gravando(&Ajustes { mbps: 20, ..b }));
+        let c = Ajustes::de(&json!({"camera": true, "camera_lugar": {"x": 0.1, "y": 0, "l": 0.3, "liga": true}}));
+        assert!(c.camera_dentro && c.camera_lugar == Some((0.1, 0.0, 0.3)) && a.camera_lugar.is_none());
+        assert!(c.continua_gravando(&Ajustes { camera_lugar: None, ..c.clone() }) && !c.continua_gravando(&Ajustes { camera_dentro: false, ..c.clone() }));
         assert_eq!(Ajustes::de(&json!({"mbps": 12})).mbps, 0);
         assert_eq!(Ajustes::de(&json!({"altura": 720, "mbps": 12})).mbps, 12);
         assert!(!a.tela && Ajustes::de(&json!({"tela": true})).tela);

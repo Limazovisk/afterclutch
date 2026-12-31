@@ -119,8 +119,11 @@ impl Gravacao {
         }
         let parar = Arc::new(AtomicBool::new(false));
         let estado = Arc::new(Mutex::new(String::new()));
+        // A webcam entra na imagem ou, no modo separado, vira uma faixa à parte.
+        *camera::LUGAR.lock() = a.camera_lugar;
+        let webcam = (a.camera && a.camera_dentro).then(Arc::<camera::Ultima>::default);
         let (height, fps, mbps) = capture::pc().resolver(a.altura, a.fps, a.mbps);
-        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela };
+        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela, webcam: webcam.clone() };
         let mut linhas = Vec::new();
         preparar();
         let (r, p, e) = (anel.clone(), parar.clone(), estado.clone());
@@ -131,7 +134,8 @@ impl Gravacao {
         }
         let camera = Arc::new(Mutex::new(String::new()));
         if a.camera {
-            let (id, r, p, c) = (a.camera_id.clone(), anel.clone(), parar.clone(), camera.clone());
+            let (id, p, c) = (a.camera_id.clone(), parar.clone(), camera.clone());
+            let r = webcam.map_or_else(|| camera::Destino::Faixa(anel.clone()), camera::Destino::Imagem);
             linhas.push(std::thread::spawn(move || camera::run(id, r, p, c)));
         }
         Self { parar, linhas, estado, camera, jogos }
@@ -223,7 +227,8 @@ impl App {
             self.lido = agora;
             let novos = Ajustes::ler();
             if novos != self.ajustes {
-                if self.ajustes.so_mudou_tempo_ou_pasta(&novos) {
+                if self.ajustes.continua_gravando(&novos) {
+                    *camera::LUGAR.lock() = novos.camera_lugar;
                     self.anel.lock().set_keep(novos.segundos);
                     self.ajustes = novos;
                 } else {

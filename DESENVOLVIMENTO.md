@@ -15,6 +15,12 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Discord: 20 ou 50 MB, em duas passadas, só com a faixa que mistura todos os sons. A resolução
   (1080p a 360p) depende da duração; se passar do limite, tenta de novo menor.
 
+## Atualização
+- `src/atualizar.rs`: com a janela aberta, consulta a última versão no GitHub, baixa o instalador para `%LOCALAPPDATA%\AfterClutch\atualizacao` e confere o
+  SHA-256 que o GitHub informa. Ao reiniciar, chama o instalador com `/SILENT /atualizar=1`, que espera o programa fechar e abre a versão nova.
+- O nome do arquivo no release precisa continuar `AfterClutch-Instalador.exe`, e a etiqueta, `vX.Y.Z`.
+- Em teste, `CORTA_VERSAO=file:///<json>` faz um arquivo passar pela resposta do GitHub.
+
 ## Gravação
 - Liga na faixa de cima ou em Configurações > Gravação. Só grava com um jogo aberto, a não ser no modo "Tela inteira".
 - Guarda os últimos segundos já comprimidos pela placa de vídeo, em arquivos temporários de 16 MB
@@ -22,7 +28,9 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   `Vídeos\Clipes` ou na pasta escolhida: tesoura e duas notas subindo, salvou; duas notas graves descendo, não salvou.
 - Tela inteira (`tela` nos ajustes): grava o monitor principal o tempo todo e desenha o ponteiro do mouse, que a captura do Windows
   entrega à parte (`Mouse`, em `capture.rs`). O clipe ganha o nome do jogo que está na frente ou "Tela". Os sons são os mesmos do modo jogo.
-- Webcam (`gravador/src/camera.rs`): desligada de fábrica, e então não há linha, codificador nem câmera aberta. Ligada, vira a última faixa do
+- Webcam (`gravador/src/camera.rs`): desligada de fábrica, e então não há linha, codificador nem câmera aberta. Ligada, entra na própria imagem: a
+  captura cola o quadro mais novo dela (`Ultima`) por cima do jogo, na placa de vídeo, antes de comprimir (`Webcam`, em `capture.rs`). O lugar
+  (`camera_lugar`) vale na hora, sem recomeçar. No modo separado (`camera_dentro` falso), vira a última faixa do
   MP4 (`handler_name` "Camera"), com horário próprio e desativada, para os players mostrarem só o jogo. A tela de corte copia essa faixa para
   `%LOCALAPPDATA%\AfterClutch\camera` enquanto o clipe está aberto, porque o player toca uma faixa de vídeo por arquivo. Posição e tamanho vão de 0 a 1;
   na exportação, as duas imagens são juntadas antes do corte. Prévia nos ajustes: a tela pede `/previa/<último número>` e recebe a imagem

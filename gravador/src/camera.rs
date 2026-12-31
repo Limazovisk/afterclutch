@@ -1,5 +1,5 @@
-//! A webcam, para quem liga essa opção: vira uma segunda faixa de vídeo dentro do clipe, e a posição é
-//! escolhida depois, no editor. Sem a opção ligada, nada daqui roda: nem a câmera acende, nem um
+//! A webcam, para quem liga essa opção. De fábrica, entra na própria imagem gravada, no lugar escolhido nos
+//! ajustes. No modo separado, vira uma segunda faixa de vídeo do clipe, e o lugar é escolhido no editor. Sem a opção ligada, nada daqui roda: nem a câmera acende, nem um
 //! segundo codificador é aberto. Usa o próprio Windows (Media Foundation), então serve para qualquer
 //! câmera que ele reconheça, inclusive o celular.
 
@@ -152,6 +152,45 @@ fn com_bytes(amostra: &IMFSample, tamanho: usize, usar: impl FnOnce(&[u8])) -> R
         b.Unlock()?;
         if inteiro { Ok(()) } else { Err(error("a câmera mandou uma imagem incompleta")) }
     }
+}
+
+/// O quadro mais novo da webcam, que a captura cola por cima do jogo.
+#[derive(Default)]
+pub struct Ultima(pub Mutex<Quadro>);
+
+/// Imagem em NV12. Número zero: não há imagem.
+#[derive(Default)]
+pub struct Quadro {
+    pub numero: u32,
+    pub largura: u32,
+    pub altura: u32,
+    pub bytes: Vec<u8>,
+}
+
+/// Canto de cima à esquerda e largura, de 0 a 1. Vale na hora, sem recomeçar a gravação.
+/// Vazio: embaixo, à direita.
+pub type Lugar = Option<(f64, f64, f64)>;
+pub static LUGAR: Mutex<Lugar> = Mutex::new(None);
+
+/// Esquerda, topo, direita e base em pixels. A mesma conta da prévia (`posicao`, na tela), em números pares,
+/// porque a cor do vídeo é guardada de dois em dois pixels.
+pub fn onde(lugar: Lugar, (cl, ca): (u32, u32), (l, a): (u32, u32)) -> (i32, i32, i32, i32) {
+    let (tela, camera) = (l as f64 / a as f64, cl as f64 / ca as f64);
+    let altura = |v: f64| v * tela / camera;
+    let maior = (1.0 / altura(1.0)).min(0.6);
+    let (x, y, v) = lugar.unwrap_or((1.0, 1.0, 0.22));
+    let v = v.min(maior).max(0.08);
+    let borda = if lugar.is_none() { 0.02 } else { 0.0 };
+    let x = x.min(1.0 - v - borda).max(0.0);
+    let y = y.min(1.0 - altura(v) - borda * tela).max(0.0);
+    let par = |v: f64, fim: u32| ((v * fim as f64 / 2.0).round() as i32 * 2).clamp(0, fim as i32);
+    (par(x, l), par(y, a), par(x + v, l), par(y + altura(v), a))
+}
+
+/// Para onde vai a imagem da câmera.
+pub enum Destino {
+    Imagem(Arc<Ultima>),
+    Faixa(Arc<Mutex<Ring>>),
 }
 
 /// A imagem ao vivo que aparece nos ajustes, para escolher o lugar da webcam antes de gravar.
@@ -379,14 +418,22 @@ impl Relogio {
 }
 
 /// Linha da câmera. Se ela for desligada no meio do jogo, espera voltar sem parar a gravação.
-pub fn run(id: String, anel: Arc<Mutex<Ring>>, parar: Arc<AtomicBool>, estado: Arc<Mutex<String>>) {
+pub fn run(id: String, destino: Destino, parar: Arc<AtomicBool>, estado: Arc<Mutex<String>>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     GRAVANDO.fetch_add(1, Ordering::Relaxed);
     let mut falhas = 0;
     while !parar.load(Ordering::Relaxed) {
-        if let Err(e) = sessao(&id, &anel, &parar, &estado) {
+        let r = match &destino {
+            Destino::Imagem(u) => {
+                let r = na_imagem(&id, u, &parar, &estado);
+                *u.0.lock() = Quadro::default();
+                r
+            }
+            Destino::Faixa(anel) => sessao(&id, anel, &parar, &estado),
+        };
+        if let Err(e) = r {
             falhas += 1;
             if falhas == 1 {
                 log!("camera: {e}");
@@ -403,6 +450,29 @@ pub fn run(id: String, anel: Arc<Mutex<Ring>>, parar: Arc<AtomicBool>, estado: A
         }
     }
     GRAVANDO.fetch_sub(1, Ordering::Relaxed);
+}
+
+fn na_imagem(id: &str, ultima: &Ultima, parar: &AtomicBool, estado: &Mutex<String>) -> Result<()> {
+    let mut fonte = abrir(id, &|| parar.load(Ordering::Relaxed))?;
+    let (larg, alt, fps) = preparar(&fonte.leitor)?;
+    log!("camera: {larg}x{alt} a {fps} fps, dentro da imagem");
+    while !parar.load(Ordering::Relaxed) {
+        let Some((_, amostra)) = fonte.ler()? else { continue };
+        com_bytes(&amostra, (larg * alt * 3 / 2) as usize, |b| {
+            {
+                let mut q = ultima.0.lock();
+                q.bytes.clear();
+                q.bytes.extend_from_slice(b);
+                (q.largura, q.altura, q.numero) = (larg, alt, q.numero.wrapping_add(1).max(1));
+            }
+            mostrar(b, larg, alt);
+        })?;
+        let mut e = estado.lock();
+        if *e != "ok" {
+            *e = "ok".into();
+        }
+    }
+    Ok(())
 }
 
 fn sessao(id: &str, anel: &Mutex<Ring>, parar: &AtomicBool, estado: &Mutex<String>) -> Result<()> {
@@ -479,6 +549,18 @@ mod testes {
             assert_eq!((&r[..8], r.len()), (&[2, 0, 1, 0, 7, 0, 0, 0][..], 16));
             assert!((0..3).all(|i| r[8 + i].abs_diff(certa[i]) <= 3), "{:?} {certa:?}", &r[8..]);
         }
+    }
+
+    #[test]
+    fn webcam_no_lugar_da_previa() {
+        let hd = (1920, 1080);
+        // Sem escolha: embaixo, à direita, com a mesma folga nos dois lados.
+        assert_eq!(onde(None, (1280, 720), hd), (1460, 804, 1882, 1042));
+        assert_eq!(onde(Some((0.0, 0.0, 0.5)), (1280, 720), hd), (0, 0, 960, 540));
+        // 4:3 e em pé cabem inteiras, mesmo pedindo demais.
+        assert_eq!(onde(Some((0.9, 0.9, 0.6)), (1280, 960), hd), (768, 216, 1920, 1080));
+        let (e, c, d, b) = onde(Some((0.5, 0.5, 0.6)), (720, 1280), hd);
+        assert!(c == 0 && b == 1080 && (d - e - 608).abs() <= 2);
     }
 
     #[test]

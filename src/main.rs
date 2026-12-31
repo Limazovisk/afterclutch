@@ -3,6 +3,7 @@
 //! perto do relógio. A janela (tao + WebView2) é criada quando alguém a abre e desmontada ao fechar,
 //! para não ocupar memória durante o jogo.
 
+mod atualizar;
 mod motor;
 mod ponte;
 mod unica;
@@ -48,6 +49,8 @@ struct App {
     /// Vídeo que a janela deve abrir assim que carregar.
     abrir: Mutex<Option<PathBuf>>,
     ctl: Controle,
+    /// O instalador da versão nova, já baixado e conferido.
+    instalador: Mutex<Option<PathBuf>>,
     /// A janela aberta, para prender nela a escolha de pasta. Zero sem janela.
     janela: AtomicIsize,
     envio: Mutex<EventLoopProxy<String>>,
@@ -433,6 +436,40 @@ fn plano(app: &App, m: &Value) {
     });
 }
 
+fn procurar_versao(app: &App) {
+    let pronta = app.instalador.lock().unwrap().is_some();
+    app.mandar(match atualizar::procurar() {
+        Ok(n) => json!({"tipo": "versao", "atual": atualizar::ATUAL, "nova": n.map(|n| n.versao), "pronta": pronta}),
+        Err(e) => {
+            gravador::anotar(&format!("versao: {e}"));
+            json!({"tipo": "versao", "atual": atualizar::ATUAL, "erro": true})
+        }
+    });
+}
+
+/// Baixa a versão nova. A troca só acontece quando a pessoa manda reiniciar.
+fn baixar_versao(app: &App) {
+    static UMA: Mutex<()> = Mutex::new(());
+    let Ok(_vez) = UMA.try_lock() else { return };
+    let r = match atualizar::procurar() {
+        Ok(Some(n)) => atualizar::baixar(&n, &pasta_dados().join("atualizacao"), |pct| {
+            app.mandar(json!({"tipo": "baixando", "pct": pct.min(99)}));
+        }),
+        Ok(None) => Err("não há versão nova".into()),
+        Err(e) => Err(e),
+    };
+    match r {
+        Ok(p) => {
+            *app.instalador.lock().unwrap() = Some(p);
+            app.mandar(json!({"tipo": "baixou"}));
+        }
+        Err(e) => {
+            gravador::anotar(&format!("atualizacao: {e}"));
+            app.mandar(json!({"tipo": "baixou", "erro": true}));
+        }
+    }
+}
+
 fn receber(app: &Arc<App>, texto: &str) {
     let Ok(m) = serde_json::from_str::<Value>(texto) else { return };
     let app = app.clone();
@@ -459,6 +496,8 @@ fn receber(app: &Arc<App>, texto: &str) {
                 app.mandar(json!({"tipo": "gravador_erro", "texto": e}));
             }
         }
+        "versao" => procurar_versao(&app),
+        "baixar_versao" => baixar_versao(&app),
         "copiar" => copiar(&app, &m),
         "excluir" => excluir(&app, &m),
         "janela" => {
@@ -681,6 +720,8 @@ fn main() {
     let _ = fs::create_dir_all(pasta_dados());
     let Some(sinal) = unica::primeira(&pasta_dados(), escondido) else { return };
     apagar_cameras(None);
+    // O instalador da última atualização já fez o trabalho dele.
+    let _ = fs::remove_dir_all(pasta_dados().join("atualizacao"));
     let laco = EventLoopBuilder::<String>::with_user_event().build();
     let app = Arc::new(App {
         clipes: Mutex::default(),
@@ -689,6 +730,7 @@ fn main() {
         exportando: AtomicBool::new(false),
         abrir: Mutex::new(unica::argumento()),
         ctl: Controle::default(),
+        instalador: Mutex::default(),
         janela: AtomicIsize::new(0),
         envio: Mutex::new(laco.create_proxy()),
     });
@@ -755,6 +797,14 @@ fn main() {
                 }
             }
             Event::UserEvent(m) if m == "janela:ficar" => (fechando, saindo) = (false, false),
+            Event::UserEvent(m) if m == "janela:instalar" => {
+                let pronto = app.instalador.lock().unwrap().take();
+                if pronto.is_some_and(|p| atualizar::instalar(&p).is_ok()) {
+                    (fechar, saindo) = (true, true);
+                } else {
+                    app.mandar(json!({"tipo": "baixou", "erro": true}));
+                }
+            }
             Event::UserEvent(m) if m == "janela:fechar" => fechar = true,
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => match &aberta {
                 Some(a) if !fechando => {

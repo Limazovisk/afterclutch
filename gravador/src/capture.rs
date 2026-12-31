@@ -46,6 +46,8 @@ pub struct VideoConfig {
     pub keep_stretched: bool,
     /// Grava a tela inteira, com o ponteiro do mouse, e não só o jogo.
     pub desktop: bool,
+    /// A webcam que entra na imagem, por cima do jogo.
+    pub webcam: Option<Arc<crate::camera::Ultima>>,
 }
 
 pub struct MonitorInfo {
@@ -223,6 +225,7 @@ impl Converter {
         outputs: &[ID3D11Texture2D],
         (out_w, out_h): (u32, u32),
         fps: u32,
+        cor: DXGI_COLOR_SPACE_TYPE,
     ) -> Result<Self> {
         unsafe {
             let video_device: ID3D11VideoDevice = device.cast()?;
@@ -274,11 +277,19 @@ impl Converter {
             video_context.VideoProcessorSetOutputTargetRect(&processor, true, Some(&dst));
             video_context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
             if let Ok(ctx1) = video_context.cast::<ID3D11VideoContext1>() {
-                ctx1.VideoProcessorSetStreamColorSpace1(&processor, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+                ctx1.VideoProcessorSetStreamColorSpace1(&processor, 0, cor);
                 ctx1.VideoProcessorSetOutputColorSpace1(&processor, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
             }
 
             Ok(Self { video_context, processor, input_views, output_views })
+        }
+    }
+
+    /// Desenha só neste pedaço da imagem; o resto fica como está.
+    fn mirar(&self, r: &RECT) {
+        unsafe {
+            self.video_context.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(r));
+            self.video_context.VideoProcessorSetOutputTargetRect(&self.processor, true, Some(r));
         }
     }
 
@@ -368,6 +379,48 @@ impl Mouse {
             }
         }
         Ok(())
+    }
+}
+
+/// A webcam colada em cada quadro, no lugar escolhido nos ajustes.
+struct Webcam {
+    fonte: Arc<crate::camera::Ultima>,
+    /// Tamanho da imagem, a textura dela e quem a encolhe. Refeito se a câmera mudar de formato.
+    pronta: Option<((u32, u32), ID3D11Texture2D, Converter)>,
+    numero: u32,
+}
+
+impl Webcam {
+    fn colar(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        pool: &[ID3D11Texture2D],
+        saida: (u32, u32),
+        fps: u32,
+        vez: usize,
+    ) -> Result<()> {
+        let q = self.fonte.0.lock();
+        // Câmera ainda abrindo ou desligada: o quadro sai só com o jogo.
+        if q.numero == 0 {
+            return Ok(());
+        }
+        let tamanho = (q.largura, q.altura);
+        if self.pronta.as_ref().is_none_or(|p| p.0 != tamanho) {
+            let t = texture(device, tamanho.0, tamanho.1, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET)?;
+            let c = Converter::new(device, context, &[&t], tamanho, pool, saida, fps, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709)?;
+            self.pronta = Some((tamanho, t, c));
+            self.numero = 0;
+        }
+        let (_, textura, converter) = self.pronta.as_ref().unwrap();
+        if self.numero != q.numero {
+            self.numero = q.numero;
+            unsafe { context.UpdateSubresource(textura, 0, None, q.bytes.as_ptr() as _, tamanho.0, 0) };
+        }
+        drop(q);
+        let (e, c, d, b) = crate::camera::onde(*crate::camera::LUGAR.lock(), tamanho, saida);
+        converter.mirar(&RECT { left: e, top: c, right: d, bottom: b });
+        converter.convert(0, vez)
     }
 }
 
@@ -494,7 +547,8 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
     let mut mouse = if cfg.desktop { Some(Mouse::new(&device, src_w, src_h)?) } else { None };
     let inputs: Vec<_> = [&frame].into_iter().chain(mouse.as_ref().map(|m| &m.com_mouse)).collect();
     let converter =
-        Converter::new(&device, &context, &inputs, (src_w, src_h), &pool, (out_w, out_h), cfg.fps)?;
+        Converter::new(&device, &context, &inputs, (src_w, src_h), &pool, (out_w, out_h), cfg.fps, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
+    let mut webcam = cfg.webcam.clone().map(|fonte| Webcam { fonte, pronta: None, numero: 0 });
 
     // One keyframe per second: clips start at most 1s earlier than asked.
     let settings = EncoderSettings { width: out_w, height: out_h, fps: cfg.fps, bitrate: cfg.bitrate, gop: cfg.fps };
@@ -573,6 +627,13 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                     converter.convert(1, next_surface)?;
                 }
                 None => converter.convert(0, next_surface)?,
+            }
+            if let Some(w) = webcam.as_mut() {
+                // Um problema na webcam não pode derrubar a gravação do jogo.
+                if let Err(e) = w.colar(&device, &context, &pool, (out_w, out_h), cfg.fps, next_surface) {
+                    log!("video: a webcam nao entrou na imagem: {e}");
+                    webcam = None;
+                }
             }
             encoder.submit(&pool[next_surface], pts, interval as i64)?;
             next_surface = (next_surface + 1) % POOL;

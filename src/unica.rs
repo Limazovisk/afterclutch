@@ -8,7 +8,6 @@ use tao::event_loop::EventLoopProxy;
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateEventW(seguranca: *const c_void, manual: i32, inicial: i32, nome: *const u16) -> isize;
-    #[cfg(not(debug_assertions))]
     fn CreateMutexW(seguranca: *const c_void, dono: i32, nome: *const u16) -> isize;
     fn SetEvent(h: isize) -> i32;
     fn WaitForSingleObject(h: isize, ms: u32) -> u32;
@@ -59,9 +58,9 @@ pub fn primeira(pasta: &Path, escondido: bool) -> Option<Sinal> {
     }
     let _ = fs::remove_file(pasta.join("abrir.txt"));
     // O instalador e o desinstalador procuram este nome para pedir que o programa seja fechado.
-    #[cfg(not(debug_assertions))]
+    let nome = if cfg!(debug_assertions) { "AfterClutchAbertoTeste" } else { "AfterClutchAberto" };
     unsafe {
-        CreateMutexW(std::ptr::null(), 0, "AfterClutchAberto".encode_utf16().chain([0]).collect::<Vec<_>>().as_ptr())
+        CreateMutexW(std::ptr::null(), 0, nome.encode_utf16().chain([0]).collect::<Vec<_>>().as_ptr())
     };
     Some(Sinal(voltar))
 }

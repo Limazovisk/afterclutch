@@ -72,10 +72,31 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\AfterClutch.exe"; Description: "Abrir o AfterClutch"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\AfterClutch.exe"; Flags: nowait; Check: Atualizando
 
 [Code]
 const
   WEBVIEW = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+{ Chamado pelo próprio AfterClutch, que está fechando: espera ele sair e abre a versão nova no fim. }
+function Atualizando: Boolean;
+begin
+  Result := ExpandConstant('{param:atualizar|0}') = '1';
+end;
+
+function InitializeSetup: Boolean;
+var
+  i: Integer;
+begin
+  Result := True;
+  if Atualizando then
+    for i := 1 to 600 do
+    begin
+      if not CheckForMutexes('AfterClutchAberto') then
+        break;
+      Sleep(100);
+    end;
+end;
 
 function TemWebView: Boolean;
 var
