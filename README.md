@@ -18,14 +18,14 @@ Para Windows 10 (versão 2004 ou mais nova) e Windows 11, 64 bits.
 
 1. Abra o AfterClutch e clique em **Ligar a gravação**.
 2. Pode fechar a janela no X: ele continua perto do relógio.
-3. Jogue. Quando acontecer algo bom, aperte **F10**. Aparece um aviso no canto da tela, e o clipe vai para `Vídeos\Clipes`.
+3. Jogue. Quando acontecer algo bom, aperte **F10**. Aparece um aviso no canto da tela, e o clipe vai para `Vídeos\Clipes` ou para a pasta que você escolher.
 4. Abra o clipe no AfterClutch, tire o que não interessa e clique em **Exportar para o Discord**.
 
-A tecla, a duração, a qualidade e os sons podem ser trocados em **Configurações**.
+A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Configurações**.
 
 ## O que ele faz
 
-- Guarda os últimos segundos do jogo, usando pouca memória.
+- Guarda os últimos segundos do jogo, de 10 segundos a 30 minutos, usando pouca memória.
 - Grava o jogo, o Discord e o microfone em faixas separadas. O microfone pode gravar só enquanto você segura uma tecla.
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.
 - Exporta em 20 ou 50 MB, para caber no Discord.
@@ -33,10 +33,10 @@ A tecla, a duração, a qualidade e os sons podem ser trocados em **Configuraç�
 
 ## Bom saber
 
-- Enquanto grava, ele escreve arquivos temporários no disco, cerca de 5 GB por hora em 1080p. Eles se apagam sozinhos.
+- Enquanto grava, ele escreve arquivos temporários no disco, cerca de 6 GB por hora em 1080p. Eles se apagam sozinhos: com o clipe em 30 minutos, chegam a uns 3 GB de uma vez.
 - A gravação usa a placa de vídeo. Até agora foi testado em placa AMD; em NVIDIA e Intel ainda não.
 - Para fechar de vez, clique com o botão direito no ícone perto do relógio.
-- Ao desinstalar, seus clipes continuam na pasta Vídeos.
+- Ao desinstalar, seus clipes continuam onde estão.
 
 ## Código aberto e anti-cheat
 

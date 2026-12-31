@@ -8,11 +8,14 @@ use std::fs::{File, OpenOptions};
 use std::os::windows::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 
 const TRECHO: u64 = 16 << 20;
 const BLOCO: usize = 512 << 10;
+
+/// O disco recusou alguma coisa: o que chega está ficando na memória.
+pub static FALHOU: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct Estado {
@@ -38,7 +41,11 @@ impl Trecho {
         let arquivo = pasta.and_then(|p| {
             let nome = format!("{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed));
             let r = OpenOptions::new().read(true).write(true).create_new(true).custom_flags(APAGAR_AO_FECHAR).open(p.join(nome));
-            r.inspect_err(|e| log!("disco: {e}; guardando na memoria")).ok()
+            r.inspect_err(|e| {
+                log!("disco: {e}; guardando na memoria");
+                FALHOU.store(true, Ordering::Relaxed);
+            })
+            .ok()
         });
         Self { arquivo, ..Default::default() }
     }
@@ -89,6 +96,7 @@ impl Trecho {
                     r => {
                         log!("disco: {r:?}; este trecho fica na memoria");
                         self.e.lock().falhou = true;
+                        FALHOU.store(true, Ordering::Relaxed);
                         return;
                     }
                 }
@@ -128,13 +136,14 @@ pub struct Guardado {
     pub tamanho: u32,
     /// Tamanho dentro do MP4, calculado na chegada para não reler tudo ao salvar.
     pub no_mp4: u32,
-    pos: u64,
+    /// Em 32 bits: com meia hora, são centenas de milhares destes na memória.
+    pos: u32,
     trecho: Arc<Trecho>,
 }
 
 impl Guardado {
     pub fn ler(&self) -> Result<Vec<u8>> {
-        self.trecho.ler(self.pos, self.tamanho as usize)
+        self.trecho.ler(self.pos as u64, self.tamanho as usize)
     }
 }
 
@@ -179,13 +188,14 @@ impl Deposito {
         if gravar {
             self.mandar(trecho.clone());
         }
-        Guardado { pts, key, tamanho: dados.len() as u32, no_mp4, pos, trecho }
+        Guardado { pts, key, tamanho: dados.len() as u32, no_mp4, pos: pos as u32, trecho }
     }
 
     /// Esquece o trecho em uso e encerra a linha que grava.
     pub fn soltar(&mut self) {
         self.atual = None;
         self.fila = None;
+        FALHOU.store(false, Ordering::Relaxed);
     }
 
     fn mandar(&mut self, t: Arc<Trecho>) {

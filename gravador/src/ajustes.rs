@@ -10,10 +10,15 @@ const DISCORD: [&str; 4] = ["discord.exe", "discordptb.exe", "discordcanary.exe"
 const JOGOS: [&str; 7] =
     ["redm*", "rdr2.exe", "fivem*", "gta5*", "rustclient.exe", "league of legends.exe", "robrun*"];
 
+/// Meia hora.
+pub const MAXIMO: u32 = 1800;
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Ajustes {
     pub ligado: bool,
     pub segundos: u32,
+    /// Onde salvar os clipes. Vazio: `Vídeos\Clipes`.
+    pub pasta: String,
     /// Qualidade: zero em qualquer uma usa o recomendado para este PC.
     pub altura: u32,
     pub fps: u32,
@@ -57,7 +62,8 @@ impl Ajustes {
         let num = |c: &str, padrao: u64, min: u64, max: u64| v[c].as_u64().unwrap_or(padrao).clamp(min, max) as u32;
         Self {
             ligado: sim("ligado", true),
-            segundos: num("segundos", 120, 10, 600),
+            segundos: num("segundos", 120, 10, MAXIMO as u64),
+            pasta: v["pasta"].as_str().unwrap_or("").into(),
             altura: num("altura", 0, 0, 4320),
             fps: num("fps", 0, 0, 60),
             // Sem "altura", o arquivo é da primeira versão, que só tinha a taxa fixa.
@@ -85,6 +91,11 @@ impl Ajustes {
         let v = std::fs::read(pasta().join("gravador.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
         // Sem ajustes salvos, espera a pessoa ligar: nada é gravado antes disso.
         v.map_or_else(|| Self { ligado: false, ..Self::de(&Value::Null) }, |v| Self::de(&v))
+    }
+
+    /// Mudar só o tempo ou a pasta não atrapalha o que já está guardado.
+    pub fn so_mudou_tempo_ou_pasta(&self, novos: &Self) -> bool {
+        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), ..novos.clone() }
     }
 
     pub fn lista_de_jogos(&self) -> Vec<String> {
@@ -137,7 +148,9 @@ mod testes {
         );
         assert!(nomes(json!({"jogo": false, "discord": false, "microfone": false})).is_empty());
         let a = Ajustes::de(&json!({"segundos": 99999, "mbps": 0, "jogos": [" Doom.exe "]}));
-        assert_eq!((a.segundos, a.mbps), (600, 0));
+        assert_eq!((a.segundos, a.mbps), (1800, 0));
+        let b = Ajustes { segundos: 60, pasta: "D:\\Jogos".into(), ..a.clone() };
+        assert!(a.so_mudou_tempo_ou_pasta(&b) && !a.so_mudou_tempo_ou_pasta(&Ajustes { mbps: 20, ..b }));
         assert_eq!(Ajustes::de(&json!({"mbps": 12})).mbps, 0);
         assert_eq!(Ajustes::de(&json!({"altura": 720, "mbps": 12})).mbps, 12);
         assert!(a.automatico && a.som(vec![]).mic_key.is_none());

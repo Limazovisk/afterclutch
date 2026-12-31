@@ -44,6 +44,8 @@ pub struct Ring {
     /// How much history to keep, 100ns units.
     keep: i64,
     bytes: usize,
+    /// Com o disco quase cheio, o máximo de bytes guardados. Zero: sem limite.
+    teto: usize,
     deposito: Deposito,
 }
 
@@ -61,6 +63,16 @@ impl Ring {
     pub fn set_keep(&mut self, seconds: u32) {
         self.keep = (seconds as i64 + 3) * SECOND;
         self.trim();
+    }
+
+    /// Não deixa o trecho guardado passar desse tamanho, mesmo que caiba menos tempo. Zero tira o limite.
+    pub fn set_teto(&mut self, bytes: usize) {
+        self.teto = bytes;
+        self.trim();
+    }
+
+    pub fn teto(&self) -> usize {
+        self.teto
     }
 
     /// Called when a capture session (re)starts. Packets from an encoder with a
@@ -141,7 +153,8 @@ impl Ring {
         }
         // Drop whole GOPs while the next keyframe is still older than the cutoff.
         while let Some(next_key) = self.video.iter().skip(1).position(|p| p.key).map(|i| i + 1) {
-            if self.video[next_key].pts > cutoff {
+            let cheio = self.teto > 0 && self.bytes > self.teto;
+            if self.video[next_key].pts > cutoff && !cheio {
                 break;
             }
             self.pop_video(next_key);
@@ -216,6 +229,19 @@ mod tests {
         // Keeps the replay length plus a little slack for keyframes, no more.
         let secs = ring.seconds();
         assert!((10..=14).contains(&secs), "buffered {secs}s");
+    }
+
+    #[test]
+    fn respeita_o_teto_e_volta_a_crescer() {
+        let mut ring = ring(60);
+        fill(&mut ring, 0, 20);
+        assert!(ring.seconds() == 19 && ring.bytes() > 20_000);
+        ring.set_teto(11_000);
+        fill(&mut ring, 20, 20);
+        assert!((8..=11).contains(&ring.seconds()) && ring.bytes() <= 12_100, "{} s, {}", ring.seconds(), ring.bytes());
+        ring.set_teto(0);
+        fill(&mut ring, 40, 20);
+        assert!(ring.seconds() >= 28);
     }
 
     #[test]

@@ -7,11 +7,18 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
+/// O que está salvo, ou nulo antes da primeira escolha.
+pub fn ajustes(pasta: &Path) -> Value {
+    fs::read(pasta.join("gravador.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+}
+
 pub fn estado(pasta: &Path) -> Value {
-    let ajustes = fs::read(pasta.join("gravador.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let ajustes = ajustes(pasta);
+    let (clipes, _) = gravador::pastas::escolhidas(&ajustes);
     let ligado = gravador::ligado();
     json!({
-        "tipo": "gravador", "aberto": ligado, "ajustes": ajustes.unwrap_or(Value::Null),
+        "tipo": "gravador", "aberto": ligado, "ajustes": ajustes,
+        "pasta": clipes, "livre": gravador::pastas::livre(&clipes),
         "estado": if ligado { gravador::estado() } else { Value::Null },
     })
 }

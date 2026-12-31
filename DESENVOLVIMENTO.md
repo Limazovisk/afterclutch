@@ -19,10 +19,17 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Liga na faixa de cima ou em Configurações > Gravação. Só grava com um jogo aberto.
 - Guarda os últimos segundos já comprimidos pela placa de vídeo, em arquivos temporários de 16 MB
   (`%LOCALAPPDATA%\AfterClutch\temporario`), apagados sozinhos. A tecla (F10 de fábrica) salva em
-  `Vídeos\Clipes`: tesoura e duas notas subindo, salvou; duas notas graves descendo, não salvou.
+  `Vídeos\Clipes` ou na pasta escolhida: tesoura e duas notas subindo, salvou; duas notas graves descendo, não salvou.
+- Duração de 10 segundos a 30 minutos. Mudar só a duração ou a pasta não recomeça o trecho guardado.
+- Pasta (`gravador/src/pastas.rs`): sem escolha, `Vídeos\Clipes` e `Vídeos\Clipes editados`. Na escolhida, os exportados ficam em `Editados`,
+  dentro dela, e só aparece o que está solto na pasta. As usadas antes ficam em `pastas_antigas`, para os clipes delas não sumirem da tela.
+  Se a pasta escolhida falhar na hora de salvar, o clipe vai para a de fábrica.
+- Disco: com menos de 1 GB livre, o trecho guardado para de crescer; se o disco recusar a escrita, guarda só 300 MB, porque aí tudo fica na
+  memória. Volta ao normal com 3 GB livres.
 - Biblioteca: o botão direito em um clipe abre as opções dos três pontos. "Selecionar" (ou Ctrl + clique; Shift + clique
   pega o intervalo) marca vários, para copiar ou mandar para a Lixeira de uma vez. A seleção vale só para o que está à vista,
-  e os clipes do Ascent nunca são excluídos por aqui. Em teste, `CORTA_VIDEOS=<pasta>` troca a pasta de vídeos.
+  e os clipes do Ascent nunca são excluídos por aqui. Em teste, `CORTA_VIDEOS=<pasta>` troca a pasta de vídeos,
+  `CORTA_PASTA=<pasta>` responde à escolha de pasta e `CORTA_REPETIR=<segundos>` estica um `--testar` para conferir clipes longos.
 - Notificação no canto superior direito por 3 segundos (`gravador/src/notificacao.rs`). Não rouba o foco, não recebe cliques e
   fica fora da captura. Em tela cheia exclusiva pode não aparecer. Para vê-la no clipe em teste: `CORTA_AVISO_NO_CLIPE=1`.
   `CORTA_DESENHO=<pasta> cargo test` grava o desenho e os sons para conferir.

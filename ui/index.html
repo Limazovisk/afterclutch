@@ -145,6 +145,11 @@ option { background: var(--alto); color: var(--texto); }
 .chave[aria-checked=true] { background: var(--roxo); }
 .chave[aria-checked=true]::after { transform: translateX(14px); }
 .linha-aj select { max-width: 260px; } .linha-aj select, .linha-aj .bt:not(.ouvindo) { background-color: #302e39; } .linha-aj select:hover, .linha-aj .bt:not(.ouvindo):hover { background-color: #3b3945; }
+.linha-aj #g-pasta { overflow-wrap: anywhere; }
+.cartao > .nota { margin: 0; padding: 0 0 14px; }
+.tempo { display: flex; align-items: center; gap: 6px; color: var(--suave); }
+.tempo input { width: 62px; height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: #302e39; color: inherit; font: inherit; text-align: right; }
+.tempo input { color: #f1f5f9; } .tempo input:hover { background: #3b3945; } .tempo input::-webkit-inner-spin-button { display: none; }
 .bt.ouvindo { background: var(--roxo); color: #fff; }
 #pergunta { margin: auto; width: 400px; padding: 20px; border: 1px solid var(--borda); border-radius: 14px; background: #24222c; color: inherit; box-shadow: 0 24px 70px #000c; }
 #pergunta::backdrop { background: #08070bb3; }
@@ -323,7 +328,13 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             <p class="erro" id="g-erro" role="alert" hidden></p>
             <div class="cartao">
               <div class="linha-aj"><svg><use href="#i-gravar"/></svg><div><b>Gravar os jogos</b><span class="sub" id="g-detalhe"></span></div><button class="chave" role="switch" id="g-ligar" aria-label="Gravar os jogos"></button></div>
-              <div class="linha-aj"><div><b>Duração do clipe</b><span class="sub">Quanto tempo para trás é salvo</span></div><select id="g-tempo" aria-label="Duração do clipe"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="180">3 minutos</option><option value="300">5 minutos</option></select></div>
+              <div class="linha-aj"><div><b>Duração do clipe</b><span class="sub">Quanto tempo para trás é salvo</span></div><select id="g-tempo" aria-label="Duração do clipe"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="180">3 minutos</option><option value="300">5 minutos</option><option value="600">10 minutos</option><option value="1200">20 minutos</option><option value="1800">30 minutos</option><option value="">Personalizada</option></select></div>
+              <div class="linha-aj" id="g-linha-tempo" hidden><div><b>Tempo personalizado</b><span class="sub">De 10 segundos a 30 minutos</span></div><label class="tempo"><input type="number" id="g-min" min="0" max="30" aria-label="Minutos">min</label><label class="tempo"><input type="number" id="g-seg" min="0" max="59" aria-label="Segundos">s</label></div>
+            </div>
+            <div class="cartao"><h2>Onde salvar</h2>
+              <div class="linha-aj"><svg><use href="#i-pasta"/></svg><div><b id="g-pasta"></b><span class="sub" id="g-livre"></span></div><button class="bt" id="g-abrir-pasta">Abrir</button><button class="bt" id="g-mudar-pasta">Mudar pasta</button></div>
+              <div class="linha-aj" id="g-linha-padrao" hidden><div><b>Voltar para a pasta de fábrica</b><span class="sub">Vídeos\Clipes</span></div><button class="bt" id="g-pasta-padrao">Usar</button></div>
+              <p class="nota" id="g-pasta-nota"></p>
             </div>
             <div class="cartao"><h2>Qualidade</h2>
               <div class="linha-aj"><div><b>Recomendado para este PC</b><span class="sub" id="g-pc"></span></div><button class="bt" id="g-recomendado">Usar o recomendado</button></div>
@@ -1132,7 +1143,7 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false };
+const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
@@ -1144,6 +1155,19 @@ function qualidade() {
   return { h, fps, mbps: grav.mbps || taxa(h, fps) };
 }
 const semExe = p => { const n = p.replace(/\.exe$/i, ''); return n[0].toUpperCase() + n.slice(1); };
+const porExtenso = s => [s >= 60 && `${Math.floor(s / 60)} min`, s % 60 && `${s % 60} s`].filter(Boolean).join(' ');
+let livreTempo = false;
+function tempoLivre() {
+  const s = Math.min(1800, Math.max(10, Math.round((+$('g-min').value || 0) * 60 + (+$('g-seg').value || 0))));
+  $('g-min').value = Math.floor(s / 60); $('g-seg').value = s % 60;
+  if (s !== grav.segundos) salvarGravador({ segundos: s });
+}
+// A pasta de antes continua na lista, para os clipes dela não sumirem da tela.
+function usarPasta(p) {
+  if (p === grav.pasta) return;
+  salvarGravador({ pasta: p, pastas_antigas: [...new Set([...grav.pastas_antigas, grav.pasta])].filter(x => x && x !== p) });
+  mandar('gravador'); mandar('listar');
+}
 function salvarGravador(muda) {
   Object.assign(grav, muda); lidos = true;
   mandar('gravador_salvar', { ajustes: grav });
@@ -1189,7 +1213,11 @@ function telaGravador() {
   $('g-modo').value = grav.mic_segurar ? '1' : ''; $('g-linha-falar').hidden = !grav.mic_segurar;
   $('g-modo-d').textContent = grav.mic_segurar ? 'Fora disso, o microfone fica mudo no clipe' : 'O microfone fica aberto durante o clipe todo';
   $('g-falar-d').textContent = grav.mic_segurar ? 'A sua voz só entra no clipe enquanto você segura. Aceita botão do mouse.' : 'Desligado: o microfone grava o tempo todo. Escolher uma tecla aqui liga.';
-  $('g-tempo').value = grav.segundos;
+  const fixo = !livreTempo && [...$('g-tempo').options].some(o => +o.value === grav.segundos);
+  $('g-tempo').value = fixo ? grav.segundos : ''; $('g-linha-tempo').hidden = fixo;
+  if (!$('g-linha-tempo').contains(document.activeElement)) { $('g-min').value = Math.floor(grav.segundos / 60); $('g-seg').value = grav.segundos % 60; }
+  $('g-linha-padrao').hidden = !grav.pasta;
+  $('g-pasta-nota').textContent = `Os exportados ficam em ${grav.pasta ? 'uma pasta Editados, dentro dessa' : 'Vídeos\\Clipes editados'}. Mudar a pasta não move os clipes que já existem: eles continuam onde estão e aparecem aqui do mesmo jeito.`;
   const q = qualidade(), recBits = taxa(q.h, q.fps), nativa = pc.altura || 1080;
   const alturas = [...new Set([720, 1080, 1440, 2160, nativa])].sort((a, b) => a - b), nomeAlt = h => h === 2160 ? '4K (2160p)' : `${h}p`;
   $('g-altura').replaceChildren(new Option(`Recomendada (${nomeAlt(pc.rec_altura)})`, 0), ...alturas.map(h => { const o = new Option(nomeAlt(h) + (h > nativa ? ', maior que a tela' : ''), h); o.disabled = h > nativa; return o; }));
@@ -1203,21 +1231,25 @@ function telaGravador() {
   $('g-windows').setAttribute('aria-checked', grav.com_windows);
   $('g-volume').value = grav.volume_mic * 100; $('g-volume-v').textContent = Math.round(grav.volume_mic * 100) + '%'; $('g-mic').value = grav.mic;
   $('g-mic').disabled = $('g-volume').disabled = !grav.microfone;
-  $('g-dura').textContent = `Clipe ${grav.segundos}s`;
-  const mb = Math.round(grav.segundos * (q.mbps + .8) / 8 / 10) * 10;
-  $('g-memoria').textContent = `O trecho guardado fica em arquivos temporários no disco, uns ${mb} MB com o clipe cheio, apagados sozinhos. O clipe sai com esse mesmo tamanho. Mudar um ajuste recomeça o trecho guardado.`;
+  $('g-dura').textContent = `Clipe ${porExtenso(grav.segundos)}`;
+  const cheio = grav.segundos * (q.mbps + .8) / 8 * 1e6;
+  $('g-memoria').textContent = `Durante o jogo, o trecho guardado fica em arquivos temporários no disco do Windows, apagados sozinhos: uns ${tamanho(cheio)} com o clipe cheio. O clipe salvo sai com esse mesmo tamanho.${grav.segundos > 300 ? ' Clipes longos demoram um pouco mais para salvar.' : ''} Mudar a qualidade ou os sons recomeça o trecho guardado; mudar a duração ou a pasta, não.`;
 }
 function mostrarGravador(m) {
   const e = m.estado || {}, on = m.aberto, mudou = on !== aberto;
   aberto = on;
   if (m.ajustes && !lidos) { grav = { ...PADRAO, ...m.ajustes }; if (m.ajustes.altura === undefined) grav.mbps = 0; lidos = true; telaGravador(); }
   if (e.exe !== jogoAgora.exe) { jogoAgora = { jogo: e.jogo, exe: e.exe }; telaGravador(); }
+  $('g-pasta').textContent = m.pasta;
+  $('g-livre').textContent = m.livre == null ? 'O disco dessa pasta não está ligado: os clipes vão para Vídeos\\Clipes até ele voltar' : `${tamanho(m.livre)} livres nesse disco`;
+  $('g-livre').style.color = m.livre == null ? 'var(--coral)' : '';
   $('luz').className = 'luz ' + (!on ? '' : e.gravando ? 'on' : 'espera');
   $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Gravando ${e.jogo} · ${minutos(e.guardados)}` : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
   $('g-detalhe').textContent = !on ? 'Desligado' : e.gravando ? `${minutos(e.guardados)} prontos para salvar com ${grav.nome_tecla}` : 'Ligado. Começa sozinho quando o jogo abrir.';
   $('g-ligar').setAttribute('aria-checked', on);
   const erro = e.erro ? 'A gravação não conseguiu capturar a tela. ' + e.erro.replace('Video error: ', '')
-    : on && e.tecla_ok === false ? `A tecla ${grav.nome_tecla} já está sendo usada por outro programa. Escolha outra em Atalhos.` : '';
+    : on && e.tecla_ok === false ? `A tecla ${grav.nome_tecla} já está sendo usada por outro programa. Escolha outra em Atalhos.`
+    : e.disco_cheio ? `O disco do Windows está quase cheio: só dá para guardar os últimos ${porExtenso(e.guardados) || 'segundos'}. Libere espaço para voltar ao tempo escolhido.` : '';
   $('g-erro').hidden = !erro; $('g-erro').textContent = erro;
   if (mudou && tela === 'clipes' && !itens.length) lista();
   if (e.ultimo && e.ultimo !== mostrarGravador.ultimo) { if (mostrarGravador.ultimo !== undefined) mandar('listar'); }
@@ -1225,7 +1257,15 @@ function mostrarGravador(m) {
 }
 $('estado').onclick = () => abrirMenu($('estado'), [['gravar', aberto ? 'Desligar a gravação' : 'Ligar a gravação', ligar], ['ajustes', 'Configurar', () => ir('aj-gravacao')]]);
 $('g-ligar').onclick = ligar;
-$('g-tempo').onchange = e => salvarGravador({ segundos: +e.target.value });
+$('g-tempo').onchange = e => {
+  livreTempo = !e.target.value;
+  if (livreTempo) { telaGravador(); $('g-min').focus(); $('g-min').select(); } else salvarGravador({ segundos: +e.target.value });
+};
+$('g-min').onchange = $('g-seg').onchange = tempoLivre;
+for (const k of ['g-min', 'g-seg']) $(k).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+$('g-mudar-pasta').onclick = () => mandar('escolher_pasta');
+$('g-abrir-pasta').onclick = () => mandar('pasta');
+$('g-pasta-padrao').onclick = () => usarPasta('');
 for (const k of ['altura', 'fps', 'mbps']) $('g-' + k).onchange = e => salvarGravador({ [k]: +e.target.value });
 $('g-recomendado').onclick = () => salvarGravador({ altura: 0, fps: 0, mbps: 0 });
 $('g-automatico').onclick = () => salvarGravador({ automatico: !grav.automatico });
@@ -1310,7 +1350,9 @@ function receber(m) {
     botoes();
     aviso('Clipe pronto', `${bonito(m.nome)}\n${mega(m.bytes)} · ${m.altura}p · ${m.fps} quadros por segundo`,
       `<div class="acoes"><button class="bt forte" data-f="copiar">Copiar arquivo</button><button class="bt" data-f="mostrar">Mostrar na pasta</button>${FECHAR}</div>`);
-  } else if (m.tipo === 'gravador') mostrarGravador(m);
+  } else if (m.tipo === 'pasta') { usarPasta(m.caminho); aviso('Pasta trocada', 'Os próximos clipes vão para ela.', '', 3000); }
+  else if (m.tipo === 'pasta_ruim') aviso('Não dá para usar essa pasta', m.texto, `<div class="acoes">${FECHAR}</div>`);
+  else if (m.tipo === 'gravador') mostrarGravador(m);
   else if (m.tipo === 'gravador_erro') aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
   else if (m.tipo === 'gravador_lista') {
     programas = m.programas || [];

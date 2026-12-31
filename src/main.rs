@@ -7,10 +7,12 @@ mod motor;
 mod ponte;
 mod unica;
 
+use gravador::pastas;
 use motor::{Controle, Info};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
@@ -20,7 +22,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 use tao::dpi::LogicalSize;
@@ -46,6 +48,8 @@ struct App {
     /// Vídeo que a janela deve abrir assim que carregar.
     abrir: Mutex<Option<PathBuf>>,
     ctl: Controle,
+    /// A janela aberta, para prender nela a escolha de pasta. Zero sem janela.
+    janela: AtomicIsize,
     envio: Mutex<EventLoopProxy<String>>,
 }
 
@@ -63,14 +67,6 @@ impl App {
             c.len() - 1
         })
     }
-}
-
-fn pasta_videos() -> PathBuf {
-    // Só no teste: outra pasta de vídeos, para não encostar nos clipes de verdade.
-    if let Some(p) = std::env::var_os("CORTA_VIDEOS").filter(|_| cfg!(debug_assertions)) {
-        return p.into();
-    }
-    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Videos")
 }
 
 fn pasta_dados() -> PathBuf {
@@ -98,13 +94,13 @@ fn modificado(p: &Path) -> u64 {
 }
 
 /// Procura vídeos numa pasta, sem as prévias que o Ascent gera.
-fn procurar(pasta: &Path, achados: &mut Vec<PathBuf>) {
+fn procurar(pasta: &Path, dentro: bool, achados: &mut Vec<PathBuf>) {
     for e in fs::read_dir(pasta).into_iter().flatten().flatten() {
         let p = e.path();
         let nome = e.file_name().to_string_lossy().to_lowercase();
         if p.is_dir() {
-            if nome != "previews" && nome != "thumbnails" {
-                procurar(&p, achados);
+            if dentro && nome != "previews" && nome != "thumbnails" {
+                procurar(&p, dentro, achados);
             }
         } else if [".mp4", ".mkv", ".mov"].iter().any(|x| nome.ends_with(x)) {
             achados.push(p);
@@ -148,15 +144,58 @@ fn duracao(p: &Path) -> Option<f64> {
     None
 }
 
-/// Pastas que aparecem na tela e o nome da origem de cada uma.
-const PASTAS: [(&str, &str); 3] = [("Clipes", "AfterClutch"), ("Ascent", "Ascent"), ("Clipes editados", "Exportado")];
+/// Uma pasta que aparece na tela.
+struct Pasta {
+    caminho: PathBuf,
+    origem: &'static str,
+    /// Na pasta que a pessoa escolheu, só o que está solto nela: pode ser um disco inteiro.
+    dentro: bool,
+}
+
+/// A pasta em uso, as que já foram usadas (os clipes delas continuam aparecendo) e as de fábrica.
+fn todas() -> Vec<Pasta> {
+    let a = ponte::ajustes(&pasta_dados());
+    let antigas = a["pastas_antigas"].as_array().into_iter().flatten();
+    let mut v = Vec::new();
+    for p in [&a["pasta"]].into_iter().chain(antigas).filter(|p| p.as_str().is_some_and(|p| !p.is_empty())) {
+        let (clipes, editados) = pastas::escolhidas(&json!({"pasta": p}));
+        v.push(Pasta { caminho: clipes, origem: "AfterClutch", dentro: false });
+        v.push(Pasta { caminho: editados, origem: "Exportado", dentro: false });
+    }
+    for (nome, origem) in [("Clipes", "AfterClutch"), ("Ascent", "Ascent"), ("Clipes editados", "Exportado")] {
+        v.push(Pasta { caminho: pastas::videos().join(nome), origem, dentro: true });
+    }
+    v
+}
+
+/// A mesma pasta escrita de outro jeito continua a mesma.
+fn chave(p: &Path) -> String {
+    p.to_string_lossy().trim_end_matches('\\').to_lowercase()
+}
+
+/// A pessoa escolhe onde salvar. Os clipes que já existem ficam onde estão.
+fn escolher_pasta(app: &App) {
+    let (atual, _) = pastas::escolhidas(&ponte::ajustes(&pasta_dados()));
+    let Some(p) = pastas::perguntar(app.janela.load(Ordering::Relaxed), &atual) else { return };
+    let ocupada = ["Ascent", "Clipes editados"].iter().any(|x| p.starts_with(pastas::videos().join(x)));
+    app.mandar(if ocupada {
+        json!({"tipo": "pasta_ruim", "texto": "Essa pasta já guarda outros vídeos do AfterClutch ou do Ascent. Escolha outra ou crie uma nova."})
+    } else if !pastas::aceita(&p) {
+        json!({"tipo": "pasta_ruim", "texto": "O Windows não deixa salvar nessa pasta. Escolha outra ou crie uma nova."})
+    } else if chave(&p) == chave(&pastas::padrao()) {
+        json!({"tipo": "pasta", "caminho": ""})
+    } else {
+        json!({"tipo": "pasta", "caminho": p})
+    });
+}
 
 fn listar(app: &App) {
     let mut itens = Vec::new();
-    for (pasta, origem) in PASTAS {
+    let mut vistos = HashSet::new();
+    for Pasta { caminho, origem, dentro } in todas() {
         let mut v = Vec::new();
-        procurar(&pasta_videos().join(pasta), &mut v);
-        for p in v.into_iter().filter(|p| !p.to_string_lossy().ends_with(".parcial.mp4")) {
+        procurar(&caminho, dentro, &mut v);
+        for p in v.into_iter().filter(|p| !p.to_string_lossy().ends_with(".parcial.mp4") && vistos.insert(chave(p))) {
             let quando = modificado(&p);
             itens.push((quando, json!({
                 "nome": p.file_stem().unwrap_or_default().to_string_lossy(),
@@ -232,6 +271,11 @@ fn exportar(app: &App, m: &Value) {
     let limite = m["limite"].as_u64();
     let sufixo = limite.map_or("editado".into(), |mb| format!("Discord {mb}MB"));
     let sons: Option<Vec<usize>> = m["sons"].as_array().map(|v| v.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect());
+    let (_, mut destino) = pastas::escolhidas(&ponte::ajustes(&pasta_dados()));
+    if !pastas::aceita(&destino) {
+        // Disco desligado: exporta na pasta de fábrica em vez de falhar.
+        destino = pastas::escolhidas(&Value::Null).1;
+    }
     let r = motor::exportar(
         &p,
         &info,
@@ -239,7 +283,7 @@ fn exportar(app: &App, m: &Value) {
         limite.map(|mb| mb * 1_000_000),
         sons.as_deref(),
         &sufixo,
-        &pasta_videos().join("Clipes editados"),
+        &destino,
         &app.ctl,
         &progresso(app),
     );
@@ -303,9 +347,11 @@ fn preso(p: &Path) -> bool {
 
 /// Manda para a Lixeira, todos de uma vez. Só o que este programa criou: os do Ascent são da biblioteca dele.
 fn excluir(app: &App, m: &Value) {
+    let minhas: Vec<Pasta> = todas().into_iter().filter(|x| x.origem != "Ascent").collect();
+    let minha = |p: &Path| minhas.iter().any(|x| if x.dentro { p.starts_with(&x.caminho) } else { p.parent() == Some(&x.caminho) });
     let (presos, livres): (Vec<_>, Vec<_>) = varios(app, m)
         .into_iter()
-        .filter(|p| p.exists() && ["Clipes", "Clipes editados"].iter().any(|x| p.starts_with(pasta_videos().join(x))))
+        .filter(|p| p.exists() && minha(p))
         .partition(|p| preso(p));
     if !livres.is_empty() {
         lixeira(&livres);
@@ -391,10 +437,14 @@ fn receber(app: &Arc<App>, texto: &str) {
             let _ = app.envio.lock().unwrap().send_event(format!("janela:{}", m["acao"].as_str().unwrap_or("")));
         }
         "pasta" => {
-            let p = pasta_videos().join("Clipes");
-            let _ = fs::create_dir_all(&p);
+            let (mut p, _) = pastas::escolhidas(&ponte::ajustes(&pasta_dados()));
+            if fs::create_dir_all(&p).is_err() {
+                p = pastas::padrao();
+                let _ = fs::create_dir_all(&p);
+            }
             let _ = Command::new("explorer.exe").arg(p).spawn();
         }
+        "escolher_pasta" => escolher_pasta(&app),
         "mostrar" => {
             if let Some(p) = escolhido(&app, &m) {
                 let _ = Command::new("explorer.exe")
@@ -589,6 +639,7 @@ fn main() {
         exportando: AtomicBool::new(false),
         abrir: Mutex::new(unica::argumento()),
         ctl: Controle::default(),
+        janela: AtomicIsize::new(0),
         envio: Mutex::new(laco.create_proxy()),
     });
     sinal.ouvir(laco.create_proxy());
@@ -631,7 +682,10 @@ fn main() {
                         }
                         (fechando, saindo) = (false, false);
                         match abrir_janela(&app, alvo) {
-                            Ok(a) => aberta = Some(a),
+                            Ok(a) => {
+                                app.janela.store(a.janela.hwnd() as isize, Ordering::Relaxed);
+                                aberta = Some(a);
+                            }
                             Err(e) => {
                                 unica::dizer(&format!("Não consegui abrir a janela do AfterClutch.\n\n{e}"));
                                 fechar = true;
@@ -680,6 +734,7 @@ fn main() {
         }
         if fechar {
             app.ctl.cancelar();
+            app.janela.store(0, Ordering::Relaxed);
             aberta = None;
             if saindo || !gravador::ligado() {
                 gravador::encerrar();

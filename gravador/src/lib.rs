@@ -23,6 +23,7 @@ mod jogo;
 mod mux;
 mod notificacao;
 mod portao;
+pub mod pastas;
 #[allow(unused_imports)]
 mod prelude;
 #[allow(dead_code)]
@@ -31,14 +32,14 @@ mod qualidade;
 mod rt;
 mod util;
 
-use ajustes::Ajustes;
+use ajustes::{Ajustes, MAXIMO};
 use capture::VideoConfig;
 use ring::Ring;
 use rt::Mutex;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Once, OnceLock};
 use std::thread::JoinHandle;
@@ -57,6 +58,15 @@ use windows::core::{PCWSTR, w};
 const ICONE: &[u8] = include_bytes!("../../ui/icone-64.rgba");
 const WM_BANDEJA: u32 = WM_APP + 1;
 const TECLA: i32 = 1;
+
+/// Com menos que isto livre no disco dos arquivos temporários, o trecho guardado para de crescer.
+const DISCO_MINIMO: u64 = 1_000_000_000;
+/// E, com isto livre, volta a crescer.
+const DISCO_FOLGA: u64 = 3_000_000_000;
+/// O que ainda se guarda com o disco cheio ou com defeito, quando tudo pode ficar na memória.
+const TETO_SEM_DISCO: usize = 300_000_000;
+/// Clipe que demora a ser escrito: avisa na hora que a tecla funcionou.
+const DEMORADO: u32 = 300;
 
 /// O que o usuário pediu no ícone perto do relógio.
 pub enum Pedido {
@@ -183,14 +193,17 @@ impl App {
         if DEVOLVER.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)) == Ok(1) {
             util::devolver_memoria();
         }
-        let (guardados, bytes) = {
-            let r = self.anel.lock();
-            (r.seconds().min(self.ajustes.segundos), r.bytes() / 1_000_000)
+        let (guardados, bytes, apertado) = {
+            let mut r = self.anel.lock();
+            if self.gravacao.is_some() {
+                cuidar_do_disco(&mut r);
+            }
+            (r.seconds().min(self.ajustes.segundos), r.bytes() / 1_000_000, r.teto() > 0)
         };
         *ESTADO.lock() = json!({
             "jogo": self.jogo.as_ref().map(|j| &j.0), "exe": self.jogo.as_ref().map(|j| &j.1),
             "gravando": self.gravacao.is_some(), "guardados": guardados, "disco": bytes,
-            "tecla_ok": self.tecla_ok, "ultimo": *self.ultimo.lock(),
+            "disco_cheio": apertado, "tecla_ok": self.tecla_ok, "ultimo": *self.ultimo.lock(),
             "erro": self.gravacao.as_ref().map(|g| g.estado.lock().clone()).filter(|t| t.starts_with("Video error")),
         });
     }
@@ -201,7 +214,12 @@ impl App {
             self.lido = agora;
             let novos = Ajustes::ler();
             if novos != self.ajustes {
-                self.aplicar(janela, novos);
+                if self.ajustes.so_mudou_tempo_ou_pasta(&novos) {
+                    self.anel.lock().set_keep(novos.segundos);
+                    self.ajustes = novos;
+                } else {
+                    self.aplicar(janela, novos);
+                }
             }
         }
         if !self.ajustes.ligado {
@@ -237,14 +255,26 @@ impl App {
         let jogo = self.jogo.as_ref().map_or("Clipe", |j| &j.0).to_string();
         let nome = format!("{jogo} {}", util::agora());
         let guardados = anel.lock().seconds().min(segundos);
+        let (escolhida, _) = pastas::escolhidas(&json!({"pasta": self.ajustes.pasta}));
+        if guardados >= DEMORADO {
+            notificacao::mostrar("Salvando o clipe", &format!("{jogo} · {}", duracao(guardados)), true);
+        }
         // Em outra linha: a tecla responde na hora e a gravação não para.
         std::thread::spawn(move || {
             let _salvando = SALVANDO.lock();
-            let r = salvar_clipe(&anel, segundos, &pasta_clipes().join(format!("{nome}.mp4")));
+            let arquivo = format!("{nome}.mp4");
+            let mut r = salvar_clipe(&anel, segundos, &escolhida.join(&arquivo));
+            // A pasta escolhida pode estar em um disco desligado ou cheio: melhor em outro lugar do que perder.
+            let trocou = r.is_err() && escolhida != pastas::padrao() && anel.lock().seconds() > 0;
+            if let (true, Err(e)) = (trocou, &r) {
+                log!("a pasta escolhida falhou: {e}");
+                r = salvar_clipe(&anel, segundos, &pastas::padrao().join(&arquivo));
+            }
             util::tocar_aviso(r.is_ok());
             match r {
                 Ok(t) => {
-                    notificacao::mostrar("Clipe salvo", &format!("{jogo} · {}", duracao(guardados)), true);
+                    let detalhe = if trocou { "Em Vídeos: a pasta escolhida falhou".into() } else { format!("{jogo} · {}", duracao(guardados)) };
+                    notificacao::mostrar("Clipe salvo", &detalhe, true);
                     log!("clipe salvo: {nome} ({t} bytes)");
                     *ultimo.lock() = nome;
                 }
@@ -271,8 +301,20 @@ fn maiuscula(t: &str) -> String {
     c.next().map_or_else(String::new, |p| p.to_uppercase().chain(c).collect())
 }
 
-fn pasta_clipes() -> PathBuf {
-    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Videos").join("Clipes")
+/// O trecho guardado pode passar de vários GB: nunca enche o disco nem vai parar inteiro na memória.
+fn cuidar_do_disco(r: &mut Ring) {
+    let livre = pastas::livre(&ajustes::pasta()).unwrap_or(0);
+    let falhou = deposito::FALHOU.load(Ordering::Relaxed);
+    let teto = match r.teto() {
+        _ if falhou => TETO_SEM_DISCO,
+        0 if livre < DISCO_MINIMO => r.bytes().max(TETO_SEM_DISCO),
+        t if t > 0 && livre > DISCO_FOLGA => 0,
+        t => t,
+    };
+    if teto != r.teto() {
+        log!("disco: {} MB livres, limite do trecho {} MB", livre / 1_000_000, teto / 1_000_000);
+        r.set_teto(teto);
+    }
 }
 
 fn salvar_clipe(anel: &Mutex<Ring>, segundos: u32, destino: &Path) -> Result<u64, String> {
@@ -281,7 +323,10 @@ fn salvar_clipe(anel: &Mutex<Ring>, segundos: u32, destino: &Path) -> Result<u64
     std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
     let parcial = destino.with_extension("parcial");
     let r = mux::write_mp4(&parcial.to_string_lossy(), &clipe)
-        .map_err(|e| e.message())
+        .map_err(|e| match e.code().0 as u32 {
+            0x8007_0070 => "o disco está cheio".into(),
+            _ => e.message(),
+        })
         .and_then(|t| {
             // Nunca grava por cima: dois clipes no mesmo segundo ganham nomes diferentes.
             let mut final_ = destino.to_path_buf();
@@ -438,16 +483,52 @@ pub fn listar() {
 /// `--testar <segundos> <arquivo.mp4>`: grava a tela agora, com os ajustes atuais.
 pub fn testar(segundos: u64, destino: &Path) {
     jogo::LIVRE.store(true, Ordering::Relaxed);
-    let anel = Arc::new(Mutex::new(Ring::no_disco(600, ajustes::pasta().join("temporario"))));
-    let a = Ajustes { segundos: 600, ..Ajustes::ler() };
+    let anel = Arc::new(Mutex::new(Ring::no_disco(MAXIMO, ajustes::pasta().join("temporario"))));
+    let a = Ajustes { segundos: MAXIMO, ..Ajustes::ler() };
     jogo::definir(a.lista_de_jogos(), vec![], false);
     let g = Gravacao::iniciar(&a, &anel);
     // Igual ao programa: cinco segundos depois de ligar, devolve o que sobrou.
     std::thread::sleep(Duration::from_secs(segundos.min(5)));
     util::devolver_memoria();
     std::thread::sleep(Duration::from_secs(segundos.saturating_sub(5)));
-    let r = salvar_clipe(&anel, 600, destino);
+    #[cfg(debug_assertions)]
+    repetir(&anel);
+    let r = salvar_clipe(&anel, MAXIMO, destino);
     println!("{r:?} | {} | {} MB guardados", g.estado.lock(), anel.lock().bytes() / 1_000_000);
+}
+
+/// Só no teste: `CORTA_REPETIR=<segundos>` repete o que foi gravado até dar esse tempo, pelo mesmo caminho
+/// da gravação. Serve para conferir meia hora sem esperar meia hora.
+#[cfg(debug_assertions)]
+fn repetir(anel: &Mutex<Ring>) {
+    let Some(alvo) = std::env::var("CORTA_REPETIR").ok().and_then(|x| x.parse::<i64>().ok()) else { return };
+    let c = anel.lock().snapshot(MAXIMO).unwrap();
+    let volta = c.video.last().unwrap().pts - c.video[0].pts + clock::SECOND / c.format.fps as i64;
+    let mut todos: Vec<_> = c.video.iter().map(|p| (None, p)).collect();
+    todos.extend(c.audio.iter().enumerate().flat_map(|(t, f)| f.iter().map(move |p| (Some(t), p))));
+    todos.sort_by_key(|(_, p)| p.pts);
+    let dados: Vec<_> = todos.iter().map(|(t, p)| (*t, p.pts, p.key, p.ler().unwrap())).collect();
+    drop(todos);
+    drop(c);
+    for n in 1..=alvo * clock::SECOND / volta {
+        for (t, pts, key, d) in &dados {
+            let p = ring::Packet { pts: pts + n * volta, key: *key, data: d.clone() };
+            match t {
+                None => anel.lock().push_video(p),
+                Some(t) => anel.lock().push_audio(*t, p),
+            }
+        }
+        cuidar_do_disco(&mut anel.lock());
+        // Dá tempo ao disco, como na gravação de verdade.
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    util::devolver_memoria();
+    let mut m = Default::default();
+    unsafe {
+        let _ = windows::Win32::System::ProcessStatus::K32GetProcessMemoryInfo(
+            windows::Win32::System::Threading::GetCurrentProcess(), &mut m, size_of_val(&m) as u32);
+    }
+    println!("{} s guardados, {} MB em disco, {} MB reservados", anel.lock().seconds(), anel.lock().bytes() / 1_000_000, m.PagefileUsage / 1_000_000);
 }
 
 /// Só quando for gravar ou consultar a placa: até lá, o programa parado ocupa bem menos.
