@@ -22,7 +22,7 @@ pub struct Nova {
     sha256: String,
 }
 
-fn numeros(v: &str) -> Option<[u32; 3]> {
+pub fn numeros(v: &str) -> Option<[u32; 3]> {
     let mut n = v.trim_start_matches('v').split('.').map(|x| x.parse().ok());
     let r = [n.next()??, n.next()??, n.next()??];
     n.next().is_none().then_some(r)

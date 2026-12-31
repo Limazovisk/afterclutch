@@ -48,6 +48,8 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   SHA-256 que o GitHub informa. Ao reiniciar, chama o instalador com `/SILENT /atualizar=1`, que espera o programa fechar e abre a versão nova.
 - O nome do arquivo no release precisa continuar `AfterClutch-Instalador.exe`, e a etiqueta, `vX.Y.Z`.
 - Em teste, `CORTA_VERSAO=file:///<json>` faz um arquivo passar pela resposta do GitHub.
+- O que mudou: depois de atualizar, a janela mostra um quadro uma vez. O texto fica em `NOVIDADES`, em `ui/index.html`: a cada versão, escreva lá
+  antes de publicar (um teste falha se faltar). `src/novidades.rs` guarda no arquivo `versao` até onde a pessoa já viu; primeira instalação não mostra nada.
 
 ## Gravação
 - Liga na faixa de cima ou em Configurações > Gravação. Só grava com um jogo aberto, a não ser no modo "Tela inteira".

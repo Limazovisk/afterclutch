@@ -5,6 +5,7 @@
 
 mod atualizar;
 mod motor;
+mod novidades;
 mod ponte;
 mod unica;
 
@@ -52,6 +53,8 @@ struct App {
     ctl: Controle,
     /// O instalador da versão nova, já baixado e conferido.
     instalador: Mutex<Option<PathBuf>>,
+    /// Versão a partir da qual a tela mostra o que mudou. Vazio depois de visto.
+    novidades: Mutex<Option<String>>,
     /// A janela aberta, para prender nela a escolha de pasta. Zero sem janela.
     janela: AtomicIsize,
     envio: Mutex<EventLoopProxy<String>>,
@@ -523,6 +526,17 @@ fn receber(app: &Arc<App>, texto: &str) {
             if let Some(p) = pedido {
                 let id = app.registrar(p);
                 abrir(&app, id, false);
+                // Com um vídeo pedido, o que mudou fica para a próxima vez que a janela abrir.
+                return;
+            }
+            let desde = app.novidades.lock().unwrap().clone();
+            if let Some(d) = desde {
+                app.mandar(json!({"tipo": "novidades", "desde": d}));
+            }
+        }
+        "novidades_vistas" => {
+            if app.novidades.lock().unwrap().take().is_some() {
+                novidades::marcar(&pasta_dados());
             }
         }
         "listar" => listar(&app),
@@ -826,6 +840,7 @@ fn main() {
         abrir: Mutex::new(unica::argumento()),
         ctl: Controle::default(),
         instalador: Mutex::default(),
+        novidades: Mutex::new(novidades::desde(&pasta_dados())),
         janela: AtomicIsize::new(0),
         envio: Mutex::new(laco.create_proxy()),
     });

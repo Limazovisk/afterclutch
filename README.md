@@ -34,7 +34,7 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Exporta em 20 ou 50 MB, para caber no Discord.
 - Transmite o jogo ao vivo na Twitch, no Kick ou no YouTube, com volume e mudo de cada som e taxa de bits à sua escolha. Os clipes continuam funcionando durante a live.
 - Continua no jogo quando você troca de janela com Alt+Tab, no clipe e na live.
-- Avisa quando sai versão nova e se atualiza com um clique, se você quiser.
+- Avisa quando sai versão nova, se atualiza com um clique, se você quiser, e mostra o que mudou.
 - Não envia seus clipes para a internet: eles ficam só no seu PC.
 
 ## Bom saber
