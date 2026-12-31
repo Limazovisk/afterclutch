@@ -38,6 +38,27 @@ A tecla, a duração, a qualidade e os sons podem ser trocados em **Configuraç�
 - Para fechar de vez, clique com o botão direito no ícone perto do relógio.
 - Ao desinstalar, seus clipes continuam na pasta Vídeos.
 
+## Código aberto e anti-cheat
+
+O código inteiro está aqui, para qualquer pessoa conferir. O que ele faz enquanto você joga:
+
+- Grava a imagem da tela pelo recurso do próprio Windows (Desktop Duplication) e o som pelo do Windows (WASAPI).
+- Pergunta ao Windows o nome e o caminho dos programas abertos, para reconhecer o jogo.
+- Não lê nem altera a memória do jogo, não injeta nada nele e não mexe nos arquivos dele.
+- O código dele não acessa a internet. A janela é desenhada pelo WebView2, da Microsoft, que faz parte do Windows.
+
+Duas coisas podem chamar a atenção em uma verificação, e é melhor saber antes:
+
+- O aviso de "Clipe salvo" é uma janela por cima do jogo que fica fora das gravações de tela, para não aparecer no seu clipe ([código](gravador/src/notificacao.rs)).
+- Se você escolher falar segurando uma tecla, o programa olha se **essa** tecla ou atalho está apertado, e não registra o que você digita ([código](gravador/src/portao.rs)).
+
+Nenhum anti-cheat aprovou ou avaliou o AfterClutch. Se o seu servidor tem regras sobre programas abertos durante o jogo, pergunte à equipe dele antes.
+
+Para compilar ou entender o código: [DESENVOLVIMENTO.md](DESENVOLVIMENTO.md).
+
 ## Licenças
+
+O AfterClutch é distribuído pela [licença MIT](LICENSE).
+
 
 O instalador inclui o [FFmpeg](https://ffmpeg.org) 9.1 (GPL v3, [código-fonte](https://github.com/FFmpeg/FFmpeg/commit/74e4393595)), montado por [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), e partes do [bufferless](https://github.com/veyzyn/bufferless) (MIT). Os textos completos ficam na pasta `licencas` do programa.

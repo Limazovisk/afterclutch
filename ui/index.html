@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>AfterClutch</title>
+<style>
+@font-face { font-family: "Geist"; src: url(/fonte) format("woff2"); font-weight: 100 900; font-display: block; }
+:root {
+  --fundo: #121018; --painel: #181620; --cartao: #201e28; --controle: #25232d; --alto: #2c2e3a; --linha: #2a2932; --borda: #34323e;
+  --texto: #f1f5f9; --medio: #cbc8d6; --suave: #a5a2b2; --roxo: #8c40f0; --roxo-claro: #a566ff; --coral: #ff6b6b;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  background: var(--fundo); color: var(--texto); overflow: hidden; user-select: none;
+  font: 13px/1.4 "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+button, select, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 8px; }
+button:disabled { opacity: .36; cursor: default; }
+:focus-visible { outline: 2px solid var(--roxo-claro); outline-offset: 1px; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.cheio { fill: currentColor; }
+.num { font-variant-numeric: tabular-nums; }
+h1 { font-size: 18px; font-weight: 650; line-height: 24px; }
+.sub { color: var(--suave); font-size: 12.5px; }
+
+/* Janela */
+.controles { position: fixed; z-index: 30; top: 0; right: 0; display: flex; }
+.controles button { width: 46px; height: 32px; border-radius: 0; display: grid; place-items: center; color: var(--medio); }
+.controles svg { width: 12px; height: 12px; stroke-width: 1.4; }
+.controles button:hover { background: #ffffff14; }
+body:has(#editor:not([hidden])) .controles button { height: 55px; }
+.controles .fechar:hover { background: #c42b1c; color: #fff; }
+.lado { position: fixed; z-index: 40; }
+.logo { display: flex; align-items: center; gap: 9px; font: 420 17.5px/1 "Geist", "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; color: var(--medio); white-space: nowrap; }
+.logo b { margin-left: .022em; font-weight: 760; letter-spacing: -.025em; color: #fff; }
+.logo svg { width: 26px; height: 26px; stroke: none; }
+
+/* Início e ajustes */
+#app { display: grid; grid-template: minmax(0, 1fr) / 244px minmax(0, 1fr); height: 100%; }
+.menu-lateral { display: flex; flex-direction: column; padding: 0 12px 12px; min-height: 0; }
+.menu-lateral .logo { height: 68px; padding-left: 6px; }
+nav { flex: 1; display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.ir { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 28px; padding: 0 8px; text-align: left; font-weight: 500; color: var(--medio); }
+.ir:hover { background: #ffffff0a; color: var(--texto); }
+.ir[aria-current=true] { background: var(--alto); color: var(--texto); }
+.ir span { margin-left: auto; color: var(--suave); font-size: 12px; font-weight: 400; }
+.ir svg { width: 14px; height: 14px; }
+.grupo { padding: 20px 9px 6px; color: var(--suave); font-size: 12.5px; }
+.espaco { flex: 1; }
+.dentro { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 32px 8px 8px 0; }
+.faixa { display: flex; align-items: center; gap: 2px; height: 41px; padding: 0 8px 4px 6px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; font-weight: 500; color: var(--medio); }
+.chip:hover, .icone:hover:enabled { background: #ffffff0d; color: var(--texto); }
+.chip svg { width: 11px; height: 11px; color: var(--suave); }
+kbd { font: 600 11px/1 "Geist", "Segoe UI", sans-serif; color: var(--suave); background: #222028; border-radius: 5px; padding: 4px 6px; }
+.luz { width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--suave); flex: none; }
+.luz.on { background: var(--coral); border-color: var(--coral); box-shadow: 0 0 0 3px #ff6b6b2e; }
+.luz.espera { border-color: var(--roxo-claro); }
+.icone { display: grid; place-items: center; width: 32px; height: 32px; color: var(--medio); }
+.painel { flex: 1; min-height: 0; background: var(--painel); border: 1px solid var(--cartao); border-radius: 14px; overflow-y: auto; scrollbar-color: #3a3844 transparent; scrollbar-width: thin; padding: 20px 27px 28px; }
+
+/* Biblioteca */
+.filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
+.busca { display: flex; align-items: center; gap: 9px; width: 270px; height: 30px; padding: 0 10px; border: 1px solid var(--linha); border-radius: 8px; color: var(--suave); }
+.busca:focus-within { border-color: var(--roxo); }
+.busca input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--texto); user-select: text; }
+.busca input::placeholder { color: #8f8c9d; }
+.busca svg { width: 14px; height: 14px; }
+select {
+  appearance: none; height: 30px; padding: 0 28px 0 10px; border: 0; border-radius: 8px; font-weight: 500; cursor: pointer; color: var(--medio);
+  background: var(--controle) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a5a2b2' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 9px center / 12px;
+}
+select:hover { background-color: #2f2d38; color: var(--texto); }
+select:disabled { opacity: .4; cursor: default; }
+option { background: var(--alto); color: var(--texto); }
+.seg { display: inline-flex; background: var(--controle); border-radius: 9px; padding: 2px; }
+.seg button { height: 26px; padding: 0 10px; border-radius: 7px; font-weight: 500; color: var(--suave); }
+.seg button[aria-checked=true] { background: var(--alto); color: var(--texto); font-weight: 600; box-shadow: 0 1px 2px #0005; }
+.dia { display: flex; justify-content: space-between; margin: 20px 0 14px; font-weight: 600; }
+.dia span { color: var(--suave); font-weight: 400; font-size: 12.5px; }
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 8px; margin: 0 -6px; }
+.clipe { position: relative; padding: 6px; border-radius: 12px; text-align: left; cursor: pointer; min-width: 0; }
+.clipe:hover, .clipe:focus-within { background: #ffffff0a; }
+.capa { position: relative; aspect-ratio: 16/9; background: #0c0b10 center/cover; border-radius: 7px; overflow: hidden; }
+.capa i { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 5px; background: #0b0a0ecc; font-size: 11.5px; line-height: 15px; font-weight: 600; font-style: normal; }
+.clipe b { display: block; font-weight: 600; margin: 7px 4px 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clipe b::before { content: ""; display: none; width: 6px; height: 6px; margin: 0 6px 2px 0; border-radius: 50%; background: var(--roxo); }
+.clipe.novo b::before { display: inline-block; }
+.clipe small { display: flex; align-items: center; gap: 5px; margin: 0 4px 2px; font-size: 12.5px; color: var(--suave); white-space: nowrap; }
+.clipe small svg { width: 12px; height: 12px; }
+.mais { position: absolute; top: 12px; right: 12px; width: 25px; height: 24px; display: grid; place-items: center; background: #0b0a0ecc; border-radius: 6px; opacity: 0; }
+.clipe:hover .mais, .mais:focus-visible { opacity: 1; }
+.grade.lista { display: block; }
+.lista .clipe { display: grid; grid-template-columns: 78px minmax(0, 1fr) 190px; align-items: center; gap: 12px; padding: 7px 48px 7px 8px; border-radius: 10px; }
+.lista .clipe + .clipe::before { content: ""; position: absolute; top: 0; left: 8px; right: 8px; height: 1px; background: var(--linha); }
+.lista .clipe b { margin: 0; } .lista .clipe small { margin: 0; justify-content: flex-end; }
+.lista .capa { width: 78px; border-radius: 5px; } .lista .capa i { right: 3px; bottom: 3px; padding: 0 4px; font-size: 10px; }
+.lista .mais { top: 50%; right: 12px; margin-top: -12px; background: var(--controle); }
+.marca { position: absolute; z-index: 1; top: 13px; left: 13px; width: 20px; height: 20px; display: none; place-items: center; border-radius: 6px; background: #0b0a0ea6; box-shadow: inset 0 0 0 1.5px #ffffffb3; color: transparent; }
+.marca svg { width: 13px; height: 13px; stroke-width: 3; }
+.escolhendo .marca { display: grid; } .escolhendo .mais { display: none; }
+.clipe[aria-checked=true] { background: #8c40f02e; }
+.clipe[aria-checked=true] .marca { background: var(--roxo); box-shadow: none; color: #fff; }
+.clipe[aria-checked=true] .capa { box-shadow: 0 0 0 2px var(--roxo); }
+.escolhendo .lista .clipe { padding-left: 42px; } .escolhendo .lista .marca { top: 50%; left: 11px; margin-top: -10px; }
+.escolhendo #lista { padding-bottom: 64px; }
+#selecao { position: absolute; z-index: 20; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; background: #24222c; border: 1px solid var(--borda); border-radius: 12px; box-shadow: 0 14px 40px #000a; white-space: nowrap; }
+#selecao[hidden] { display: none; }
+#selecao b { font-weight: 600; } #selecao .sub { margin-right: 10px; }
+#selecao .bt { background: #383641; } #selecao .bt:hover:enabled { background: #45434f; } #selecao .bt.perigo { color: var(--coral); }
+#selecao svg { width: 14px; height: 14px; }
+.fim-lista { text-align: center; color: #85828f; font-size: 11.5px; margin-top: 26px; }
+.vazio { display: grid; justify-items: center; gap: 6px; padding: 96px 20px; text-align: center; color: var(--suave); }
+.vazio b { color: var(--texto); font-size: 16px; font-weight: 600; }
+.vazio .bt { margin-top: 12px; }
+.bt { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 30px; padding: 0 12px; background: var(--controle); font-weight: 600; white-space: nowrap; }
+.bt:hover:enabled { background: #33313c; }
+.bt.forte { background: var(--roxo); color: #fff; }
+.bt.forte:hover:enabled { background: #9b55f7; }
+.bt.linha { background: none; border: 1px solid var(--borda); }
+.bt.linha:hover:enabled { background: #ffffff0d; }
+
+/* Menu de contexto */
+#menu { position: fixed; z-index: 50; min-width: 190px; padding: 5px; background: #24222c; border: 1px solid var(--borda); border-radius: 10px; box-shadow: 0 14px 40px #000a; }
+#menu button { display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 9px; border-radius: 6px; font-weight: 500; text-align: left; }
+#menu button:hover, #menu button:focus-visible { background: #ffffff12; }
+#menu button.perigo { color: var(--coral); }
+#menu svg { width: 14px; height: 14px; }
+
+/* Ajustes */
+.coluna { max-width: 640px; margin: 0 auto; }
+.coluna h1 { margin-bottom: 2px; }
+.cartao { background: var(--cartao); border-radius: 12px; padding: 0 16px; margin-top: 16px; }
+.cartao > h2 { font-size: 13px; font-weight: 600; padding: 13px 0 12px; }
+.linha-aj { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 9px 0; }
+.cartao > .linha-aj + .linha-aj, .cartao > h2 + .linha-aj, .cartao > div > .linha-aj + .linha-aj, .cartao > h2 + div > .linha-aj:first-child { border-top: 1px solid var(--linha); }
+.linha-aj > div { flex: 1; min-width: 0; }
+.linha-aj b { display: block; font-weight: 600; }
+.linha-aj > svg { color: var(--suave); }
+.chave { position: relative; width: 34px; height: 20px; border-radius: 10px; background: #46434f; flex: none; transition: background .15s; }
+.chave::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.chave[aria-checked=true] { background: var(--roxo); }
+.chave[aria-checked=true]::after { transform: translateX(14px); }
+.linha-aj select { max-width: 260px; } .linha-aj select, .linha-aj .bt:not(.ouvindo) { background-color: #302e39; } .linha-aj select:hover, .linha-aj .bt:not(.ouvindo):hover { background-color: #3b3945; }
+.bt.ouvindo { background: var(--roxo); color: #fff; }
+#pergunta { margin: auto; width: 400px; padding: 20px; border: 1px solid var(--borda); border-radius: 14px; background: #24222c; color: inherit; box-shadow: 0 24px 70px #000c; }
+#pergunta::backdrop { background: #08070bb3; }
+#pergunta h2 { font-size: 15px; font-weight: 650; }
+#pergunta p { color: var(--suave); margin: 6px 0 18px; }
+#pergunta .acoes { justify-content: flex-end; }
+.acoes .bt.bt.perigo { background: #b3323f; color: #fff; }
+.acoes .bt.bt.perigo:hover { background: #c93d4b; }
+.nota { color: var(--suave); font-size: 12.5px; padding: 12px 2px 0; }
+.erro { color: #ffb0b0; background: #3a1f27; border-radius: 10px; padding: 10px 14px; margin-top: 16px; user-select: text; }
+input[type=range] { appearance: none; width: 160px; height: 18px; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #474653; }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -4.5px; border-radius: 50%; background: #fff; }
+input[type=range]:disabled { opacity: .4; }
+.valor { min-width: 44px; text-align: right; color: var(--suave); }
+
+/* Corte */
+#editor { display: grid; grid-template: 56px minmax(0, 1fr) auto / minmax(0, 1fr); height: 100%; }
+.cima { display: flex; align-items: center; gap: 8px; padding: 0 150px 0 18px; border-bottom: 1px solid var(--linha); }
+#titulo { flex: 1; min-width: 0; margin-left: 12px; padding-left: 16px; border-left: 1px solid var(--linha); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cima .bt { height: 34px; padding: 0 14px; }
+.meio { display: flex; min-height: 0; }
+.trilho { width: 84px; padding: 14px 8px; border-right: 1px solid var(--linha); display: flex; flex-direction: column; gap: 6px; }
+.trilho button { display: grid; justify-items: center; gap: 5px; padding: 9px 2px 8px; font-size: 11.5px; font-weight: 600; color: var(--suave); }
+.trilho svg { width: 19px; height: 19px; }
+.trilho button:hover { color: var(--texto); }
+.trilho button[aria-pressed=true] { background: var(--cartao); color: var(--texto); }
+.gaveta { width: 236px; border-right: 1px solid var(--linha); background: var(--painel); overflow-y: auto; scrollbar-color: #3a3844 transparent; scrollbar-width: thin; padding: 14px 10px; }
+.gaveta h2, .geral h2 { font-size: 13px; font-weight: 650; padding: 0 6px 10px; }
+.gaveta .clipe[aria-current=true] { background: var(--alto); }
+.atalho { display: flex; justify-content: space-between; align-items: center; min-height: 32px; padding: 0 6px; color: var(--medio); }
+.palco { flex: 1; min-width: 0; position: relative; margin: 16px; }
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.geral { width: 256px; border-left: 1px solid var(--linha); background: var(--painel); padding: 14px 10px; overflow-y: auto; scrollbar-width: none; }
+.bloco { background: var(--cartao); border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+.bloco h3 { font-size: 12px; font-weight: 600; color: var(--suave); margin-bottom: 10px; }
+.volume { display: flex; align-items: center; gap: 10px; }
+.volume input { flex: 1; min-width: 0; }
+.volume output { width: 46px; height: 28px; display: grid; place-items: center; border: 1px solid var(--borda); border-radius: 7px; font-weight: 600; font-size: 12px; }
+.som { display: flex; align-items: center; gap: 9px; min-height: 34px; font-weight: 500; }
+.som .chave { margin-left: auto; }
+.dois { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dois button { height: 30px; background: var(--fundo); font-weight: 600; font-size: 12.5px; border-radius: 7px; }
+.dois button:hover { background: #0d0c12; }
+.dois button[aria-checked=true] { background: #fff; color: #121018; }
+.bloco p { color: var(--suave); font-size: 12px; margin-top: 10px; }
+.bloco p.alerta { color: var(--coral); }
+.baixo { padding: 0 14px 12px; }
+.ferramentas { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 46px; padding: 0 10px; background: var(--painel); border: 1px solid var(--linha); border-radius: 9px; }
+.ferramentas > div { display: flex; align-items: center; gap: 4px; }
+.ferramentas > div:last-child { justify-content: flex-end; }
+.ferramentas .icone { width: 36px; }
+.ferramentas svg { width: 17px; height: 17px; }
+.tempo { margin-left: 8px; font-weight: 650; }
+#zoom { width: 84px; }
+#trilha { display: block; width: 100%; height: 146px; margin-top: 4px; touch-action: none; }
+
+/* Aviso */
+#aviso { position: fixed; z-index: 45; right: 24px; top: 70px; width: 348px; background: #24222c; border: 1px solid var(--borda); border-radius: 12px; padding: 14px 16px; box-shadow: 0 16px 40px #0009; display: none; }
+#aviso.on { display: block; }
+#aviso b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+#aviso p { color: var(--suave); margin-top: 2px; user-select: text; overflow-wrap: anywhere; white-space: pre-line; }
+.prog { height: 5px; background: #0006; border-radius: 3px; margin: 12px 0; overflow: hidden; }
+.prog div { height: 100%; width: 0; background: var(--roxo); transition: width .2s; }
+.acoes { display: flex; gap: 8px; margin-top: 12px; }
+.acoes .bt:not(.forte) { background: #383641; }
+@media (max-width: 1180px) { .geral { width: 226px; } .cima .logo span { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+  <defs><linearGradient id="gr" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a566ff"/><stop offset="1" stop-color="#611fd8"/></linearGradient></defs>
+  <symbol id="i-marca" viewBox="0 0 24 24"><rect x="1" y="6" width="8.5" height="12" rx="2.4" fill="url(#gr)"/><rect x="14.5" y="6" width="8.5" height="12" rx="2.4" fill="url(#gr)"/><rect x="11.2" y="2" width="1.6" height="20" rx=".8" fill="#f1f5f9"/></symbol>
+  <symbol id="i-clipes" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="m10 8.8 5 3.2-5 3.2z" fill="currentColor"/></symbol>
+  <symbol id="i-exportar" viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-9 9M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-jogo" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5.2"/><path d="M7 10.5v3.6M5.2 12.3h3.6M15.2 13.5h.01M17.8 11h.01"/></symbol>
+  <symbol id="i-disco" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="6" rx="2"/><rect x="3.5" y="13" width="17" height="6" rx="2"/><path d="M7 8h.01M7 16h.01"/></symbol>
+  <symbol id="i-ajustes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 3v2.6M12 18.4V21M3 12h2.6M18.4 12H21M5.6 5.6l1.9 1.9M16.5 16.5l1.9 1.9M5.6 18.4l1.9-1.9M16.5 7.5l1.9-1.9"/></symbol>
+  <symbol id="i-voltar" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-gravar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+  <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM15.8 9.2a4 4 0 0 1 0 5.6M18.6 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
+  <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
+  <symbol id="i-janela" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/></symbol>
+  <symbol id="i-seta" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-atualizar" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.9 4.6M20 4v7h-7"/></symbol>
+  <symbol id="i-pontos" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-tesoura" viewBox="0 0 24 24"><circle cx="6" cy="6.5" r="2.7"/><circle cx="6" cy="17.5" r="2.7"/><path d="M8.3 8 20 16.5M8.3 16 20 7.5"/></symbol>
+  <symbol id="i-certo" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-marcar" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.2 2.5 2.5 4.6-5"/></symbol>
+  <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10.2 11v5.5M13.8 11v5.5"/></symbol>
+  <symbol id="i-pasta" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 4H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 1.5 2"/></symbol>
+  <symbol id="i-discord" viewBox="0 0 24 24"><path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5L7 20v-3.5H6a2 2 0 0 1-2-2zM9 10.5h.01M12 10.5h.01M15 10.5h.01"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></symbol>
+  <symbol id="i-globo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5.2 5 11.8 0 17M12 3.5c-5 5.2-5 11.8 0 17"/></symbol>
+  <symbol id="i-antes" viewBox="0 0 24 24"><path d="M6 5v14M18.5 7 12 12l6.5 5"/></symbol>
+  <symbol id="i-depois" viewBox="0 0 24 24"><path d="M18 5v14M5.5 7 12 12l-6.5 5"/></symbol>
+  <symbol id="i-desfazer" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-refazer" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h3"/></symbol>
+  <symbol id="i-perto" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5M11 8.4v5.2M8.4 11h5.2"/></symbol>
+  <symbol id="i-longe" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5M8.4 11h5.2"/></symbol>
+</svg>
+
+<div id="lados"></div>
+<div class="controles">
+  <button data-j="minimizar" aria-label="Minimizar"><svg viewBox="0 0 12 12"><path d="M1.5 6h9"/></svg></button>
+  <button data-j="maximizar" aria-label="Maximizar ou restaurar"><svg viewBox="0 0 12 12"><path id="ico-max" d="M1.5 1.5h9v9h-9z"/></svg></button>
+  <button data-j="fechar" class="fechar" aria-label="Fechar"><svg viewBox="0 0 12 12"><path d="m1.5 1.5 9 9M10.5 1.5l-9 9"/></svg></button>
+</div>
+
+<div id="app">
+  <aside class="menu-lateral" data-arrasta>
+    <div class="logo" data-arrasta><svg><use href="#i-marca"/></svg><span>After<b>Clutch</b></span></div>
+    <nav id="menu-app" aria-label="Aplicativo">
+      <button class="ir" data-ir="clipes"><svg><use href="#i-clipes"/></svg>Clipes</button>
+      <button class="ir" data-ir="exportados"><svg><use href="#i-exportar"/></svg>Exportações</button>
+      <div class="grupo">Seus jogos</div>
+      <button class="ir" data-ir="aj-jogos"><svg><use href="#i-mais"/></svg>Adicionar um jogo</button>
+      <div id="menu-jogos"></div>
+      <div class="espaco"></div>
+      <button class="ir" id="armazenamento" title="Abrir a pasta dos clipes"><svg><use href="#i-disco"/></svg>Armazenamento<span id="espaco"></span></button>
+      <button class="ir" data-ir="aj-gravacao"><svg><use href="#i-ajustes"/></svg>Configurações</button>
+    </nav>
+    <nav id="menu-ajustes" aria-label="Configurações" hidden>
+      <button class="ir" data-ir="clipes"><svg><use href="#i-voltar"/></svg>Voltar ao app</button>
+      <div class="grupo">Gravação</div>
+      <button class="ir" data-ir="aj-gravacao"><svg><use href="#i-gravar"/></svg>Gravação</button>
+      <button class="ir" data-ir="aj-audio"><svg><use href="#i-som"/></svg>Áudio</button>
+      <button class="ir" data-ir="aj-atalhos"><svg><use href="#i-teclado"/></svg>Atalhos</button>
+      <button class="ir" data-ir="aj-jogos"><svg><use href="#i-jogo"/></svg>Jogos</button>
+      <div class="grupo">Aplicativo</div>
+      <button class="ir" data-ir="aj-inicio"><svg><use href="#i-janela"/></svg>Inicialização</button>
+    </nav>
+  </aside>
+
+  <div class="dentro" data-arrasta>
+    <div class="faixa" data-arrasta>
+      <button class="chip" id="estado" aria-haspopup="menu"><i class="luz" id="luz"></i><span id="g-estado">Gravação</span><svg><use href="#i-seta"/></svg></button>
+      <button class="chip" data-ir="aj-atalhos" title="Salvar os últimos segundos"><kbd class="g-tecla"></kbd><span id="g-dura"></span></button>
+      <div class="espaco" data-arrasta></div>
+      <button class="icone" id="recarregar" title="Procurar clipes novos" aria-label="Procurar clipes novos"><svg><use href="#i-atualizar"/></svg></button>
+    </div>
+
+    <div id="selecao" role="toolbar" aria-label="Clipes selecionados" hidden>
+      <b id="s-conta" class="num" aria-live="polite"></b><span class="sub num" id="s-peso"></span>
+      <button class="bt" id="s-tudo"></button>
+      <button class="bt" id="s-copiar"><svg><use href="#i-copiar"/></svg>Copiar</button>
+      <button class="bt perigo" id="s-lixo"><svg><use href="#i-lixo"/></svg>Excluir</button>
+      <button class="bt linha" id="s-sair">Cancelar</button>
+    </div>
+    <main class="painel" id="painel">
+      <section id="biblioteca">
+        <h1 id="b-titulo">Clipes</h1><p class="sub" id="b-conta"></p>
+        <div class="filtros">
+          <label class="busca"><svg><use href="#i-lupa"/></svg><input id="busca" placeholder="Pesquise seus clipes" aria-label="Pesquisar clipes" spellcheck="false"></label>
+          <div class="espaco"></div>
+          <select id="ordem" aria-label="Ordenar"><option value="novo">Mais recentes primeiro</option><option value="velho">Mais antigos primeiro</option><option value="grande">Maiores primeiro</option></select>
+          <div class="seg" role="radiogroup" aria-label="Visualização" id="visual"><button role="radio" data-v="grade">Grade</button><button role="radio" data-v="lista">Lista</button></div>
+        </div>
+        <div class="filtros" id="filtros" style="margin-top:14px">
+          <select id="f-jogo" aria-label="Filtrar por jogo"></select>
+          <select id="f-origem" aria-label="Filtrar por origem"><option value="">Origem</option><option>AfterClutch</option><option>Ascent</option></select>
+          <div class="espaco"></div>
+          <button class="bt" id="escolher" title="Escolher mais de um clipe"><svg><use href="#i-marcar"/></svg><span>Selecionar</span></button>
+        </div>
+        <div id="lista"></div>
+      </section>
+
+      <section id="ajustes" hidden>
+        <div class="coluna">
+          <div id="aj-gravacao" data-aj>
+            <h1>Gravação</h1><p class="sub">Guarda os últimos segundos do jogo e salva quando você aperta a tecla.</p>
+            <p class="erro" id="g-erro" role="alert" hidden></p>
+            <div class="cartao">
+              <div class="linha-aj"><svg><use href="#i-gravar"/></svg><div><b>Gravar os jogos</b><span class="sub" id="g-detalhe"></span></div><button class="chave" role="switch" id="g-ligar" aria-label="Gravar os jogos"></button></div>
+              <div class="linha-aj"><div><b>Duração do clipe</b><span class="sub">Quanto tempo para trás é salvo</span></div><select id="g-tempo" aria-label="Duração do clipe"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="180">3 minutos</option><option value="300">5 minutos</option></select></div>
+            </div>
+            <div class="cartao"><h2>Qualidade</h2>
+              <div class="linha-aj"><div><b>Recomendado para este PC</b><span class="sub" id="g-pc"></span></div><button class="bt" id="g-recomendado">Usar o recomendado</button></div>
+              <div class="linha-aj"><div><b>Resolução</b><span class="sub" id="g-tela"></span></div><select id="g-altura" aria-label="Resolução"></select></div>
+              <div class="linha-aj"><div><b>Quadros por segundo</b><span class="sub">60 fica mais fluido; 30 pesa menos</span></div><select id="g-fps" aria-label="Quadros por segundo"></select></div>
+              <div class="linha-aj"><div><b>Taxa de bits</b><span class="sub">Mais alta, imagem mais nítida e arquivo maior</span></div><select id="g-mbps" aria-label="Taxa de bits"></select></div>
+            </div>
+            <p class="nota" id="g-memoria"></p>
+          </div>
+          <div id="aj-audio" data-aj>
+            <h1>Áudio</h1><p class="sub">O que entra no clipe. Cada som também fica guardado em uma faixa própria.</p>
+            <div class="cartao"><h2>Sons do clipe</h2><div id="g-sons"></div></div>
+            <div class="cartao"><h2>Microfone</h2>
+              <div class="linha-aj"><div><b>Dispositivo</b></div><select id="g-mic" aria-label="Microfone"></select></div>
+              <div class="linha-aj"><div><b>Volume</b></div><input type="range" id="g-volume" aria-label="Volume do microfone" min="0" max="200" step="5"><span class="valor num" id="g-volume-v"></span></div>
+              <div class="linha-aj"><div><b>Quando gravar a minha voz</b><span class="sub" id="g-modo-d"></span></div><select id="g-modo" aria-label="Quando gravar a minha voz"><option value="">O tempo todo</option><option value="1">Só enquanto eu segurar</option></select></div>
+              <div class="linha-aj" id="g-linha-falar"><div><b>Segurar para falar</b><span class="sub">Clique e aperte uma tecla, um atalho ou um botão do mouse</span></div><button class="bt" data-ouvir="falar"></button></div>
+            </div>
+            <div class="cartao"><h2>Outros programas</h2><div id="g-outros"></div></div>
+          </div>
+          <div id="aj-atalhos" data-aj>
+            <h1>Atalhos</h1><p class="sub">Clique em um atalho e aperte a tecla nova. Esc cancela.</p>
+            <div class="cartao"><h2>Durante o jogo</h2>
+              <div class="linha-aj"><div><b>Salvar clipe</b><span class="sub">Guarda os últimos segundos. A tecla deixa de funcionar nos outros programas enquanto a gravação está ligada.</span></div><button class="bt" data-ouvir="salvar"></button></div>
+              <div class="linha-aj"><div><b>Segurar para falar</b><span class="sub" id="g-falar-d"></span></div><button class="bt" data-ouvir="falar"></button></div>
+            </div>
+            <div class="cartao"><h2>Na tela de corte</h2>
+              <div class="linha-aj"><div><b>Cortar na agulha</b><span class="sub">Divide o clipe no ponto em que ele está parado</span></div><button class="bt" data-ouvir="cortar"></button></div>
+            </div>
+          </div>
+          <div id="aj-jogos" data-aj>
+            <h1>Jogos</h1><p class="sub">A gravação só acontece com um jogo aberto.</p>
+            <div class="cartao">
+              <div class="linha-aj"><div><b>Reconhecer jogos sozinho</b><span class="sub">Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, Roblox, Minecraft e os que o Windows conhece</span></div><button class="chave" role="switch" id="g-automatico" aria-label="Reconhecer jogos sozinho"></button></div>
+              <div id="g-agora"></div>
+            </div>
+            <div class="cartao"><h2>Não apareceu? Adicione um programa aberto</h2><div id="g-abertos"></div></div>
+            <div class="cartao"><h2>Sua lista</h2><div id="g-jogos"></div></div>
+          </div>
+          <div id="aj-inicio" data-aj>
+            <h1>Inicialização</h1><p class="sub">Fechar no X não para a gravação: o AfterClutch continua perto do relógio. Para fechar de vez, clique com o botão direito no ícone.</p>
+            <div class="cartao"><div class="linha-aj"><div><b>Abrir com o Windows</b><span class="sub">Começa escondido, pronto para quando você abrir um jogo</span></div><button class="chave" role="switch" id="g-windows" aria-label="Abrir o gravador com o Windows"></button></div></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="editor" hidden>
+  <header class="cima" data-arrasta>
+    <div class="logo" data-arrasta><svg><use href="#i-marca"/></svg><span>After<b>Clutch</b></span></div>
+    <div id="titulo" data-arrasta></div>
+    <button class="bt linha" id="sair">Sair</button>
+    <button class="bt linha" id="exportar" title="Qualidade original, sem limite de tamanho">Exportar</button>
+    <button class="bt forte" id="discord" title="Exporta um arquivo no tamanho que o Discord aceita">Exportar para o Discord</button>
+  </header>
+  <div class="meio">
+    <div class="trilho" id="trilho">
+      <button data-g="clipes" aria-pressed="false"><svg><use href="#i-clipes"/></svg>Clipes</button>
+      <button data-g="exportados" aria-pressed="false"><svg><use href="#i-exportar"/></svg>Exportados</button>
+      <button data-g="atalhos" aria-pressed="false"><svg><use href="#i-teclado"/></svg>Atalhos</button>
+    </div>
+    <div class="gaveta" id="gaveta" hidden></div>
+    <div class="palco"><video id="video" preload="auto"></video></div>
+    <aside class="geral">
+      <h2>Geral</h2>
+      <div class="bloco"><h3>Volume da prévia</h3><div class="volume"><input type="range" id="volume" aria-label="Volume da prévia" min="0" max="100" value="100"><output id="volume-v" class="num">100</output></div></div>
+      <div class="bloco" id="b-sons"><h3>Sons no clipe exportado</h3><div id="e-sons"></div><p id="e-nota"></p></div>
+      <div class="bloco"><h3>Tamanho para o Discord</h3>
+        <div class="dois" role="radiogroup" aria-label="Limite de tamanho do Discord" id="limites"><button role="radio" data-mb="20">20 MB</button><button role="radio" data-mb="50" title="Precisa do Nitro Basic">50 MB</button></div>
+        <p id="plano"></p>
+      </div>
+    </aside>
+  </div>
+  <footer class="baixo">
+    <div class="ferramentas">
+      <div>
+        <button class="icone" id="dividir" aria-label="Cortar na agulha"><svg><use href="#i-tesoura"/></svg></button>
+        <button class="icone" id="apagar" title="Apagar o pedaço selecionado (Del)" aria-label="Apagar o pedaço selecionado"><svg><use href="#i-lixo"/></svg></button>
+        <button class="icone" id="antes" title="Tirar tudo antes da agulha (Q)" aria-label="Tirar tudo antes da agulha"><svg><use href="#i-antes"/></svg></button>
+        <button class="icone" id="depois" title="Tirar tudo depois da agulha (W)" aria-label="Tirar tudo depois da agulha"><svg><use href="#i-depois"/></svg></button>
+      </div>
+      <div>
+        <button class="icone" id="parar" title="Voltar ao começo (Home)" aria-label="Voltar ao começo"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" class="cheio" stroke="none"/></svg></button>
+        <button class="icone" id="tocar" title="Reproduzir ou pausar (Espaço)" aria-label="Reproduzir ou pausar"><svg viewBox="0 0 24 24"><path id="ico-tocar" d="M7 4.5v15l12-7.5z" class="cheio"/></svg></button>
+        <span class="tempo num"><span id="agora">0:00.00</span> / <span id="total">0:00.00</span></span>
+      </div>
+      <div>
+        <button class="icone" id="desfazer" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><svg><use href="#i-desfazer"/></svg></button>
+        <button class="icone" id="refazer" title="Refazer (Ctrl+Shift+Z)" aria-label="Refazer"><svg><use href="#i-refazer"/></svg></button>
+        <button class="icone" id="longe" title="Afastar" aria-label="Afastar a linha do tempo"><svg><use href="#i-longe"/></svg></button>
+        <input type="range" id="zoom" aria-label="Zoom da linha do tempo" min="0" max="100" value="0">
+        <button class="icone" id="perto" title="Aproximar (Ctrl + rolagem)" aria-label="Aproximar a linha do tempo"><svg><use href="#i-perto"/></svg></button>
+      </div>
+    </div>
+    <canvas id="trilha" aria-label="Linha do tempo do clipe"></canvas>
+  </footer>
+</div>
+
+<div id="menu" role="menu" hidden></div>
+<div id="aviso" role="status"></div>
+<dialog id="pergunta" aria-labelledby="p-titulo"><h2 id="p-titulo"></h2><p id="p-texto"></p><div class="acoes"><button class="bt" id="p-nao"></button><button class="bt perigo" id="p-sim"></button></div></dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const mandar = (cmd, m = {}) => window.ipc.postMessage(JSON.stringify({ cmd, ...m }));
+const video = $('video'), cv = $('trilha'), g = cv.getContext('2d');
+
+let clipe = null;        // { id, quadros, fps, ... }
+let segs = [];           // trechos mantidos do original: [quadro inicial, quadro final)
+let sel = -1, pos = 0;   // pedaço selecionado e agulha, em quadros já editados
+let volta = [], vai = [];
+let limite = 20, mudos = new Set();   // tamanho para o Discord e faixas desligadas
+let picos = null, tira = null, nTira = 0;
+let zoom = 1, rol = 0;   // aproximação e rolagem, em quadros
+let tocando = false, iSeg = 0, arrasto = null, exportando = false;
+let salvo = '', enviado = '';   // como o corte estava ao abrir ou na última exportação
+
+// ---------- contas da linha do tempo ----------
+const total = () => segs.reduce((s, [a, b]) => s + b - a, 0);
+const inicioDe = i => segs.slice(0, i).reduce((s, [a, b]) => s + b - a, 0);
+function onde(p) {       // posição editada -> pedaço e quadro do original
+  let c = 0;
+  for (let i = 0; i < segs.length; i++) {
+    const [a, b] = segs[i];
+    if (p < c + b - a) return { i, f: a + p - c };
+    c += b - a;
+  }
+  const i = segs.length - 1;
+  return { i, f: segs[i][1] - 1 };
+}
+const larg = () => cv.clientWidth - 24;
+const escala = () => larg() / Math.max(1, total()) * zoom;     // pixels por quadro
+const paraX = p => 12 + (p - rol) * escala();
+const paraP = x => Math.round((x - 12) / escala() + rol);
+const limitar = (v, a, b) => Math.min(b, Math.max(a, v));
+function tempo(q) {
+  const c = Math.round(q / clipe.fps * 100);
+  return `${Math.floor(c / 6000)}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}`;
+}
+
+// ---------- vídeo ----------
+let alvo = null;
+function buscar(f) {     // mostra o quadro f do original; junta pedidos seguidos em um só
+  alvo = (f + 0.5) / clipe.fps;
+  if (!video.seeking) { video.currentTime = alvo; alvo = null; }
+}
+video.addEventListener('seeked', () => { if (alvo !== null) { video.currentTime = alvo; alvo = null; } });
+function irPara(p) {
+  pos = limitar(p, 0, total());
+  const o = onde(pos);
+  iSeg = o.i;
+  buscar(o.f);
+  pedir();
+}
+function tocar(liga) {
+  if (!clipe) return;
+  if (liga && pos >= total() - 1) irPara(0);
+  tocando = liga;
+  liga ? video.play() : video.pause();
+  $('ico-tocar').setAttribute('d', liga ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M7 4.5v15l12-7.5z');
+  if (!liga) irPara(pos);
+  pedir();
+}
+function acompanhar() {
+  if (video.seeking || alvo !== null) return;
+  const f = Math.floor(video.currentTime * clipe.fps + 0.01);
+  const [a, b] = segs[iSeg];
+  if (f >= b || video.ended) {
+    if (iSeg + 1 >= segs.length) { pos = total(); tocar(false); return; }
+    iSeg++;
+    pos = inicioDe(iSeg);
+    if (segs[iSeg][0] !== b) buscar(segs[iSeg][0]);   // pula o que foi apagado
+  } else pos = inicioDe(iSeg) + Math.max(0, f - a);
+  const x = paraX(pos);
+  if (zoom > 1 && (x > larg() || x < 12)) rol = pos;
+}
+
+// ---------- edição ----------
+function mudar(fazer) {
+  volta.push(JSON.stringify(segs)); vai = [];
+  fazer(); depois();
+}
+function depois() {
+  sel = sel < segs.length ? sel : -1;
+  irPara(pos); botoes(); pedirPlano();
+}
+function dividir() {
+  const { i, f } = onde(pos), [a, b] = segs[i];
+  if (pos >= total() || f <= a) return;
+  mudar(() => { segs.splice(i, 1, [a, f], [f, b]); sel = -1; });
+}
+function apagar() {
+  if (sel < 0 || segs.length < 2) return;
+  const p = inicioDe(sel);
+  mudar(() => { segs.splice(sel, 1); sel = -1; pos = p; });
+}
+// Tira tudo o que vem antes ou depois da agulha.
+function aparar(lado) {
+  if (lado === 'antes') {
+    const { i, f } = onde(pos);
+    if (pos <= 0 || pos >= total()) return;
+    mudar(() => { segs.splice(0, i); segs[0] = [f, segs[0][1]]; sel = -1; pos = 0; });
+  } else {
+    if (pos <= 0 || pos >= total()) return;
+    const { i, f } = onde(pos - 1);
+    mudar(() => { segs.splice(i + 1); segs[i] = [segs[i][0], f + 1]; sel = -1; });
+  }
+}
+function historico(de, para) {
+  if (!de.length) return;
+  para.push(JSON.stringify(segs));
+  segs = JSON.parse(de.pop()); sel = -1; depois();
+}
+function botoes() {
+  const ok = !!clipe;
+  for (const b of ['tocar', 'parar', 'dividir', 'antes', 'depois']) $(b).disabled = !ok;
+  $('apagar').disabled = !ok || sel < 0 || segs.length < 2;
+  $('desfazer').disabled = !volta.length;
+  $('refazer').disabled = !vai.length;
+  $('exportar').disabled = $('discord').disabled = !ok || exportando;
+  pedir();
+}
+let esperaPlano;
+function pedirPlano() {
+  clearTimeout(esperaPlano);
+  document.querySelectorAll('#limites button').forEach(b => b.setAttribute('aria-checked', +b.dataset.mb === limite));
+  if (clipe) esperaPlano = setTimeout(() => mandar('plano', { quadros: total(), limite }), 120);
+}
+
+// ---------- desenho ----------
+let pedido = 0;
+const pedir = () => { pedido ||= requestAnimationFrame(desenhar); };
+const Y = 32, H = 58, VAO = 5, HO = 40, FUNDO = Y + H + VAO + HO;   // faixa do vídeo em cima, som embaixo
+const icone = d => new Path2D(d);
+const FILME = icone('M2 3.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1zM4.5 2.5v9M9.5 2.5v9M2 7h10');
+const NOTA = icone('M5 10.5V3.2l6-1.2v7M5 10.5a1.6 1.6 0 1 1-1.6-1.6A1.6 1.6 0 0 1 5 10.5zM11 9a1.6 1.6 0 1 1-1.6-1.6A1.6 1.6 0 0 1 11 9z');
+function etiqueta(x, y, fim, desenho, texto) {      // nome sobre o bloco, preso à parte visível
+  g.font = '600 11.5px "Geist", "Segoe UI Variable Text", "Segoe UI", sans-serif';
+  const la = g.measureText(texto).width + 31;
+  x = Math.max(x, 0) + 12;
+  if (x + la > fim - 10) return;
+  g.fillStyle = '#0b0a0eb8'; g.beginPath(); g.roundRect(x, y, la, 20, 5); g.fill();
+  g.save(); g.translate(x + 6, y + 3); g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.stroke(desenho); g.restore();
+  g.fillStyle = '#fff'; g.fillText(texto, x + 24, y + 10.5);
+}
+function desenhar() {
+  pedido = 0;
+  if ($('editor').hidden) return;
+  if (tocando) acompanhar();
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, A = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(A * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(A * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, A);
+  if (!clipe) return;
+  rol = limitar(rol, 0, Math.max(0, total() - larg() / escala()));
+  const e = escala();
+
+  // régua: marcas cheias com o tempo e quatro menores entre elas
+  const passos = [.1, .25, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  const passo = passos.find(s => s * clipe.fps * e >= 70) || 1200;
+  g.font = '500 11px "Geist", "Segoe UI Variable Text", "Segoe UI", sans-serif'; g.textBaseline = 'middle';
+  for (let k = Math.floor(rol / clipe.fps / passo) * 5; ; k++) {
+    const s = k * passo / 5, x = paraX(s * clipe.fps);
+    if (x > W || s > total() / clipe.fps + .001) break;
+    const cheia = k % 5 === 0;
+    g.fillStyle = cheia ? '#6f6c7c' : '#3f3d49'; g.fillRect(Math.round(x), cheia ? 18 : 22, 1, cheia ? 9 : 5);
+    if (!cheia) continue;
+    g.fillStyle = '#a5a2b2';
+    const m = Math.floor(s / 60), r = s - m * 60;
+    const t = `${m}:${passo < 1 ? r.toFixed(2).padStart(5, '0') : String(Math.round(r)).padStart(2, '0')}`;
+    g.fillText(t, k ? x - g.measureText(t).width / 2 : x, 9);
+  }
+
+  // trilhos vazios
+  g.fillStyle = '#1b1923';
+  for (const [y, h] of [[Y, H], [Y + H + VAO, HO]]) { g.beginPath(); g.roundRect(0, y, W, h, 6); g.fill(); }
+
+  segs.forEach(([a, b], i) => {
+    const pux = arrasto?.lado === 'a' && i >= arrasto.i ? Math.max(0, segs[arrasto.i][0] - arrasto.de) : 0;
+    const x0 = paraX(inicioDe(i) + pux), x1 = x0 + (b - a) * e;
+    if (x1 < 0 || x0 > W) return;
+    const xa = x0 + (i ? 1.5 : 0), xb = x1 - (i < segs.length - 1 ? 1.5 : 0), la = Math.max(1, xb - xa), ys = Y + H + VAO;
+    const forma = (y, h, r) => { g.beginPath(); g.roundRect(xa, y, la, h, Math.min(r, la / 2)); };
+    g.save(); forma(Y, H, 6); g.clip();
+    g.fillStyle = '#2c2e3a'; g.fillRect(xa, Y, la, H);
+    if (tira) {          // miniaturas presas à grade do original, para não escorregar ao cortar
+      const lf = tira.width / nTira, lt = H * lf / tira.height, base = x0 - a * e;
+      for (let k = Math.floor((Math.max(0, xa) - base) / lt); base + k * lt < Math.min(W, xb); k++) {
+        const n = limitar(Math.floor((k + .5) * lt / e / clipe.quadros * nTira), 0, nTira - 1);
+        g.drawImage(tira, n * lf, 0, lf, tira.height, base + k * lt, Y, lt + .5, H);
+      }
+      g.fillStyle = '#0b0a0e38'; g.fillRect(xa, Y, la, H);
+    }
+    g.restore();
+    g.save(); forma(ys, HO, 6); g.clip();
+    g.fillStyle = '#371a66'; g.fillRect(xa, ys, la, HO);
+    if (picos) {
+      g.fillStyle = '#a97bf2';
+      const meio = ys + HO / 2;
+      for (let x = Math.max(0, Math.floor(xa)); x < Math.min(W, xb); x += 3) {
+        const t = (a + (x - x0) / e) / clipe.fps * 10;
+        let v = 0;
+        for (let n = Math.floor(t); n <= t + 3 / e / clipe.fps * 10; n++) v = Math.max(v, picos[n] || 0);
+        const h = Math.max(1.5, v / 100 * (HO - 8));
+        g.fillRect(x, meio - h / 2, 2, h);
+      }
+    }
+    g.restore();
+    g.strokeStyle = '#6d3bc0'; g.lineWidth = 1; g.beginPath(); g.roundRect(xa + .5, ys + .5, Math.max(1, la - 1), HO - 1, Math.min(6, la / 2)); g.stroke();
+    etiqueta(xa, Y + 6, xb, FILME, clipe.curto);
+    etiqueta(xa, ys + 10, xb, NOTA, 'Som');
+    const ativo = i === sel || arrasto?.i === i, pairou = sobre?.i === i;
+    g.strokeStyle = ativo ? '#fff' : pairou ? '#ffffff80' : '#ffffff24'; g.lineWidth = ativo ? 2.5 : 1;
+    g.beginPath(); g.roundRect(xa + 1, Y + 1, Math.max(1, la - 2), H - 2, Math.min(5, la / 2)); g.stroke();
+    if ((ativo || pairou) && la > 26) for (const [x, r] of [[xa, [6, 0, 0, 6]], [xb - 9, [0, 6, 6, 0]]]) {
+      g.fillStyle = ativo ? '#fff' : '#ffffffb0';
+      g.beginPath(); g.roundRect(x, Y, 9, H, r); g.fill();
+      g.fillStyle = '#121018'; g.fillRect(x + 3.75, Y + H / 2 - 7, 1.5, 14);
+    }
+  });
+
+  // agulha
+  const x = Math.round(paraX(pos)) + .5;
+  g.fillStyle = '#fff';
+  g.beginPath(); g.moveTo(x - 6, 17); g.lineTo(x + 6, 17); g.lineTo(x + 6, 23); g.lineTo(x, 29); g.lineTo(x - 6, 23); g.closePath(); g.fill();
+  g.fillRect(x - .750, 26, 1.5, FUNDO - 24);
+
+  $('agora').textContent = tempo(pos); $('total').textContent = tempo(total());
+  if (tocando) pedir();
+}
+new ResizeObserver(pedir).observe(cv);
+document.fonts.load('600 12px Geist').then(pedir);      // o desenho espera a letra chegar
+
+// ---------- mouse na linha do tempo ----------
+let sobre = null;
+function alvoEm(ev) {
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  if (y < Y || !clipe) return { x };
+  for (let i = 0; i < segs.length; i++) {
+    const x0 = paraX(inicioDe(i)), x1 = x0 + (segs[i][1] - segs[i][0]) * escala();
+    if (x < x0 || x > x1) continue;
+    const b = Math.min(10, (x1 - x0) / 4);
+    return { x, i, lado: x - x0 < b ? 'a' : x1 - x < b ? 'b' : null };
+  }
+  return { x };
+}
+cv.addEventListener('pointerdown', ev => {
+  if (!clipe || ev.button) return;
+  cv.setPointerCapture(ev.pointerId);
+  if (tocando) tocar(false);
+  const t = alvoEm(ev);
+  sel = t.i ?? -1;
+  if (t.lado) arrasto = { i: t.i, lado: t.lado, x: t.x, e: escala(), de: segs[t.i][t.lado === 'a' ? 0 : 1], antes: JSON.stringify(segs) };
+  else { arrasto = { agulha: true }; irPara(paraP(t.x)); }
+  botoes();
+});
+cv.addEventListener('pointermove', ev => {
+  const t = alvoEm(ev);
+  if (!arrasto) {
+    sobre = t; cv.style.cursor = t.lado ? 'ew-resize' : clipe ? 'pointer' : '';
+    return pedir();
+  }
+  if (arrasto.agulha) return irPara(paraP(t.x));
+  const { i, lado, de } = arrasto, s = segs[i];
+  const novo = de + Math.round((t.x - arrasto.x) / arrasto.e);
+  // A escala fica parada durante o arrasto, senão a ponta fugiria do mouse.
+  if (lado === 'a') s[0] = limitar(novo, i ? segs[i - 1][1] : 0, s[1] - 1);
+  else s[1] = limitar(novo, s[0] + 1, i + 1 < segs.length ? segs[i + 1][0] : clipe.quadros);
+  zoom = arrasto.e * Math.max(1, total()) / larg();
+  buscar(lado === 'a' ? s[0] : s[1] - 1);
+  pedir();
+});
+function soltar() {
+  if (!arrasto) return;
+  const a = arrasto; arrasto = null;
+  if (a.agulha) return pedir();
+  if (JSON.stringify(segs) !== a.antes) {
+    volta.push(a.antes); vai = [];
+    pos = a.lado === 'a' ? inicioDe(a.i) : inicioDe(a.i + 1) - 1;
+  }
+  aplicarZoom(); depois();
+}
+cv.addEventListener('pointerup', soltar);
+cv.addEventListener('pointercancel', soltar);
+cv.addEventListener('pointerleave', () => { sobre = null; pedir(); });
+cv.addEventListener('wheel', ev => {
+  if (!clipe) return;
+  ev.preventDefault();
+  if (ev.ctrlKey) {
+    const x = ev.clientX - cv.getBoundingClientRect().left, p = (x - 12) / escala() + rol;
+    $('zoom').value = +$('zoom').value - Math.sign(ev.deltaY) * 8;
+    aplicarZoom(); rol = p - (x - 12) / escala();
+  } else rol += (ev.deltaY + ev.deltaX) / escala();
+  pedir();
+}, { passive: false });
+// Do clipe inteiro na tela até cerca de 12 pixels por quadro.
+function aplicarZoom() {
+  const max = Math.max(1, 12 * total() / larg());
+  zoom = Math.pow(max, $('zoom').value / 100);
+}
+$('zoom').addEventListener('input', () => { if (clipe) { aplicarZoom(); rol = pos - larg() / escala() / 2; pedir(); } });
+
+// ---------- janela ----------
+document.querySelectorAll('[data-j]').forEach(b => { b.onclick = () => b.dataset.j === 'fechar' ? fechar() : mandar('janela', { acao: b.dataset.j }); });
+document.addEventListener('mousedown', e => {
+  if (e.button || !e.target.matches('[data-arrasta], [data-arrasta] use, [data-arrasta] > svg')) return;
+  mandar('janela', { acao: e.detail === 2 ? 'maximizar' : 'arrastar' });
+});
+const LADOS = { n: 'top:0;left:0;right:0;height:4px;cursor:ns-resize', s: 'bottom:0;left:0;right:0;height:5px;cursor:ns-resize', o: 'top:0;bottom:0;left:0;width:5px;cursor:ew-resize', l: 'top:0;bottom:0;right:0;width:5px;cursor:ew-resize', no: 'top:0;left:0;width:10px;height:10px;cursor:nwse-resize', nl: 'top:0;right:0;width:8px;height:8px;cursor:nesw-resize', so: 'bottom:0;left:0;width:12px;height:12px;cursor:nesw-resize', sl: 'bottom:0;right:0;width:12px;height:12px;cursor:nwse-resize' };
+for (const [lado, estilo] of Object.entries(LADOS)) {
+  const d = document.createElement('div');
+  d.className = 'lado'; d.style.cssText = estilo;
+  d.onmousedown = e => { if (!e.button) mandar('janela', { acao: lado }); };
+  $('lados').append(d);
+}
+window.maximizada = sim => {
+  $('lados').hidden = sim;      // janela cheia não tem borda para puxar
+  $('ico-max').setAttribute('d', sim ? 'M1.5 3.5h7v7h-7zM3.5 3.5v-2h7v7h-2' : 'M1.5 1.5h9v9h-9z');
+};
+
+// ---------- telas ----------
+let tela = 'clipes', antesDoCorte = 'clipes';
+function ir(nova) {
+  const aj = nova.startsWith('aj-'), corte = nova === 'editor';
+  if (corte && tela !== 'editor') antesDoCorte = tela.startsWith('aj-') ? 'clipes' : tela;
+  if (!corte && tocando) tocar(false);
+  if (nova !== tela && escolhendo) selecionar(false);
+  tela = nova; ouvindo = ''; fecharMenu();
+  $('editor').hidden = !corte; $('app').hidden = corte;
+  if (corte) return pedir();
+  $('biblioteca').hidden = aj; $('ajustes').hidden = !aj;
+  $('menu-app').hidden = aj; $('menu-ajustes').hidden = !aj;
+  document.querySelectorAll('.ir[data-ir]').forEach(b => b.setAttribute('aria-current', b.dataset.ir === nova && !(nova === 'clipes' && b.closest('#menu-ajustes'))));
+  document.querySelectorAll('[data-aj]').forEach(d => { d.hidden = d.id !== nova; });
+  $('painel').scrollTop = 0;
+  if (aj) { mandar('gravador_listar'); telaGravador(); } else lista();
+}
+document.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { if (b.dataset.ir === 'clipes') filtro.jogo = ''; ir(b.dataset.ir); }; });
+$('sair').onclick = () => sair(() => ir(antesDoCorte));
+
+// ---------- sair sem perder um corte ----------
+const marca = () => JSON.stringify([segs, sonsEscolhidos()]);
+const pendente = () => !!clipe && marca() !== salvo;
+function largarClipe() {      // fecha o clipe: da próxima vez ele abre inteiro
+  if (tocando) tocar(false);
+  clipe = null; volta = []; vai = [];
+  video.removeAttribute('src'); video.load();
+}
+function perguntar(titulo, texto, nao, sim, acao) {
+  if ($('pergunta').open) return;
+  if (tocando) tocar(false);
+  $('p-titulo').textContent = titulo; $('p-texto').textContent = texto; $('p-nao').textContent = nao; $('p-sim').textContent = sim;
+  $('p-sim').onclick = () => { $('pergunta').close(); acao(); };
+  $('pergunta').showModal(); $('p-nao').focus();
+}
+$('p-nao').onclick = () => $('pergunta').close();
+$('pergunta').addEventListener('close', () => mandar('janela', { acao: 'ficar' }));
+// Durante a exportação o corte continua guardado, caso ela falhe.
+function sair(depois) {
+  if (exportando) return depois();
+  const vai = () => { largarClipe(); depois(); };
+  if (!pendente()) return vai();
+  perguntar('Descartar as mudanças?', 'Este corte ainda não foi exportado. Se você sair agora, ele se perde e o clipe volta inteiro. O vídeo original não muda.', 'Continuar editando', 'Descartar', vai);
+}
+// Chamado também quando o Windows pede para fechar (Alt+F4, barra de tarefas).
+window.fechar = () => {
+  const ja = () => mandar('janela', { acao: 'fechar' });
+  if (exportando || pendente()) mandar('janela', { acao: 'voltar' });      // a pergunta precisa estar à vista
+  if (exportando) perguntar('Parar a exportação?', 'O clipe ainda está sendo exportado. Se você fechar agora, o arquivo não fica pronto.', 'Continuar exportando', 'Fechar assim mesmo', ja);
+  else if (pendente()) perguntar('Fechar sem exportar?', 'Este corte ainda não foi exportado. Se você fechar agora, ele se perde. O vídeo original não muda.', 'Continuar editando', 'Descartar e fechar', ja);
+  else ja();
+};
+
+// Menu que abre em um botão: [ícone, texto, ação, perigo]
+// Com `ponto`, abre onde o mouse clicou (botão direito).
+function abrirMenu(botao, itens, ponto) {
+  const m = $('menu');
+  if (!ponto && !m.hidden && m.dono === botao) return fecharMenu();
+  m.replaceChildren(...itens.map(([ic, texto, acao, perigo]) => {
+    const b = document.createElement('button');
+    b.setAttribute('role', 'menuitem'); b.innerHTML = `<svg><use href="#i-${ic}"/></svg>`; b.append(texto);
+    if (perigo) b.className = 'perigo';
+    b.onclick = () => { if (acao(b) !== false) fecharMenu(); };
+    return b;
+  }));
+  m.dono = ponto ? null : botao; m.hidden = false;
+  if (ponto) {
+    m.style.left = Math.max(8, Math.min(ponto.x, innerWidth - m.offsetWidth - 10)) + 'px';
+    m.style.top = Math.max(8, ponto.y + m.offsetHeight > innerHeight - 8 ? ponto.y - m.offsetHeight : ponto.y) + 'px';
+    return;
+  }
+  const r = botao.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(botao.matches('.mais') ? r.right - m.offsetWidth : r.left, innerWidth - m.offsetWidth - 10)) + 'px';
+  m.style.top = (r.bottom + 6 + m.offsetHeight > innerHeight ? r.top - m.offsetHeight - 6 : r.bottom + 6) + 'px';
+}
+function fecharMenu() { $('menu').hidden = true; $('menu').dono = null; }
+let soFechar = false;      // o clique que fecha o menu não abre o clipe que estava embaixo
+document.addEventListener('pointerdown', e => {
+  const m = $('menu');
+  soFechar = !m.hidden && !m.dono && e.button === 0 && !!e.target.closest('.clipe');
+  if (!e.target.closest('#menu') && !m.dono?.contains(e.target)) fecharMenu();
+});
+document.addEventListener('click', e => { if (soFechar) { soFechar = false; e.stopPropagation(); } }, true);
+$('painel').addEventListener('scroll', fecharMenu);
+
+// ---------- biblioteca ----------
+let itens = [], recebidos = '', filtro = { jogo: '', origem: '', ordem: 'novo', visual: 'grade' };
+const vistos = new Set(), desde = Date.now() / 1000;
+try { Object.assign(filtro, JSON.parse(localStorage.vista || '{}')); } catch {}
+const mega = b => (b / 1e6).toFixed(1).replace('.', ',') + ' MB';
+const tamanho = b => b < 1e6 ? '0 MB' : b < 1e9 ? Math.round(b / 1e6) + ' MB' : (b / 1e9).toFixed(1).replace('.', ',') + ' GB';
+const minutos = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+const bonito = n => n.replace(/(\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-(\d\d)/, '$1 $2:$3');
+const jogoDe = n => n.match(/^(.+?) \d{4}-\d\d-\d\d \d\d-\d\d/)?.[1] || '';
+const quantos = n => n === 1 ? '1 clipe' : `${n} clipes`;
+function faz(t) {
+  const m = Math.floor((Date.now() / 1000 - t) / 60);
+  return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.floor(m / 60)} h` : m < 2880 ? 'há 1 dia' : `há ${Math.floor(m / 1440)} dias`;
+}
+function dia(t) {
+  const d = new Date(t * 1000), h = new Date();
+  if (d.toDateString() === h.toDateString()) return 'Hoje';
+  h.setDate(h.getDate() - 1);
+  if (d.toDateString() === h.toDateString()) return 'Ontem';
+  const x = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return x[0].toUpperCase() + x.slice(1);
+}
+// Seleção de vários clipes: só vale para o que está à vista na lista.
+let escolhendo = false, ancora = null, avista = [];
+const escolhidos = new Set();
+const daSelecao = () => avista.filter(c => escolhidos.has(c.id));
+function selecionar(liga) {
+  escolhendo = liga && avista.length > 0; ancora = null; escolhidos.clear();
+  pintarSelecao();
+}
+function alternar(c, ate) {
+  const i = avista.findIndex(x => x.id === ancora), f = avista.findIndex(x => x.id === c.id);
+  escolhendo = true;
+  if (ate && i >= 0) for (const x of avista.slice(Math.min(i, f), Math.max(i, f) + 1)) escolhidos.add(x.id);
+  else { escolhidos.has(c.id) ? escolhidos.delete(c.id) : escolhidos.add(c.id); ancora = c.id; }
+  pintarSelecao();
+}
+function pintarSelecao() {
+  const v = daSelecao(), tudo = v.length === avista.length;
+  $('biblioteca').classList.toggle('escolhendo', escolhendo);
+  $('selecao').hidden = !escolhendo;
+  $('escolher').hidden = !avista.length; $('escolher').setAttribute('aria-pressed', escolhendo);
+  $('escolher').lastChild.textContent = escolhendo ? 'Cancelar seleção' : 'Selecionar';
+  document.querySelectorAll('#lista .clipe').forEach(el => {
+    el.setAttribute('role', escolhendo ? 'checkbox' : 'button');
+    escolhendo ? el.setAttribute('aria-checked', escolhidos.has(+el.dataset.id)) : el.removeAttribute('aria-checked');
+  });
+  $('s-conta').textContent = v.length ? `${v.length} ${v.length === 1 ? 'selecionado' : 'selecionados'}` : 'Clique nos clipes';
+  $('s-peso').textContent = v.length ? tamanho(v.reduce((s, c) => s + c.bytes, 0)) : '';
+  $('s-tudo').textContent = tudo ? 'Limpar' : 'Selecionar tudo';
+  $('s-copiar').disabled = !v.length;
+  const so = v.length > 0 && v.every(c => c.origem === 'Ascent');
+  $('s-lixo').disabled = !v.length || so;
+  $('s-lixo').title = so ? 'Os clipes do Ascent são excluídos no próprio Ascent' : '';
+}
+function copiarVarios(v) { if (v.length) mandar('copiar', { ids: v.map(c => c.id) }); }
+// Os do Ascent são apagados por ele, senão a biblioteca dele fica com um clipe quebrado.
+function excluirVarios(v) {
+  const meus = v.filter(c => c.origem !== 'Ascent'), fora = v.length - meus.length, um = meus.length === 1;
+  if (!meus.length) return;
+  perguntar(`Mandar ${quantos(meus.length)} para a Lixeira?`,
+    `${um ? 'Ele ocupa' : 'Eles ocupam'} ${tamanho(meus.reduce((s, c) => s + c.bytes, 0))}. Se mudar de ideia, dá para restaurar pela Lixeira do Windows.` + (fora ? ` ${fora === 1 ? 'O clipe do Ascent fica' : `Os ${fora} clipes do Ascent ficam`}: esses são excluídos no próprio Ascent.` : ''),
+    'Cancelar', 'Mandar para a Lixeira', () => { selecionar(false); excluir(meus); });
+}
+function excluir(v) {
+  const ids = v.map(c => c.id);
+  if (ids.includes(clipe?.id)) {
+    if (exportando) return aviso('Espere a exportação', 'Um desses clipes está sendo exportado agora. Exclua depois que terminar.', `<div class="acoes">${FECHAR}</div>`);
+    largarClipe();      // solta o arquivo
+  }
+  setTimeout(() => mandar('excluir', { ids }), 150);
+}
+$('escolher').onclick = () => selecionar(!escolhendo);
+$('s-sair').onclick = () => selecionar(false);
+$('s-tudo').onclick = () => { const limpa = daSelecao().length === avista.length; avista.forEach(c => limpa ? escolhidos.delete(c.id) : escolhidos.add(c.id)); pintarSelecao(); };
+$('s-copiar').onclick = () => copiarVarios(daSelecao());
+$('s-lixo').onclick = () => excluirVarios(daSelecao());
+
+function cartao(c, simples) {
+  const el = document.createElement('div');
+  el.className = 'clipe' + (c.quando > desde && !vistos.has(c.id) ? ' novo' : '');
+  el.tabIndex = 0; el.setAttribute('role', 'button'); el.title = c.nome;
+  el.innerHTML = '<div class="capa"><i class="num"></i></div><b></b><small><svg><use/></svg><span></span></small>';
+  el.querySelector('.capa').style.backgroundImage = `url(/capa/${c.id})`;
+  const i = el.querySelector('i');
+  c.duracao ? i.textContent = minutos(c.duracao) : i.remove();
+  el.querySelector('b').textContent = bonito(c.nome);
+  el.querySelector('use').setAttribute('href', { AfterClutch: '#i-gravar', Ascent: '#i-clipes', Exportado: '#i-tesoura' }[c.origem]);
+  el.querySelector('small span').textContent = `${c.origem === 'Exportado' ? tamanho(c.bytes) : c.origem} · ${faz(c.quando)}` + (filtro.visual === 'lista' && c.origem !== 'Exportado' && !simples ? ` · ${tamanho(c.bytes)}` : '');
+  const abrir = () => { if (exportando) return; vistos.add(c.id); if (clipe?.id === c.id) ir('editor'); else sair(() => mandar('abrir', { id: c.id })); };
+  const usar = e => !simples && (escolhendo || e.ctrlKey || e.shiftKey) ? alternar(c, e.shiftKey) : abrir();
+  el.onclick = usar;
+  el.onkeydown = e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); usar(e); } };
+  if (simples) { el.setAttribute('aria-current', clipe?.id === c.id); return el; }
+  el.dataset.id = c.id;
+  el.insertAdjacentHTML('beforeend', '<span class="marca"><svg><use href="#i-certo"/></svg></span>');
+  const m = document.createElement('button');
+  m.className = 'mais'; m.setAttribute('aria-label', 'Mais opções'); m.innerHTML = '<svg><use href="#i-pontos"/></svg>';
+  const opcoes = () => {
+    const op = [['tesoura', 'Cortar', abrir], ['copiar', 'Copiar arquivo', () => mandar('copiar', { id: c.id })], ['pasta', 'Mostrar na pasta', () => mandar('mostrar', { id: c.id })], ['marcar', 'Selecionar', () => alternar(c)]];
+    if (c.origem !== 'Ascent') op.push(['lixo', 'Mandar para a Lixeira', b => {
+      if (!b.certeza) { b.certeza = true; b.lastChild.textContent = 'Clique de novo para confirmar'; return false; }
+      excluir([c]);
+    }, true]);
+    return op;
+  };
+  m.onclick = e => { e.stopPropagation(); abrirMenu(m, opcoes()); };
+  // Botão direito: as mesmas opções dos três pontos. Em cima de um dos selecionados, valem para todos eles.
+  el.oncontextmenu = e => {
+    e.preventDefault();
+    const r = el.getBoundingClientRect(), ponto = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 20, y: r.top + 20 };
+    const v = escolhendo && escolhidos.has(c.id) ? daSelecao() : [];
+    if (v.length < 2) return abrirMenu(el, opcoes().filter(o => !(escolhendo && escolhidos.has(c.id) && o[0] === 'marcar')), ponto);
+    const op = [['copiar', `Copiar ${v.length} arquivos`, () => copiarVarios(v)]], n = v.filter(x => x.origem !== 'Ascent').length;
+    if (n) op.push(['lixo', `Mandar ${n} para a Lixeira`, () => excluirVarios(v), true]);
+    abrirMenu(el, op, ponto);
+  };
+  el.append(m);
+  return el;
+}
+function lista() {
+  const exp = tela === 'exportados', q = $('busca').value.trim().toLowerCase();
+  const meus = itens.filter(c => (c.origem === 'Exportado') === exp);
+  const jogos = [...new Set(itens.map(c => jogoDe(c.nome)).filter(Boolean))].sort();
+  if (!jogos.includes(filtro.jogo)) filtro.jogo = '';
+  $('f-jogo').replaceChildren(new Option('Jogo', ''), ...jogos.map(j => new Option(j)));
+  $('f-jogo').value = filtro.jogo; $('f-origem').value = filtro.origem; $('ordem').value = filtro.ordem;
+  $('f-origem').hidden = exp;
+  document.querySelectorAll('#visual button').forEach(b => b.setAttribute('aria-checked', b.dataset.v === filtro.visual));
+  $('menu-jogos').replaceChildren(...jogos.map(j => {
+    const b = document.createElement('button');
+    b.className = 'ir'; b.innerHTML = '<svg><use href="#i-jogo"/></svg>'; b.append(j);
+    b.setAttribute('aria-current', tela === 'clipes' && filtro.jogo === j);
+    b.onclick = () => { filtro.jogo = j; filtro.origem = ''; ir('clipes'); };
+    return b;
+  }));
+  if (filtro.jogo && tela === 'clipes') document.querySelector('#menu-app [data-ir=clipes]').setAttribute('aria-current', false);
+  $('espaco').textContent = tamanho(itens.filter(c => c.origem !== 'Ascent').reduce((s, c) => s + c.bytes, 0));
+  $('b-titulo').textContent = exp ? 'Exportações' : filtro.jogo || 'Clipes';
+  const v = meus.filter(c => (!filtro.jogo || jogoDe(c.nome) === filtro.jogo) && (exp || !filtro.origem || c.origem === filtro.origem) && (!q || bonito(c.nome).toLowerCase().includes(q)));
+  v.sort({ novo: (a, b) => b.quando - a.quando, velho: (a, b) => a.quando - b.quando, grande: (a, b) => b.bytes - a.bytes }[filtro.ordem]);
+  $('b-conta').textContent = `${quantos(v.length)} · ${tamanho(v.reduce((s, c) => s + c.bytes, 0))}`;
+  avista = v;
+  for (const id of escolhidos) if (!v.some(c => c.id === id)) escolhidos.delete(id);
+  if (!v.length) escolhendo = false;
+  const el = $('lista'), grupos = new Map();
+  for (const c of v) { const k = filtro.ordem === 'grande' ? 'Todos' : dia(c.quando); grupos.set(k, [...(grupos.get(k) || []), c]); }
+  el.replaceChildren(...[...grupos].flatMap(([k, cs]) => {
+    const d = document.createElement('div'), gr = document.createElement('div');
+    d.className = 'dia'; d.innerHTML = '<h2 style="font-size:13px;font-weight:600"></h2><span></span>';
+    d.firstChild.textContent = k; d.lastChild.textContent = quantos(cs.length);
+    gr.className = 'grade' + (filtro.visual === 'lista' ? ' lista' : ''); gr.append(...cs.map(c => cartao(c)));
+    return [d, gr];
+  }));
+  if (v.length) el.insertAdjacentHTML('beforeend', '<p class="fim-lista">Os clipes são mantidos até você excluí-los</p>');
+  else {
+    const [t, x] = meus.length ? ['Nada encontrado', 'Mude a busca ou os filtros.'] : exp ? ['Nada exportado ainda', 'Abra um clipe, corte e exporte. O resultado aparece aqui.'] : ['Nenhum clipe ainda', `Ligue a gravação, abra o jogo e aperte ${grav.nome_tecla} no momento que quiser guardar.`];
+    el.innerHTML = '<div class="vazio"><b></b><span></span></div>';
+    el.querySelector('b').textContent = t; el.querySelector('span').textContent = x;
+    if (!meus.length && !exp && !aberto) {
+      const b = document.createElement('button'); b.className = 'bt forte'; b.textContent = 'Ligar a gravação'; b.onclick = ligar; el.firstChild.append(b);
+    }
+  }
+  pintarSelecao();
+}
+function filtrar(muda) { Object.assign(filtro, muda); localStorage.vista = JSON.stringify({ ordem: filtro.ordem, visual: filtro.visual }); lista(); }
+$('busca').oninput = lista;
+$('ordem').onchange = e => filtrar({ ordem: e.target.value });
+$('f-jogo').onchange = e => { filtro.jogo = e.target.value; ir(tela); };
+$('f-origem').onchange = e => filtrar({ origem: e.target.value });
+document.querySelectorAll('#visual button').forEach(b => { b.onclick = () => filtrar({ visual: b.dataset.v }); });
+$('recarregar').onclick = () => { recebidos = ''; mandar('listar'); };
+$('armazenamento').onclick = () => mandar('pasta');
+addEventListener('focus', () => mandar('listar'));
+
+// ---------- corte: botões, painéis e teclado ----------
+let gaveta = '';
+let corte = { codigo: 83, mods: 0, nome: 'S' };      // tecla de cortar, trocada em Atalhos
+try { Object.assign(corte, JSON.parse(localStorage.corte || '{}')); } catch {}
+// Teclas que já fazem outra coisa na tela de corte: "modificadores-código".
+const OCUPADAS = ['0-32', '0-81', '0-87', '0-46', '0-8', '0-37', '0-39', '0-36', '0-35', '0-27', '0-13', '0-9', '4-37', '4-39', '2-90', '6-90', '2-89'];
+const modificadores = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0);
+const ATALHOS = [['Reproduzir ou pausar', 'Espaço'], ['Cortar na agulha', ''], ['Apagar o pedaço', 'Del'], ['Tirar tudo antes', 'Q'], ['Tirar tudo depois', 'W'], ['Um quadro', '← →'], ['Um segundo', 'Shift + ← →'], ['Começo e fim', 'Home, End'], ['Desfazer', 'Ctrl + Z'], ['Refazer', 'Ctrl + Shift + Z'], ['Aproximar', 'Ctrl + rolagem'], ['Sair do corte', 'Esc']];
+function mostrarGaveta() {
+  const el = $('gaveta');
+  el.hidden = !gaveta;
+  document.querySelectorAll('#trilho button').forEach(b => b.setAttribute('aria-pressed', b.dataset.g === gaveta));
+  if (!gaveta) return;
+  el.innerHTML = '<h2></h2>'; el.firstChild.textContent = { clipes: 'Clipes', exportados: 'Exportados', atalhos: 'Atalhos' }[gaveta];
+  if (gaveta === 'atalhos') for (const [a, b] of ATALHOS) { const l = document.createElement('div'); l.className = 'atalho'; l.append(a); const k = document.createElement('kbd'); k.textContent = b || corte.nome; l.append(k); el.append(l); }
+  else {
+    const v = itens.filter(c => (c.origem === 'Exportado') === (gaveta === 'exportados'));
+    el.append(...v.map(c => cartao(c, true)));
+    if (!v.length) el.insertAdjacentHTML('beforeend', '<p class="sub" style="padding:0 6px">Nada aqui ainda.</p>');
+  }
+}
+document.querySelectorAll('#trilho button').forEach(b => { b.onclick = () => { gaveta = gaveta === b.dataset.g ? '' : b.dataset.g; mostrarGaveta(); }; });
+
+function interruptor(ligado, nome, clique) {
+  const b = document.createElement('button');
+  b.className = 'chave'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', ligado); b.setAttribute('aria-label', nome);
+  b.onclick = clique;
+  return b;
+}
+const TRADUZ = { Master: 'Tudo', Game: 'Jogo', Microphone: 'Microfone', Desktop: 'Computador' };
+const ICONES = { jogo: 'jogo', discord: 'discord', microfone: 'mic', navegador: 'globo' };
+// A primeira faixa é a mistura; as outras são os sons separados.
+function telaSons() {
+  const f = clipe.faixas || [];
+  $('b-sons').hidden = f.length < 3;
+  $('e-sons').replaceChildren(...f.slice(1).map((nome, k) => {
+    const n = k + 1, l = document.createElement('div');
+    nome = TRADUZ[nome] || nome[0].toUpperCase() + nome.slice(1);
+    l.className = 'som'; l.innerHTML = `<svg><use href="#i-${ICONES[nome.toLowerCase()] || 'som'}"/></svg>`; l.append(nome);
+    l.append(interruptor(!mudos.has(n), nome, () => { mudos.has(n) ? mudos.delete(n) : mudos.add(n); telaSons(); }));
+    return l;
+  }));
+  $('e-nota').textContent = mudos.size ? 'A prévia continua tocando todos os sons. O arquivo exportado leva só os ligados.' : 'Desligue o que não quiser no arquivo.';
+}
+const sonsEscolhidos = () => mudos.size ? clipe.faixas.map((_, i) => i).filter(i => i && !mudos.has(i)) : null;
+
+$('tocar').onclick = () => tocar(!tocando);
+$('parar').onclick = () => { if (tocando) tocar(false); irPara(0); };
+$('dividir').onclick = dividir;
+$('apagar').onclick = apagar;
+$('antes').onclick = () => aparar('antes');
+$('depois').onclick = () => aparar('depois');
+$('desfazer').onclick = () => historico(volta, vai);
+$('refazer').onclick = () => historico(vai, volta);
+$('volume').oninput = e => { video.volume = e.target.value / 100; $('volume-v').textContent = e.target.value; };
+const pulaZoom = d => { $('zoom').value = +$('zoom').value + d; $('zoom').dispatchEvent(new Event('input')); };
+$('longe').onclick = () => pulaZoom(-12);
+$('perto').onclick = () => pulaZoom(12);
+document.querySelectorAll('#limites button').forEach(b => { b.onclick = () => { limite = +b.dataset.mb; pedirPlano(); }; });
+$('exportar').onclick = () => exportar(null);
+$('discord').onclick = () => exportar(limite);
+// Depois de um clique, a barra de espaço volta a ser do player.
+document.addEventListener('click', e => { if (e.detail && tela === 'editor') e.target.closest('button')?.blur(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('menu').hidden) return fecharMenu();
+  if (escolhendo && !$('pergunta').open && !e.target.matches('input')) {
+    if (e.key === 'Escape') return selecionar(false);
+    if (e.key === 'Delete') return excluirVarios(daSelecao());
+    if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); avista.forEach(c => escolhidos.add(c.id)); return pintarSelecao(); }
+  }
+  if (tela !== 'editor' || !clipe || $('pergunta').open || e.target.matches('.clipe') || (e.target.matches('button') && [' ', 'Enter'].includes(e.key))) return;
+  if (e.target.matches('input') && e.key.startsWith('Arrow')) return;
+  if (e.keyCode === corte.codigo && modificadores(e) === corte.mods) { e.preventDefault(); return dividir(); }
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && k === 'z') historico(...(e.shiftKey ? [vai, volta] : [volta, vai]));
+  else if (e.ctrlKey && k === 'y') historico(vai, volta);
+  else if (e.ctrlKey || e.altKey) return;
+  else if (k === ' ') tocar(!tocando);
+  else if (k === 'q') aparar('antes');
+  else if (k === 'w') aparar('depois');
+  else if (k === 'escape') $('sair').click();
+  else if (k === 'delete' || k === 'backspace') apagar();
+  else if (k === 'arrowleft' || k === 'arrowright') {
+    if (tocando) tocar(false);
+    irPara(pos + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? Math.round(clipe.fps) : 1));
+  } else if (k === 'home') irPara(0);
+  else if (k === 'end') irPara(total());
+  else return;
+  e.preventDefault();
+});
+
+// ---------- exportação ----------
+function exportar(mb) {
+  if (exportando) return;
+  if (tocando) tocar(false);
+  exportando = true; enviado = marca(); botoes();
+  aviso(mb ? `Exportando para o Discord (${mb} MB)` : 'Exportando', '', '<div class="prog"><div></div></div><div class="acoes"><button class="bt" data-f="cancelar">Cancelar</button></div>');
+  mandar('exportar', { trechos: juntar(), limite: mb, sons: sonsEscolhidos() });
+}
+// Junta pedaços vizinhos: dividir sem apagar não cria emenda.
+function juntar() {
+  const trechos = [];
+  for (const [a, b] of segs) {
+    const u = trechos[trechos.length - 1];
+    if (u && u[1] === a) u[1] = b; else trechos.push([a, b]);
+  }
+  return trechos;
+}
+let some;
+function aviso(titulo, texto, extra = '', tempoNaTela = 0) {
+  const el = $('aviso');
+  clearTimeout(some);
+  el.innerHTML = '<b></b><p></p>' + extra;
+  el.querySelector('b').textContent = titulo;
+  el.querySelector('p').textContent = texto;
+  el.classList.add('on');
+  if (tempoNaTela) some = setTimeout(() => el.classList.remove('on'), tempoNaTela);
+}
+$('aviso').addEventListener('click', e => {
+  const f = e.target.dataset.f;
+  if (f === 'fechar') $('aviso').classList.remove('on');
+  else if (f) mandar(f);
+});
+const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
+
+// ---------- gravador ----------
+const PADRAO = { ligado: true, segundos: 120, altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false };
+const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
+const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
+const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
+let grav = { ...PADRAO }, programas = [], pc = { altura: 1080, rec_altura: 1080, rec_fps: 60 }, jogoAgora = {}, ouvindo = '', lidos = false, aberto = false;
+// Mesma conta do gravador (qualidade.rs).
+const taxa = (h, fps) => (h <= 720 ? [5, 8] : h <= 1200 ? [8, 12] : h <= 1600 ? [14, 20] : [25, 40])[+(fps > 30)];
+function qualidade() {
+  const h = Math.min(grav.altura || pc.rec_altura, pc.altura || 9999), fps = grav.fps || pc.rec_fps;
+  return { h, fps, mbps: grav.mbps || taxa(h, fps) };
+}
+const semExe = p => { const n = p.replace(/\.exe$/i, ''); return n[0].toUpperCase() + n.slice(1); };
+function salvarGravador(muda) {
+  Object.assign(grav, muda); lidos = true;
+  mandar('gravador_salvar', { ajustes: grav });
+  telaGravador();
+}
+function ligar() {
+  salvarGravador({ ligado: !aberto });
+  for (const t of [600, 1300, 2500]) setTimeout(() => mandar('gravador'), t);
+}
+function linhaAj(icone, nome, desc, fim) {
+  const l = document.createElement('div');
+  l.className = 'linha-aj'; l.innerHTML = `<svg><use href="#i-${icone}"/></svg><div><b></b><span class="sub"></span></div>`;
+  l.querySelector('b').textContent = nome; l.querySelector('span').textContent = desc;
+  if (fim) l.append(fim);
+  return l;
+}
+function botao(texto, clique) { const b = document.createElement('button'); b.className = 'bt'; b.textContent = texto; b.onclick = clique; return b; }
+const vazioAj = t => { const p = document.createElement('p'); p.className = 'sub'; p.style.padding = '2px 0 16px'; p.textContent = t; return p; };
+function telaGravador() {
+  $('g-sons').replaceChildren(...SONS.map(([k, nome, desc]) => linhaAj(ICONES[k], nome, k === 'microfone' && grav.mic_segurar ? `Só enquanto você segura ${grav.nome_mic_tecla}` : desc, interruptor(grav[k], nome, () => salvarGravador({ [k]: !grav[k] })))));
+  const livres = [...new Set(programas.map(p => p.toLowerCase()))].filter(p => !CONHECIDOS.test(p) && !grav.jogos.includes(p));
+  const outros = [...new Set([...grav.outros, ...livres])];
+  $('g-outros').replaceChildren(...outros.map(p => {
+    const tem = grav.outros.includes(p);
+    return linhaAj('som', semExe(p), livres.includes(p) ? 'Aberto agora' : 'Fechado agora', interruptor(tem, semExe(p), () => salvarGravador({ outros: tem ? grav.outros.filter(x => x !== p) : [...grav.outros, p] })));
+  }));
+  if (!outros.length) $('g-outros').append(vazioAj('Abra um programa que toque som, como o Spotify, e ele aparece aqui.'));
+  const talvez = livres.filter(p => !/^(claude|steam|spotify)\.exe$/.test(p));
+  $('g-abertos').replaceChildren(...talvez.map(p => linhaAj('jogo', semExe(p), p, botao('Adicionar', () => salvarGravador({ jogos: [...grav.jogos, p], ignorados: grav.ignorados.filter(x => x !== p), outros: grav.outros.filter(x => x !== p) })))));
+  if (!talvez.length) $('g-abertos').append(vazioAj('Abra o jogo e volte aqui: ele aparece nesta lista assim que tocar algum som.'));
+  $('g-jogos').replaceChildren(...grav.jogos.map(p => linhaAj('jogo', semExe(p), 'Adicionado por você', botao('Remover', () => salvarGravador({ jogos: grav.jogos.filter(x => x !== p) })))), linhaAj('jogo', DE_FABRICA.join(', '), 'Já vêm no gravador'),
+    ...grav.ignorados.map(p => linhaAj('jogo', semExe(p), 'Você disse que não é um jogo', botao('Voltar a gravar', () => salvarGravador({ ignorados: grav.ignorados.filter(x => x !== p) })))));
+  $('g-automatico').setAttribute('aria-checked', grav.automatico);
+  $('g-agora').replaceChildren(...(jogoAgora.exe ? [linhaAj('jogo', jogoAgora.jogo, 'Aberto agora',
+    botao('Não é um jogo', () => salvarGravador({ ignorados: [...new Set([...grav.ignorados, jogoAgora.exe])], jogos: grav.jogos.filter(x => x !== jogoAgora.exe) })))] : []));
+  document.querySelectorAll('.g-tecla').forEach(k => { k.textContent = grav.nome_tecla; });
+  document.querySelectorAll('[data-ouvir]').forEach(b => {
+    const q = b.dataset.ouvir, on = ouvindo === q;
+    b.textContent = on ? (q === 'falar' ? 'Aperte a tecla ou o botão…' : 'Aperte a tecla…') : { salvar: grav.nome_tecla, falar: grav.nome_mic_tecla, cortar: corte.nome }[q];
+    b.classList.toggle('ouvindo', on);
+  });
+  $('dividir').title = `Cortar na agulha (${corte.nome})`;
+  $('g-modo').value = grav.mic_segurar ? '1' : ''; $('g-linha-falar').hidden = !grav.mic_segurar;
+  $('g-modo-d').textContent = grav.mic_segurar ? 'Fora disso, o microfone fica mudo no clipe' : 'O microfone fica aberto durante o clipe todo';
+  $('g-falar-d').textContent = grav.mic_segurar ? 'A sua voz só entra no clipe enquanto você segura. Aceita botão do mouse.' : 'Desligado: o microfone grava o tempo todo. Escolher uma tecla aqui liga.';
+  $('g-tempo').value = grav.segundos;
+  const q = qualidade(), recBits = taxa(q.h, q.fps), nativa = pc.altura || 1080;
+  const alturas = [...new Set([720, 1080, 1440, 2160, nativa])].sort((a, b) => a - b), nomeAlt = h => h === 2160 ? '4K (2160p)' : `${h}p`;
+  $('g-altura').replaceChildren(new Option(`Recomendada (${nomeAlt(pc.rec_altura)})`, 0), ...alturas.map(h => { const o = new Option(nomeAlt(h) + (h > nativa ? ', maior que a tela' : ''), h); o.disabled = h > nativa; return o; }));
+  $('g-fps').replaceChildren(new Option(`Recomendado (${pc.rec_fps})`, 0), new Option('30 fps', 30), new Option('60 fps', 60));
+  $('g-mbps').replaceChildren(new Option(`Recomendada (${recBits} Mbps)`, 0), ...[4, 6, 8, 10, 12, 16, 20, 30, 40, 50, 80].map(x => new Option(`${x} Mbps`, x)));
+  $('g-altura').value = grav.altura; $('g-fps').value = grav.fps; $('g-mbps').value = grav.mbps;
+  $('g-tela').textContent = `A sua tela tem ${nativa}p; gravar acima disso não melhora a imagem`;
+  $('g-pc').textContent = `${pc.placa || 'Placa de vídeo não identificada'}: ${nomeAlt(pc.rec_altura)}, ${pc.rec_fps} fps e ${taxa(pc.rec_altura, pc.rec_fps)} Mbps`;
+  $('g-recomendado').disabled = !grav.altura && !grav.fps && !grav.mbps;
+  $('g-recomendado').textContent = $('g-recomendado').disabled ? 'Em uso' : 'Usar o recomendado';
+  $('g-windows').setAttribute('aria-checked', grav.com_windows);
+  $('g-volume').value = grav.volume_mic * 100; $('g-volume-v').textContent = Math.round(grav.volume_mic * 100) + '%'; $('g-mic').value = grav.mic;
+  $('g-mic').disabled = $('g-volume').disabled = !grav.microfone;
+  $('g-dura').textContent = `Clipe ${grav.segundos}s`;
+  const mb = Math.round(grav.segundos * (q.mbps + .8) / 8 / 10) * 10;
+  $('g-memoria').textContent = `O trecho guardado fica em arquivos temporários no disco, uns ${mb} MB com o clipe cheio, apagados sozinhos. O clipe sai com esse mesmo tamanho. Mudar um ajuste recomeça o trecho guardado.`;
+}
+function mostrarGravador(m) {
+  const e = m.estado || {}, on = m.aberto, mudou = on !== aberto;
+  aberto = on;
+  if (m.ajustes && !lidos) { grav = { ...PADRAO, ...m.ajustes }; if (m.ajustes.altura === undefined) grav.mbps = 0; lidos = true; telaGravador(); }
+  if (e.exe !== jogoAgora.exe) { jogoAgora = { jogo: e.jogo, exe: e.exe }; telaGravador(); }
+  $('luz').className = 'luz ' + (!on ? '' : e.gravando ? 'on' : 'espera');
+  $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Gravando ${e.jogo} · ${minutos(e.guardados)}` : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
+  $('g-detalhe').textContent = !on ? 'Desligado' : e.gravando ? `${minutos(e.guardados)} prontos para salvar com ${grav.nome_tecla}` : 'Ligado. Começa sozinho quando o jogo abrir.';
+  $('g-ligar').setAttribute('aria-checked', on);
+  const erro = e.erro ? 'A gravação não conseguiu capturar a tela. ' + e.erro.replace('Video error: ', '')
+    : on && e.tecla_ok === false ? `A tecla ${grav.nome_tecla} já está sendo usada por outro programa. Escolha outra em Atalhos.` : '';
+  $('g-erro').hidden = !erro; $('g-erro').textContent = erro;
+  if (mudou && tela === 'clipes' && !itens.length) lista();
+  if (e.ultimo && e.ultimo !== mostrarGravador.ultimo) { if (mostrarGravador.ultimo !== undefined) mandar('listar'); }
+  mostrarGravador.ultimo = e.ultimo || '';
+}
+$('estado').onclick = () => abrirMenu($('estado'), [['gravar', aberto ? 'Desligar a gravação' : 'Ligar a gravação', ligar], ['ajustes', 'Configurar', () => ir('aj-gravacao')]]);
+$('g-ligar').onclick = ligar;
+$('g-tempo').onchange = e => salvarGravador({ segundos: +e.target.value });
+for (const k of ['altura', 'fps', 'mbps']) $('g-' + k).onchange = e => salvarGravador({ [k]: +e.target.value });
+$('g-recomendado').onclick = () => salvarGravador({ altura: 0, fps: 0, mbps: 0 });
+$('g-automatico').onclick = () => salvarGravador({ automatico: !grav.automatico });
+$('g-modo').onchange = e => salvarGravador({ mic_segurar: !!e.target.value });
+$('g-mic').onchange = e => salvarGravador({ mic: e.target.value });
+$('g-windows').onclick = () => salvarGravador({ com_windows: !grav.com_windows });
+$('g-volume').oninput = e => { $('g-volume-v').textContent = e.target.value + '%'; };
+$('g-volume').onchange = e => salvarGravador({ volume_mic: e.target.value / 100 });
+document.querySelectorAll('[data-ouvir]').forEach(b => { b.onclick = () => { ouvindo = ouvindo === b.dataset.ouvir ? '' : b.dataset.ouvir; telaGravador(); }; });
+function escolher(codigo, mods, nome) {
+  const qual = ouvindo;
+  ouvindo = '';
+  nome = [mods & 2 && 'Ctrl', mods & 1 && 'Alt', mods & 4 && 'Shift', nome].filter(Boolean).join(' + ');
+  const salvar = [grav.modificadores, grav.tecla] + '', falar = [grav.mic_modificadores, grav.mic_tecla] + '', nova = [mods, codigo] + '';
+  if ((qual === 'salvar' && grav.mic_segurar && nova === falar) || (qual === 'falar' && nova === salvar)) aviso('Tecla já usada', `${nome} já está no outro atalho do jogo. Escolha outra.`, '', 4000);
+  else if (qual === 'cortar' && OCUPADAS.includes(`${mods}-${codigo}`)) aviso('Tecla já usada', `${nome} já faz outra coisa na tela de corte. Escolha outra.`, '', 4000);
+  else if (qual === 'salvar') return salvarGravador({ tecla: codigo, modificadores: mods, nome_tecla: nome });
+  else if (qual === 'falar') return salvarGravador({ mic_segurar: true, mic_tecla: codigo, mic_modificadores: mods, nome_mic_tecla: nome });
+  else { corte = { codigo, mods, nome }; localStorage.corte = JSON.stringify(corte); }
+  telaGravador();
+}
+const SOZINHAS = { Control: [17, 'Ctrl'], Shift: [16, 'Shift'], Alt: [18, 'Alt'] };
+// Ctrl, Shift ou Alt sozinhos também servem para falar: valem ao soltar, se nada mais foi apertado.
+document.addEventListener('keyup', e => {
+  if (ouvindo !== 'falar' || !SOZINHAS[e.key]) return;
+  e.preventDefault(); e.stopPropagation();
+  escolher(SOZINHAS[e.key][0], 0, SOZINHAS[e.key][1]);
+}, true);
+const BOTOES = { 1: [4, 'Botão do meio'], 2: [2, 'Botão direito'], 3: [5, 'Botão lateral 1'], 4: [6, 'Botão lateral 2'] };
+document.addEventListener('mousedown', e => {
+  if (ouvindo !== 'falar' || !BOTOES[e.button]) return;
+  e.preventDefault(); e.stopPropagation();
+  escolher(BOTOES[e.button][0], modificadores(e), BOTOES[e.button][1]);
+}, true);
+// Os botões laterais não voltam de página aqui dentro.
+document.addEventListener('mouseup', e => { if (e.button > 2) e.preventDefault(); }, true);
+document.addEventListener('keydown', e => {
+  if (!ouvindo) return;
+  e.preventDefault(); e.stopPropagation();
+  if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'].includes(e.key)) return;
+  if (e.key === 'Escape') { ouvindo = ''; return telaGravador(); }
+  const nome = e.key.length === 1 ? e.key.toUpperCase() : ({ ' ': 'Espaço', ArrowUp: 'Seta para cima', ArrowDown: 'Seta para baixo', ArrowLeft: 'Seta esquerda', ArrowRight: 'Seta direita' })[e.key] || e.key;
+  escolher(e.keyCode, modificadores(e), nome);
+}, true);
+setInterval(() => { if (!document.hidden) mandar('gravador'); }, 1500);
+
+// ---------- mensagens do programa ----------
+function receber(m) {
+  const meu = clipe && m.id === clipe.id;
+  if (m.tipo === 'lista') {
+    const t = JSON.stringify(m.itens);
+    if (t === recebidos) return;
+    recebidos = t; itens = m.itens;
+    if (!tela.startsWith('aj-') && tela !== 'editor') lista();
+    if (tela === 'editor') mostrarGaveta();
+  } else if (m.tipo === 'externo') {
+    sair(() => mandar('abrir', { id: m.id }));
+  } else if (m.tipo === 'aberto') {
+    if (tocando) tocar(false);
+    clipe = m; clipe.curto = jogoDe(m.nome) || 'Vídeo'; picos = tira = null; sel = -1; pos = 0; rol = 0; arrasto = null; alvo = null; mudos = new Set();
+    segs = [[0, m.quadros]]; volta = []; vai = []; salvo = marca();
+    $('zoom').value = 0;
+    $('titulo').textContent = bonito(m.nome);
+    video.src = `/video/${m.id}`;
+    video.addEventListener('loadedmetadata', () => irPara(0), { once: true });
+    if (exportando === false) $('aviso').classList.remove('on');
+    ir('editor'); aplicarZoom(); telaSons(); mostrarGaveta(); botoes(); pedirPlano();
+  } else if (m.tipo === 'onda' && meu) { picos = m.picos; pedir(); }
+  else if (m.tipo === 'tira' && meu) {
+    const im = new Image();
+    im.onload = () => { if (clipe?.id === m.id) { tira = im; nTira = m.n; pedir(); } };
+    im.src = `/tira/${m.id}`;
+  } else if (m.tipo === 'plano') {
+    $('plano').className = m.erro ? 'alerta' : '';
+    $('plano').textContent = m.erro || `Vai sair em ${m.altura}p a ${m.fps} quadros por segundo.`;
+  } else if (m.tipo === 'progresso') {
+    const b = document.querySelector('.prog div');
+    if (b) { b.style.width = m.pct + '%'; $('aviso').querySelector('p').textContent = `${m.pct}%`; }
+  } else if (m.tipo === 'pronto') {
+    exportando = false; salvo = enviado;
+    if (clipe && tela !== 'editor' && !pendente()) largarClipe();
+    botoes();
+    aviso('Clipe pronto', `${bonito(m.nome)}\n${mega(m.bytes)} · ${m.altura}p · ${m.fps} quadros por segundo`,
+      `<div class="acoes"><button class="bt forte" data-f="copiar">Copiar arquivo</button><button class="bt" data-f="mostrar">Mostrar na pasta</button>${FECHAR}</div>`);
+  } else if (m.tipo === 'gravador') mostrarGravador(m);
+  else if (m.tipo === 'gravador_erro') aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
+  else if (m.tipo === 'gravador_lista') {
+    programas = m.programas || [];
+    if (m.pc) pc = m.pc;
+    $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...(m.microfones || []).map(x => new Option(x.nome, x.id)));
+    telaGravador();
+  } else if (m.tipo === 'copiado') {
+    const b = document.querySelector('#aviso.on [data-f=copiar]'), t = m.ok ? (m.n > 1 ? `${m.n} clipes copiados, cole com Ctrl+V` : 'Copiado, cole com Ctrl+V') : 'Não consegui copiar';
+    if (b) b.textContent = t; else aviso(t, '', '', 2500);
+  } else if (m.tipo === 'excluidos') {
+    if (m.presos) aviso('Nem tudo foi para a Lixeira', `${quantos(m.presos)} ${m.presos === 1 ? 'está aberto' : 'estão abertos'} em outro programa. Feche e tente de novo.`, `<div class="acoes">${FECHAR}</div>`);
+    else if (m.n > 1) aviso(`${m.n} clipes na Lixeira`, '', '', 2500);
+  } else if (m.tipo === 'cancelado') {
+    exportando = false; botoes(); $('aviso').classList.remove('on');
+  } else if (m.tipo === 'erro') {
+    exportando = false; botoes();
+    aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
+  }
+}
+addEventListener('contextmenu', e => e.preventDefault());
+telaGravador(); ir('clipes');
+mandar('inicio');
+mandar('gravador');
+</script>
+</body>
+</html>

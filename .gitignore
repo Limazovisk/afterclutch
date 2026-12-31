@@ -1,0 +1,6 @@
+target/
+*.exe
+/guardado/
+/nome-afterclutch/
+/instalador/deps/
+/instalador/saida/

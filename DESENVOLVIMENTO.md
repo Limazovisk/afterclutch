@@ -1,0 +1,80 @@
+# Como o AfterClutch funciona por dentro
+
+Um programa só, em Rust: grava os últimos segundos do jogo, tira pedaços do meio do clipe e exporta no tamanho do Discord.
+Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e salva em `Vídeos\Clipes editados`. O original nunca é alterado.
+
+- Abrir: atalho "AfterClutch" na área de trabalho, ou `AfterClutch.exe <video>` para outro arquivo.
+- Fechar no X desmonta a janela e a gravação continua, com o ícone perto do relógio. Fechar de vez: botão direito no
+  ícone. Com a gravação desligada, o X fecha o programa.
+- Teclas: `S` corta na agulha (troca em Configurações > Atalhos), `Del` apaga o pedaço selecionado, `Q` tira tudo antes da agulha, `W` tudo depois, `Espaço` toca, setas andam um quadro
+  (com `Shift`, um segundo), `Ctrl+Z` desfaz, `Ctrl+Shift+Z` refaz, `Ctrl`+rolagem aproxima.
+- Sair ou fechar com um corte não exportado pergunta antes de descartar; o corte não fica guardado.
+- Exportar: x264 CRF 18, com todas as faixas de áudio. Sem nenhum corte, copia sem recomprimir.
+- Sons no clipe exportado: com faixas separadas, dá para desligar cada uma; o arquivo sai com uma mistura só das ligadas.
+  A prévia continua tocando tudo.
+- Discord: 20 ou 50 MB, em duas passadas, só com a faixa que mistura todos os sons. A resolução
+  (1080p a 360p) depende da duração; se passar do limite, tenta de novo menor.
+
+## Gravação
+- Liga na faixa de cima ou em Configurações > Gravação. Só grava com um jogo aberto.
+- Guarda os últimos segundos já comprimidos pela placa de vídeo, em arquivos temporários de 16 MB
+  (`%LOCALAPPDATA%\AfterClutch\temporario`), apagados sozinhos. A tecla (F10 de fábrica) salva em
+  `Vídeos\Clipes`: tesoura e duas notas subindo, salvou; duas notas graves descendo, não salvou.
+- Biblioteca: o botão direito em um clipe abre as opções dos três pontos. "Selecionar" (ou Ctrl + clique; Shift + clique
+  pega o intervalo) marca vários, para copiar ou mandar para a Lixeira de uma vez. A seleção vale só para o que está à vista,
+  e os clipes do Ascent nunca são excluídos por aqui. Em teste, `CORTA_VIDEOS=<pasta>` troca a pasta de vídeos.
+- Notificação no canto superior direito por 3 segundos (`gravador/src/notificacao.rs`). Não rouba o foco, não recebe cliques e
+  fica fora da captura. Em tela cheia exclusiva pode não aparecer. Para vê-la no clipe em teste: `CORTA_AVISO_NO_CLIPE=1`.
+  `CORTA_DESENHO=<pasta> cargo test` grava o desenho e os sons para conferir.
+- Som: jogo, Discord, microfone, navegador e outros programas com som. A faixa 1 mistura só o que foi escolhido;
+  depois vem uma faixa por escolha.
+- Jogos: reconhece sozinho pela pasta da loja, pela lista do Modo de Jogo do Windows ou pela tela cheia exclusiva. O que
+  errar se resolve em Configurações > Jogos (`Não é um jogo` ou `Adicionar`). Regras em `gravador/src/jogo.rs`.
+- Microfone por tecla: opcional; a voz entra de 50 ms antes do aperto até 200 ms depois. Se o jogo rodar como
+  administrador, o AfterClutch pode não enxergar a tecla.
+- Qualidade: zero em altura, fps ou mbps significa recomendado para o PC (`gravador/src/qualidade.rs`).
+- Fora do jogo, a imagem congela no último quadro: a área de trabalho não entra no clipe. O som escolhido continua.
+- Captura a tela (Desktop Duplication); não coloca nada dentro do jogo.
+- Ajustes em `%LOCALAPPDATA%\AfterClutch\gravador.json`, registro em `gravador.log`. Jogos fora da lista de fábrica:
+  adicione em Configurações > Jogos com o jogo aberto.
+- Linha de comando: `AfterClutch.exe --testar 10 saida.mp4` grava a tela agora; `--listar` mostra microfones e programas com som;
+  `--escondido` abre sem janela (usado ao iniciar com o Windows).
+
+## Código
+- `gravador/`: a gravação, como biblioteca: captura, som, trecho guardado e MP4. Partes vêm do bufferless (MIT, ver
+  `LICENCA-bufferless.txt`). Roda em linha própria dentro do programa; `iniciar`, `encerrar`, `estado` e `reler` em `lib.rs`.
+- `gravador/src/deposito.rs`: o trecho guardado no disco.
+- `src/ponte.rs`: ligação entre a tela e a gravação.
+- `src/motor.rs`: leitura, miniaturas, onda e exportação (FFmpeg do PATH). Cortes contados em quadros.
+- `src/main.rs`: laço de eventos, janela criada e desmontada conforme o uso, e mensagens entre a tela e o motor.
+- `build.rs`: grava o ícone dentro do programa. `ui/fonte/`: Geist, da Vercel (licença OFL).
+- `src/unica.rs`: um programa só. Abrir de novo traz a janela do que já está rodando.
+- `ui/index.html`: a tela inteira. Depois de mexer, checar o script como módulo (`node --check` em `.mjs`), que acusa função com nome
+  repetido, e testar a linha do tempo com o mouse, não só por comando. `ui/gerar_icone.py` redesenha o ícone.
+
+## Compilar
+Precisa do Windows 10 2004 ou mais novo, do [Rust](https://rustup.rs) com as ferramentas do Visual C++ e do FFmpeg no PATH ou ao lado do programa.
+
+- Programa: `cargo build --release`. Sai em `target/release/AfterClutch.exe`.
+- Testes: `cargo test` e `cargo test --manifest-path gravador/Cargo.toml`.
+
+A compilação sem `--release` abre a porta local 9377 para testar a tela por script, e `CORTA_FORA=1` abre a janela fora da tela; não use no dia a dia. Ela também usa
+a pasta `AfterClutch-teste`.
+
+## Memória e quadros (cuidados)
+- Ligar o codificador da placa usa perto de 100 MB que depois ficam parados. Cinco segundos depois, `devolver_memoria` devolve
+  isso ao Windows. No Gerenciador de Tarefas vale a coluna de memória em uso; a reservada continua perto de 115 MB.
+- O codificador da AMD dorme um instante por quadro. Sem o relógio de 1 ms (`util::RelogioFino`) o vídeo perde quadros, e só às
+  vezes, porque outro programa aberto pode estar acelerando o relógio. Conferir sempre o intervalo entre quadros do clipe.
+- O driver já travou ao desligar o codificador em um teste: por isso a espera tem limite de 3 segundos.
+- `--testar` nunca grava por cima: repetir o nome cria `nome (2).mp4`. Apague antes de medir.
+
+## Montar o instalador
+1. Instale o [Inno Setup 6.7](https://jrsoftware.org/isdl.php) só para o seu usuário.
+2. Ponha em `instalador/deps/` o `ffmpeg-9.1-essentials_build.7z`, do [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), e o
+   `MicrosoftEdgeWebview2Setup.exe`, da [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+3. Rode `cargo fetch` e depois `powershell -ExecutionPolicy Bypass -File instalador/monta.ps1`. Sai em `instalador/saida/`.
+
+- O `monta.ps1` embute a biblioteca do Visual C++, que falta em muitos PCs, e tira do programa os caminhos do PC de quem compila.
+- Versão nova: mude `version` no `Cargo.toml`; nunca mude o `AppId`. Se mudar dependências, rode `python instalador/licencas.py`.
+- Só foi testado em placa AMD (RX 7600). NVIDIA e Intel usam o mesmo caminho do Windows, sem teste.

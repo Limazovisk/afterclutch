@@ -1,0 +1,211 @@
+//! Sabe se há um jogo aberto e se é ele que aparece na tela. Só pergunta ao Windows o nome e a pasta
+//! do programa da frente; não abre nem lê nada dentro do jogo.
+
+use crate::rt::Mutex;
+use crate::rt::path::{file_name, file_stem};
+use crate::util::{self, combina};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+/// Só no teste por linha de comando: grava o que estiver na tela.
+pub static LIVRE: AtomicBool = AtomicBool::new(false);
+
+static ULTIMA: AtomicIsize = AtomicIsize::new(0);
+static ERA_JOGO: AtomicBool = AtomicBool::new(false);
+
+/// Onde as lojas instalam. A pasta seguinte é o nome do jogo.
+const LOJAS: [&str; 10] = [
+    r"\steamapps\common\", r"\epic games\", r"\riot games\", r"\xboxgames\", r"\gog games\",
+    r"\gog galaxy\games\", r"\ubisoft game launcher\games\", r"\ea games\", r"\origin games\", r"\rockstar games\",
+];
+/// Jogos que não ficam em pasta de loja.
+const CONHECIDOS: [(&str, &str); 4] = [
+    (r"\robloxplayerbeta.exe", "Roblox"),
+    (r"\minecraft.windows.exe", "Minecraft"),
+    (r"\java-runtime-", "Minecraft"),
+    (r"\.minecraft\", "Minecraft"),
+];
+/// Programas que moram nas mesmas pastas, ou que usam a tela inteira, mas não são jogos.
+const NAO_NOME: &[&str] = &[
+    "launcher", "crash", "setup", "install", "unins", "redist", "helper", "updater", "wallpaper", "soundpad", "overlay",
+    "editor", "vrserver", "vrmonitor",
+];
+const NAO_EXE: &[&str] = &[
+    "afterclutch.exe", "corta-clipe.exe", "explorer.exe", "steam.exe", "riotclientservices.exe", "riotclientux.exe", "leagueclientux.exe",
+    "leagueclient.exe", "brave.exe", "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "vivaldi.exe", "zen.exe",
+    "discord.exe", "discordptb.exe", "discordcanary.exe", "vesktop.exe", "spotify.exe", "vlc.exe", "mpv.exe",
+    "mpc-hc64.exe", "mpc-be64.exe", "potplayermini64.exe", "obs64.exe", "medal.exe", "ascent.exe", "blender.exe",
+    "adobe premiere pro.exe", "afterfx.exe", "photoshop.exe", "resolve.exe", "capcut.exe", "unity.exe", "godot.exe",
+    "krita.exe", "aseprite.exe", "powerpnt.exe", "losslessscaling.exe", "vtube studio.exe", "lockapp.exe", "claude.exe",
+];
+
+#[derive(Clone)]
+struct Atual {
+    pid: u32,
+    exe: String,
+    nome: String,
+}
+
+struct Regras {
+    lista: Vec<String>,
+    ignorados: Vec<String>,
+    automatico: bool,
+    /// Reconhecidos sozinhos desde que o gravador abriu.
+    descobertos: Vec<String>,
+    /// O último jogo que apareceu na frente.
+    atual: Option<Atual>,
+}
+
+static REGRAS: LazyLock<Mutex<Regras>> = LazyLock::new(|| {
+    Mutex::new(Regras { lista: vec![], ignorados: vec![], automatico: false, descobertos: vec![], atual: None })
+});
+
+pub fn definir(lista: Vec<String>, ignorados: Vec<String>, automatico: bool) {
+    {
+        let mut r = REGRAS.lock();
+        r.descobertos.retain(|d| automatico && !combina(&ignorados, d));
+        r.lista = lista;
+        r.ignorados = ignorados;
+        r.automatico = automatico;
+        r.atual = None;
+    }
+    ULTIMA.store(0, Ordering::Relaxed);
+}
+
+/// Executáveis que contam como jogo agora, para separar o som deles.
+pub fn todos() -> Vec<String> {
+    let r = REGRAS.lock();
+    r.lista.iter().chain(&r.descobertos).filter(|x| !r.ignorados.contains(x)).cloned().collect()
+}
+
+fn nome_da_loja(caminho: &str) -> Option<String> {
+    let c = caminho.to_lowercase();
+    if let Some((_, nome)) = CONHECIDOS.iter().find(|(p, _)| c.contains(p)) {
+        return Some(nome.to_string());
+    }
+    // Se as minúsculas mudarem o tamanho do texto, as posições não batem: usa o texto em minúsculas.
+    let texto = if c.len() == caminho.len() { caminho } else { &c };
+    LOJAS.iter().find_map(|l| {
+        let resto = texto.get(c.find(l)? + l.len()..)?;
+        resto.split_once('\\').map(|(pasta, _)| pasta.to_string())
+    })
+}
+
+fn nome_do_exe(caminho: &str) -> String {
+    let n = file_stem(caminho);
+    let n = n.split("-Win64-Shipping").next().unwrap_or(n);
+    // "RedM_b1491_GTAProcess" e "RedM_ROSService" são todos RedM.
+    n.split('_').next().filter(|x| !x.is_empty()).unwrap_or(n).to_string()
+}
+
+/// Nome do jogo, se este programa for um. `parece` só é consultado quando a pasta não responde.
+fn reconhecer(r: &Regras, caminho: &str, parece: impl FnOnce() -> bool) -> Option<String> {
+    let exe = file_name(caminho).to_lowercase();
+    if combina(&r.ignorados, &exe) {
+        return None;
+    }
+    let nome = nome_da_loja(caminho);
+    if combina(&r.lista, &exe) || combina(&r.descobertos, &exe) {
+        return Some(nome.unwrap_or_else(|| nome_do_exe(caminho)));
+    }
+    if !r.automatico || NAO_EXE.contains(&exe.as_str()) || NAO_NOME.iter().any(|n| exe.contains(n)) {
+        return None;
+    }
+    nome.or_else(|| parece().then(|| nome_do_exe(caminho)))
+}
+
+fn tela_cheia_de_jogo() -> bool {
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// Chamado a cada quadro: só consulta o programa quando a janela da frente muda.
+pub fn na_frente() -> bool {
+    if LIVRE.load(Ordering::Relaxed) {
+        return true;
+    }
+    let janela = unsafe { GetForegroundWindow() };
+    let id = janela.0 as isize;
+    if id == 0 {
+        return false;
+    }
+    if ULTIMA.load(Ordering::Relaxed) == id {
+        return ERA_JOGO.load(Ordering::Relaxed);
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(janela, Some(&mut pid)) };
+    let sim = util::process_path(pid).is_some_and(|p| {
+        let mut r = REGRAS.lock();
+        let parece = || util::windows_diz_que_e_jogo(&p) || tela_cheia_de_jogo();
+        let Some(nome) = reconhecer(&r, &p, parece) else { return false };
+        let exe = file_name(&p).to_lowercase();
+        if !combina(&r.lista, &exe) && !r.descobertos.contains(&exe) {
+            log!("jogo reconhecido: {nome} ({exe})");
+            r.descobertos.push(exe.clone());
+        }
+        r.atual = Some(Atual { pid, exe, nome });
+        true
+    });
+    ERA_JOGO.store(sim, Ordering::Relaxed);
+    ULTIMA.store(id, Ordering::Relaxed);
+    sim
+}
+
+/// Um jogo pode entrar em tela cheia, ou ser reconhecido pelo Windows, depois de já estar na frente.
+pub fn reavaliar() {
+    if !ERA_JOGO.load(Ordering::Relaxed) {
+        ULTIMA.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Nome e executável do jogo aberto. O nome, como "RedM", vai no arquivo do clipe.
+pub fn aberto() -> Option<(String, String)> {
+    let processos = util::processes();
+    let r = REGRAS.lock();
+    if let Some(a) = &r.atual {
+        if processos.iter().any(|p| p.pid == a.pid && p.exe.eq_ignore_ascii_case(&a.exe)) {
+            return Some((a.nome.clone(), a.exe.clone()));
+        }
+    }
+    processos.iter().filter(|p| combina(&r.lista, &p.exe) || combina(&r.descobertos, &p.exe)).find_map(|p| {
+        let caminho = util::process_path(p.pid).unwrap_or_else(|| p.exe.clone());
+        reconhecer(&r, &caminho, || false).map(|nome| (nome, p.exe.to_lowercase()))
+    })
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn separa_jogo_de_programa() {
+        let mut r = Regras {
+            lista: vec!["redm*".into(), "rustclient.exe".into()],
+            ignorados: vec!["chato.exe".into()],
+            automatico: true,
+            descobertos: vec![],
+            atual: None,
+        };
+        let nome = |r: &Regras, c: &str, parece: bool| reconhecer(r, c, || parece).unwrap_or_default();
+        for (caminho, parece, certo) in [
+            (r"C:\Users\x\AppData\Local\RedM\RedM.app\data\cache\subprocess\RedM_b1491_GTAProcess.exe", false, "RedM"),
+            (r"C:\Program Files (x86)\Steam\steamapps\common\Rust\RustClient.exe", false, "Rust"),
+            (r"D:\SteamLibrary\steamapps\common\Counter-Strike 2\game\bin\win64\cs2.exe", false, "Counter-Strike 2"),
+            (r"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe", false, "VALORANT"),
+            (r"C:\Users\x\AppData\Local\Roblox\Versions\v1\RobloxPlayerBeta.exe", false, "Roblox"),
+            (r"C:\Jogos\Doom_x64.exe", true, "Doom"),
+            (r"C:\Jogos\Doom_x64.exe", false, ""),
+            (r"C:\Riot Games\Riot Client\RiotClientServices.exe", false, ""),
+            (r"C:\Program Files\Epic Games\Launcher\Portal\EpicGamesLauncher.exe", true, ""),
+            (r"C:\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe", true, ""),
+            (r"C:\Steam\steamapps\common\Chato\chato.exe", true, ""),
+            (r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", true, ""),
+        ] {
+            assert_eq!(nome(&r, caminho, parece), certo, "{caminho}");
+        }
+        r.automatico = false;
+        assert_eq!(nome(&r, r"D:\SteamLibrary\steamapps\common\Hades\Hades.exe", true), "");
+        assert_eq!(nome(&r, r"C:\RedM\RedM.exe", false), "RedM");
+    }
+}

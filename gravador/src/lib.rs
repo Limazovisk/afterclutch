@@ -1,0 +1,541 @@
+//! A gravação do AfterClutch: cuida do ícone perto do relógio, guarda os últimos segundos do jogo
+//! já comprimidos e salva um MP4 quando a tecla é apertada. Roda em uma linha própria, com ou sem
+//! a janela do programa aberta.
+
+extern crate alloc;
+
+/// Registro curto em `gravador.log`, recomeçado a cada abertura.
+#[macro_export]
+macro_rules! log {
+    ($($t:tt)*) => { $crate::anotar(&format!($($t)*)) };
+}
+
+mod ajustes;
+#[allow(dead_code)]
+mod audio;
+#[allow(dead_code)]
+mod capture;
+mod clock;
+mod deposito;
+mod encoder;
+mod jogo;
+#[allow(dead_code)]
+mod mux;
+mod notificacao;
+mod portao;
+#[allow(unused_imports)]
+mod prelude;
+#[allow(dead_code)]
+mod ring;
+mod qualidade;
+mod rt;
+mod util;
+
+use ajustes::Ajustes;
+use capture::VideoConfig;
+use ring::Ring;
+use rt::Mutex;
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::{Arc, Once, OnceLock};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFStartup};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{PCWSTR, w};
+
+const ICONE: &[u8] = include_bytes!("../../ui/icone-64.rgba");
+const WM_BANDEJA: u32 = WM_APP + 1;
+const TECLA: i32 = 1;
+
+/// O que o usuário pediu no ícone perto do relógio.
+pub enum Pedido {
+    Abrir,
+    Fechar,
+}
+
+static AVISAR: OnceLock<Box<dyn Fn(Pedido) + Send + Sync>> = OnceLock::new();
+static ESTADO: Mutex<Value> = Mutex::new(Value::Null);
+static LIGADO: AtomicBool = AtomicBool::new(false);
+static JANELA: AtomicIsize = AtomicIsize::new(0);
+static LINHA: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+/// Preso enquanto um clipe é escrito: fechar o programa espera por ele.
+static SALVANDO: Mutex<()> = Mutex::new(());
+/// Segundos até devolver memória ao Windows; zero quando não há o que devolver.
+static DEVOLVER: AtomicU32 = AtomicU32::new(0);
+
+pub fn anotar(t: &str) {
+    static ARQUIVO: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
+    let f = ARQUIVO.get_or_init(|| {
+        let _ = std::fs::create_dir_all(ajustes::pasta());
+        Mutex::new(std::fs::File::create(ajustes::pasta().join("gravador.log")).ok())
+    });
+    if let Some(f) = f.lock().as_mut() {
+        let _ = writeln!(f, "{} {t}", util::agora());
+    }
+}
+
+/// Captura de imagem e de som rodando. Ao sair de uso, para as duas e espera terminarem.
+struct Gravacao {
+    parar: Arc<AtomicBool>,
+    linhas: Vec<JoinHandle<()>>,
+    estado: Arc<Mutex<String>>,
+    /// Jogos que valiam ao começar: um jogo novo na frente recomeça, para o som dele entrar.
+    jogos: Vec<String>,
+}
+
+impl Gravacao {
+    fn iniciar(a: &Ajustes, anel: &Arc<Mutex<Ring>>) -> Self {
+        let jogos = jogo::todos();
+        let som = a.som(jogos.clone());
+        let faixas = som.track_names();
+        {
+            let mut r = anel.lock();
+            r.set_keep(a.segundos);
+            r.set_audio_tracks(faixas.clone());
+        }
+        let parar = Arc::new(AtomicBool::new(false));
+        let estado = Arc::new(Mutex::new(String::new()));
+        let (height, fps, mbps) = capture::pc().resolver(a.altura, a.fps, a.mbps);
+        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true };
+        let mut linhas = Vec::new();
+        preparar();
+        let (r, p, e) = (anel.clone(), parar.clone(), estado.clone());
+        linhas.push(std::thread::spawn(move || capture::run(video, r, p, e)));
+        if !faixas.is_empty() {
+            let (r, p) = (anel.clone(), parar.clone());
+            linhas.push(std::thread::spawn(move || audio::run(som, r, p)));
+        }
+        Self { parar, linhas, estado, jogos }
+    }
+}
+
+impl Drop for Gravacao {
+    fn drop(&mut self) {
+        self.parar.store(true, Ordering::Relaxed);
+        // O driver da placa às vezes trava ao desligar o codificador: não espera para sempre.
+        let limite = Instant::now() + Duration::from_secs(3);
+        for l in self.linhas.drain(..) {
+            while !l.is_finished() && Instant::now() < limite {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if l.is_finished() {
+                let _ = l.join();
+            } else {
+                log!("o codificador nao desligou; seguindo sem ele");
+            }
+        }
+    }
+}
+
+struct App {
+    ajustes: Ajustes,
+    lido: Option<SystemTime>,
+    anel: Arc<Mutex<Ring>>,
+    gravacao: Option<Gravacao>,
+    /// Nome e executável.
+    jogo: Option<(String, String)>,
+    tecla_ok: bool,
+    ultimo: Arc<Mutex<String>>,
+    voltas: u32,
+}
+
+thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
+
+fn mudou() -> Option<SystemTime> {
+    std::fs::metadata(ajustes::pasta().join("gravador.json")).and_then(|m| m.modified()).ok()
+}
+
+impl App {
+    fn aplicar(&mut self, janela: HWND, novos: Ajustes) {
+        jogo::definir(novos.lista_de_jogos(), novos.ignorados.clone(), novos.automatico);
+        util::abrir_com_windows(novos.com_windows);
+        unsafe {
+            let _ = UnregisterHotKey(Some(janela), TECLA);
+            let m = HOT_KEY_MODIFIERS(novos.modificadores) | MOD_NOREPEAT;
+            self.tecla_ok = !novos.ligado || RegisterHotKey(Some(janela), TECLA, m, novos.tecla).is_ok();
+        }
+        LIGADO.store(novos.ligado, Ordering::Relaxed);
+        self.ajustes = novos;
+        // Recomeça com as escolhas novas; o que estava guardado era das antigas.
+        self.gravacao = None;
+        self.anel.lock().clear();
+    }
+
+    /// Uma vez por segundo: ajustes novos, jogo aberto ou fechado, e o estado para a tela.
+    fn passo(&mut self, janela: HWND) {
+        let gravava = self.gravacao.is_some();
+        self.conferir(janela);
+        if self.gravacao.is_some() != gravava {
+            devolver_memoria();
+        }
+        // Quem estiver nesta conta chega a zero uma vez só.
+        if DEVOLVER.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)) == Ok(1) {
+            util::devolver_memoria();
+        }
+        let (guardados, bytes) = {
+            let r = self.anel.lock();
+            (r.seconds().min(self.ajustes.segundos), r.bytes() / 1_000_000)
+        };
+        *ESTADO.lock() = json!({
+            "jogo": self.jogo.as_ref().map(|j| &j.0), "exe": self.jogo.as_ref().map(|j| &j.1),
+            "gravando": self.gravacao.is_some(), "guardados": guardados, "disco": bytes,
+            "tecla_ok": self.tecla_ok, "ultimo": *self.ultimo.lock(),
+            "erro": self.gravacao.as_ref().map(|g| g.estado.lock().clone()).filter(|t| t.starts_with("Video error")),
+        });
+    }
+
+    fn conferir(&mut self, janela: HWND) {
+        let agora = mudou();
+        if agora != self.lido {
+            self.lido = agora;
+            let novos = Ajustes::ler();
+            if novos != self.ajustes {
+                self.aplicar(janela, novos);
+            }
+        }
+        if !self.ajustes.ligado {
+            self.jogo = None;
+            return;
+        }
+        if self.voltas % 2 == 0 {
+            jogo::reavaliar();
+        }
+        let frente = jogo::na_frente();
+        if self.voltas % 2 == 0 || (frente && self.jogo.is_none()) {
+            self.jogo = jogo::aberto();
+        }
+        self.voltas = self.voltas.wrapping_add(1);
+        let gravar = self.jogo.is_some();
+        if self.gravacao.as_ref().is_some_and(|g| g.jogos != jogo::todos()) {
+            log!("outro jogo: recomecando");
+            self.gravacao = None;
+            self.anel.lock().clear();
+        }
+        if gravar && self.gravacao.is_none() && frente {
+            log!("jogo {:?}: comecando", self.jogo);
+            self.gravacao = Some(Gravacao::iniciar(&self.ajustes, &self.anel));
+        } else if !gravar && self.gravacao.is_some() {
+            log!("parando");
+            self.gravacao = None;
+            self.anel.lock().clear();
+        }
+    }
+
+    fn salvar(&self) {
+        let (anel, ultimo, segundos) = (self.anel.clone(), self.ultimo.clone(), self.ajustes.segundos);
+        let jogo = self.jogo.as_ref().map_or("Clipe", |j| &j.0).to_string();
+        let nome = format!("{jogo} {}", util::agora());
+        let guardados = anel.lock().seconds().min(segundos);
+        // Em outra linha: a tecla responde na hora e a gravação não para.
+        std::thread::spawn(move || {
+            let _salvando = SALVANDO.lock();
+            let r = salvar_clipe(&anel, segundos, &pasta_clipes().join(format!("{nome}.mp4")));
+            util::tocar_aviso(r.is_ok());
+            match r {
+                Ok(t) => {
+                    notificacao::mostrar("Clipe salvo", &format!("{jogo} · {}", duracao(guardados)), true);
+                    log!("clipe salvo: {nome} ({t} bytes)");
+                    *ultimo.lock() = nome;
+                }
+                Err(e) => {
+                    notificacao::mostrar("O clipe não foi salvo", &maiuscula(&e), false);
+                    log!("nao salvei: {e}");
+                }
+            }
+        });
+    }
+}
+
+/// "45 s", "2 min" ou "1 min 30 s".
+fn duracao(s: u32) -> String {
+    match (s / 60, s % 60) {
+        (0, s) => format!("{s} s"),
+        (m, 0) => format!("{m} min"),
+        (m, s) => format!("{m} min {s} s"),
+    }
+}
+
+fn maiuscula(t: &str) -> String {
+    let mut c = t.chars();
+    c.next().map_or_else(String::new, |p| p.to_uppercase().chain(c).collect())
+}
+
+fn pasta_clipes() -> PathBuf {
+    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Videos").join("Clipes")
+}
+
+fn salvar_clipe(anel: &Mutex<Ring>, segundos: u32, destino: &Path) -> Result<u64, String> {
+    let clipe = anel.lock().snapshot(segundos).ok_or("ainda não há nada gravado")?;
+    let pasta = destino.parent().ok_or("pasta inválida")?;
+    std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+    let parcial = destino.with_extension("parcial");
+    let r = mux::write_mp4(&parcial.to_string_lossy(), &clipe)
+        .map_err(|e| e.message())
+        .and_then(|t| {
+            // Nunca grava por cima: dois clipes no mesmo segundo ganham nomes diferentes.
+            let mut final_ = destino.to_path_buf();
+            let base = destino.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let mut n = 2;
+            while final_.exists() {
+                final_ = pasta.join(format!("{base} ({n}).mp4"));
+                n += 1;
+            }
+            std::fs::rename(&parcial, &final_).map(|_| t).map_err(|e| e.to_string())
+        });
+    if r.is_err() {
+        let _ = std::fs::remove_file(&parcial);
+    }
+    r
+}
+
+fn icone() -> HICON {
+    unsafe {
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 64,
+                biHeight: -64,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let Ok(cor) = CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else { return HICON::default() };
+        let destino = std::slice::from_raw_parts_mut(bits as *mut u8, 64 * 64 * 4);
+        for (d, s) in destino.chunks_exact_mut(4).zip(ICONE.chunks_exact(4)) {
+            d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
+        }
+        let mascara = CreateBitmap(64, 64, 1, 1, None);
+        let info = ICONINFO { fIcon: true.into(), hbmMask: mascara, hbmColor: cor, ..Default::default() };
+        let i = CreateIconIndirect(&info).unwrap_or_default();
+        let _ = DeleteObject(cor.into());
+        let _ = DeleteObject(mascara.into());
+        i
+    }
+}
+
+fn bandeja(janela: HWND, acao: NOTIFY_ICON_MESSAGE) {
+    let mut d = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: janela,
+        uID: 1,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uCallbackMessage: WM_BANDEJA,
+        ..Default::default()
+    };
+    if acao == NIM_ADD {
+        d.hIcon = icone();
+    }
+    let dica: Vec<u16> = "AfterClutch".encode_utf16().collect();
+    d.szTip[..dica.len()].copy_from_slice(&dica);
+    unsafe {
+        let _ = Shell_NotifyIconW(acao, &d);
+    }
+}
+
+fn avisar(p: Pedido) {
+    if let Some(f) = AVISAR.get() {
+        f(p);
+    }
+}
+
+/// Conta, uma vez só, que fechar a janela não para a gravação.
+pub fn avisar_que_continua() {
+    let marca = ajustes::pasta().join("avisou-que-continua");
+    let janela = HWND(JANELA.load(Ordering::Relaxed) as _);
+    if marca.exists() || janela.is_invalid() || std::fs::write(&marca, "").is_err() {
+        return;
+    }
+    let mut d = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: janela,
+        uID: 1,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_NONE | NIIF_NOSOUND,
+        ..Default::default()
+    };
+    let por = |de: &str, em: &mut [u16]| em.iter_mut().zip(de.encode_utf16()).for_each(|(a, b)| *a = b);
+    por("O AfterClutch continua gravando", &mut d.szInfoTitle);
+    por("Ele fica aqui, perto do relógio. Para fechar de vez, clique com o botão direito no ícone.", &mut d.szInfo);
+    let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
+}
+
+fn menu(janela: HWND) {
+    unsafe {
+        let Ok(m) = CreatePopupMenu() else { return };
+        let _ = AppendMenuW(m, MF_STRING, 1, w!("Abrir o AfterClutch"));
+        let _ = AppendMenuW(m, MF_STRING, 2, w!("Fechar o AfterClutch"));
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        let _ = SetForegroundWindow(janela);
+        let escolha = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, None, janela, None);
+        let _ = DestroyMenu(m);
+        match escolha.0 {
+            1 => avisar(Pedido::Abrir),
+            2 => avisar(Pedido::Fechar),
+            _ => {}
+        }
+    }
+}
+
+fn com_app(f: impl FnOnce(&mut App)) {
+    APP.with(|a| {
+        // Se a janela já está no meio de outra mensagem, esta volta é pulada.
+        if let Ok(mut a) = a.try_borrow_mut() {
+            if let Some(a) = a.as_mut() {
+                f(a);
+            }
+        }
+    });
+}
+
+extern "system" fn janela_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_TIMER => com_app(|a| a.passo(h)),
+        WM_HOTKEY => com_app(|a| a.salvar()),
+        WM_BANDEJA => match lp.0 as u32 {
+            WM_LBUTTONUP => avisar(Pedido::Abrir),
+            WM_RBUTTONUP => menu(h),
+            _ => {}
+        },
+        WM_DESTROY => {
+            bandeja(h, NIM_DELETE);
+            APP.with(|a| *a.borrow_mut() = None);
+            unsafe { PostQuitMessage(0) };
+        }
+        _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
+    }
+    LRESULT(0)
+}
+
+/// `--listar`: microfones, programas com som e o PC, para a tela de ajustes. Roda em um processo à
+/// parte, que termina logo: consultar a placa de vídeo deixaria o driver dela ocupando memória.
+pub fn listar() {
+    preparar();
+    let mics: Vec<_> = audio::list_microphones().into_iter().map(|m| json!({"id": m.id, "nome": m.name})).collect();
+    let pc = capture::pc();
+    let (altura, fps) = pc.recomendado();
+    println!("{}", json!({
+        "microfones": mics, "programas": audio::apps_with_audio(),
+        "pc": {"placa": pc.placa, "memoria": pc.memoria_mb, "largura": pc.largura, "altura": pc.altura,
+               "codificador": pc.codificador, "rec_altura": altura, "rec_fps": fps},
+    }));
+}
+
+/// `--testar <segundos> <arquivo.mp4>`: grava a tela agora, com os ajustes atuais.
+pub fn testar(segundos: u64, destino: &Path) {
+    jogo::LIVRE.store(true, Ordering::Relaxed);
+    let anel = Arc::new(Mutex::new(Ring::no_disco(600, ajustes::pasta().join("temporario"))));
+    let a = Ajustes { segundos: 600, ..Ajustes::ler() };
+    jogo::definir(a.lista_de_jogos(), vec![], false);
+    let g = Gravacao::iniciar(&a, &anel);
+    // Igual ao programa: cinco segundos depois de ligar, devolve o que sobrou.
+    std::thread::sleep(Duration::from_secs(segundos.min(5)));
+    util::devolver_memoria();
+    std::thread::sleep(Duration::from_secs(segundos.saturating_sub(5)));
+    let r = salvar_clipe(&anel, 600, destino);
+    println!("{r:?} | {} | {} MB guardados", g.estado.lock(), anel.lock().bytes() / 1_000_000);
+}
+
+/// Só quando for gravar ou consultar a placa: até lá, o programa parado ocupa bem menos.
+fn preparar() {
+    static UMA_VEZ: Once = Once::new();
+    unsafe {
+        // Sem isto, a escala do Windows falseia o tamanho da tela.
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        UMA_VEZ.call_once(|| {
+            let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+        });
+    }
+}
+
+/// Ligar o codificador da placa e abrir a janela usam perto de 100 MB que depois ficam parados.
+/// Alguns segundos depois disso, devolve ao Windows o que não está em uso.
+pub fn devolver_memoria() {
+    DEVOLVER.store(5, Ordering::Relaxed);
+}
+
+/// Se a gravação está ligada nos ajustes.
+pub fn ligado() -> bool {
+    LIGADO.load(Ordering::Relaxed)
+}
+
+pub fn estado() -> Value {
+    ESTADO.lock().clone()
+}
+
+/// Lê os ajustes novos agora, sem esperar a volta de um segundo.
+pub fn reler() {
+    let j = HWND(JANELA.load(Ordering::Relaxed) as _);
+    if !j.is_invalid() {
+        let _ = unsafe { PostMessageW(Some(j), WM_TIMER, WPARAM(1), LPARAM(0)) };
+    }
+}
+
+/// Põe o ícone perto do relógio e começa a acompanhar os jogos.
+pub fn iniciar(ao_pedir: impl Fn(Pedido) + Send + Sync + 'static) {
+    let _ = AVISAR.set(Box::new(ao_pedir));
+    LIGADO.store(Ajustes::ler().ligado, Ordering::Relaxed);
+    *LINHA.lock() = Some(std::thread::spawn(|| unsafe { linha() }));
+}
+
+/// Para a gravação e tira o ícone. Chamar antes de sair do programa.
+pub fn encerrar() {
+    let Some(l) = LINHA.lock().take() else { return };
+    let j = HWND(JANELA.load(Ordering::Relaxed) as _);
+    if !j.is_invalid() && unsafe { PostMessageW(Some(j), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() {
+        let _ = l.join();
+    }
+    drop(SALVANDO.lock());
+}
+
+unsafe fn linha() {
+    unsafe {
+        let nome = if cfg!(debug_assertions) { w!("AfterClutchGravacaoTeste") } else { w!("AfterClutchGravacao") };
+        let modulo = GetModuleHandleW(PCWSTR::null()).unwrap_or_default();
+        let classe = WNDCLASSW { lpfnWndProc: Some(janela_proc), hInstance: modulo.into(), lpszClassName: nome, ..Default::default() };
+        RegisterClassW(&classe);
+        let Ok(janela) = CreateWindowExW(
+            WINDOW_EX_STYLE(0), nome, w!("Gravação do AfterClutch"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(modulo.into()), None,
+        ) else {
+            return;
+        };
+        let inicial = Ajustes::ler();
+        let mut app = App {
+            ajustes: inicial.clone(),
+            lido: mudou(),
+            anel: Arc::new(Mutex::new(Ring::no_disco(inicial.segundos, ajustes::pasta().join("temporario")))),
+            gravacao: None,
+            jogo: None,
+            tecla_ok: false,
+            ultimo: Arc::default(),
+            voltas: 0,
+        };
+        app.aplicar(janela, inicial);
+        app.passo(janela);
+        APP.with(|a| *a.borrow_mut() = Some(app));
+        bandeja(janela, NIM_ADD);
+        SetTimer(Some(janela), 1, 1000, None);
+        JANELA.store(janela.0 as isize, Ordering::Relaxed);
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        JANELA.store(0, Ordering::Relaxed);
+    }
+}

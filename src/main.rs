@@ -1,0 +1,693 @@
+#![windows_subsystem = "windows"]
+//! AfterClutch: um programa só. A gravação (`gravador/`) roda enquanto ele estiver aberto, com o ícone
+//! perto do relógio. A janela (tao + WebView2) é criada quando alguém a abre e desmontada ao fechar,
+//! para não ocupar memória durante o jogo.
+
+mod motor;
+mod ponte;
+mod unica;
+
+use motor::{Controle, Info};
+use serde_json::{json, Value};
+use std::borrow::Cow;
+use std::collections::hash_map::DefaultHasher;
+use std::ffi::c_void;
+use std::fs::{self, File};
+use std::hash::{Hash, Hasher};
+use std::io::{Read, Seek, SeekFrom};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::UNIX_EPOCH;
+use tao::dpi::LogicalSize;
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
+use tao::window::{Icon, ResizeDirection, Theme, Window, WindowBuilder};
+use wry::http::{header, Request, Response};
+use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
+
+const PAGINA: &str = include_str!("../ui/index.html");
+/// Geist, da Vercel (licença OFL em `ui/fonte/OFL.txt`).
+const FONTE: &[u8] = include_bytes!("../ui/fonte/Geist.woff2");
+const ICONE: &[u8] = include_bytes!("../ui/icone-64.rgba");
+const PEDACO: u64 = 2 * 1024 * 1024;
+
+struct App {
+    /// Só cresce: o número de um clipe continua o mesmo enquanto o programa está aberto.
+    clipes: Mutex<Vec<PathBuf>>,
+    atual: Mutex<Option<(usize, Info)>>,
+    ultimo: Mutex<Option<PathBuf>>,
+    exportando: AtomicBool,
+    /// Vídeo que a janela deve abrir assim que carregar.
+    abrir: Mutex<Option<PathBuf>>,
+    ctl: Controle,
+    envio: Mutex<EventLoopProxy<String>>,
+}
+
+impl App {
+    fn mandar(&self, v: Value) {
+        let _ = self.envio.lock().unwrap().send_event(v.to_string());
+    }
+    fn caminho(&self, id: usize) -> Option<PathBuf> {
+        self.clipes.lock().unwrap().get(id).cloned()
+    }
+    fn registrar(&self, p: PathBuf) -> usize {
+        let mut c = self.clipes.lock().unwrap();
+        c.iter().position(|x| *x == p).unwrap_or_else(|| {
+            c.push(p);
+            c.len() - 1
+        })
+    }
+}
+
+fn pasta_videos() -> PathBuf {
+    // Só no teste: outra pasta de vídeos, para não encostar nos clipes de verdade.
+    if let Some(p) = std::env::var_os("CORTA_VIDEOS").filter(|_| cfg!(debug_assertions)) {
+        return p.into();
+    }
+    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Videos")
+}
+
+fn pasta_dados() -> PathBuf {
+    // Pasta própria no teste: não mexe na configuração de quem usa o programa.
+    let nome = if cfg!(debug_assertions) { "AfterClutch-teste" } else { "AfterClutch" };
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(nome)
+}
+
+/// O programa se chamava Corta Clipe: traz os ajustes da pasta antiga, uma vez só.
+fn trazer_ajustes() -> std::io::Result<()> {
+    let nova = pasta_dados();
+    let velha = nova.with_file_name(if cfg!(debug_assertions) { "CortaClipe-teste" } else { "CortaClipe" });
+    if nova.exists() || !velha.exists() {
+        return Ok(());
+    }
+    fs::rename(velha, nova)
+}
+
+fn modificado(p: &Path) -> u64 {
+    fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Procura vídeos numa pasta, sem as prévias que o Ascent gera.
+fn procurar(pasta: &Path, achados: &mut Vec<PathBuf>) {
+    for e in fs::read_dir(pasta).into_iter().flatten().flatten() {
+        let p = e.path();
+        let nome = e.file_name().to_string_lossy().to_lowercase();
+        if p.is_dir() {
+            if nome != "previews" && nome != "thumbnails" {
+                procurar(&p, achados);
+            }
+        } else if [".mp4", ".mkv", ".mov"].iter().any(|x| nome.ends_with(x)) {
+            achados.push(p);
+        }
+    }
+}
+
+/// Duração de um MP4, lida direto do cabeçalho: abrir o ffprobe para cada clipe da lista seria lento.
+fn duracao(p: &Path) -> Option<f64> {
+    let mut f = File::open(p).ok()?;
+    let mut fim = f.metadata().ok()?.len();
+    let mut pos = 0;
+    while pos + 16 <= fim {
+        let mut c = [0u8; 40];
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        f.read_exact(&mut c[..16]).ok()?;
+        let n = |b: &[u8]| b.iter().fold(0u64, |a, &x| a << 8 | x as u64);
+        let (tamanho, cabeca) = match n(&c[..4]) {
+            0 => (fim - pos, 8),
+            1 => (n(&c[8..16]), 16),
+            t => (t, 8),
+        };
+        if tamanho < cabeca {
+            return None;
+        }
+        match &c[4..8] {
+            b"moov" => {
+                fim = pos + tamanho;
+                pos += cabeca;
+                continue;
+            }
+            b"mvhd" => {
+                f.seek(SeekFrom::Start(pos + cabeca)).ok()?;
+                f.read_exact(&mut c[..32]).ok()?;
+                let (escala, total) = if c[0] == 1 { (n(&c[20..24]), n(&c[24..32])) } else { (n(&c[12..16]), n(&c[16..20])) };
+                return (escala > 0 && total > 0).then(|| total as f64 / escala as f64);
+            }
+            _ => pos += tamanho,
+        }
+    }
+    None
+}
+
+/// Pastas que aparecem na tela e o nome da origem de cada uma.
+const PASTAS: [(&str, &str); 3] = [("Clipes", "AfterClutch"), ("Ascent", "Ascent"), ("Clipes editados", "Exportado")];
+
+fn listar(app: &App) {
+    let mut itens = Vec::new();
+    for (pasta, origem) in PASTAS {
+        let mut v = Vec::new();
+        procurar(&pasta_videos().join(pasta), &mut v);
+        for p in v.into_iter().filter(|p| !p.to_string_lossy().ends_with(".parcial.mp4")) {
+            let quando = modificado(&p);
+            itens.push((quando, json!({
+                "nome": p.file_stem().unwrap_or_default().to_string_lossy(),
+                "origem": origem, "quando": quando, "duracao": duracao(&p),
+                "bytes": fs::metadata(&p).map_or(0, |m| m.len()),
+                "id": app.registrar(p),
+            })));
+        }
+    }
+    itens.sort_by_key(|(q, _)| std::cmp::Reverse(*q));
+    let itens: Vec<Value> = itens.into_iter().map(|(_, v)| v).collect();
+    app.mandar(json!({"tipo": "lista", "itens": itens}));
+}
+
+fn arquivo_tira(p: &Path) -> PathBuf {
+    let mut h = DefaultHasher::new();
+    (p, modificado(p)).hash(&mut h);
+    pasta_dados().join("miniaturas").join(format!("{:016x}.jpg", h.finish()))
+}
+
+fn abrir(app: &App, id: usize) {
+    let Some(p) = app.caminho(id) else { return };
+    let info = match motor::ler(&p) {
+        Ok(i) => i,
+        Err(e) => return app.mandar(json!({"tipo": "erro", "texto": e})),
+    };
+    *app.atual.lock().unwrap() = Some((id, info.clone()));
+    app.mandar(json!({
+        "tipo": "aberto", "id": id,
+        "nome": p.file_stem().unwrap_or_default().to_string_lossy(),
+        "quadros": info.quadros, "fps": info.fps(),
+        "largura": info.largura, "altura": info.altura, "faixas": info.faixas,
+    }));
+    // A onda e as miniaturas chegam depois: o vídeo já pode tocar.
+    if let Ok(o) = motor::onda(&p, &info) {
+        app.mandar(json!({"tipo": "onda", "id": id, "picos": o}));
+    }
+    let tira = arquivo_tira(&p);
+    let _ = fs::create_dir_all(tira.parent().unwrap());
+    if let Ok(n) = motor::miniaturas(&p, &info, &tira) {
+        app.mandar(json!({"tipo": "tira", "id": id, "n": n}));
+    }
+}
+
+fn ler_trechos(v: &Value) -> Vec<(u64, u64)> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| Some((t[0].as_u64()?, t[1].as_u64()?)))
+        .collect()
+}
+
+/// Avisa a tela só quando a porcentagem muda.
+fn progresso(app: &App) -> impl Fn(f64) + '_ {
+    let ultimo = Mutex::new(-1i64);
+    move |x| {
+        let pct = (x * 100.0) as i64;
+        let mut u = ultimo.lock().unwrap();
+        if pct != *u {
+            *u = pct;
+            app.mandar(json!({"tipo": "progresso", "pct": pct}));
+        }
+    }
+}
+
+fn exportar(app: &App, m: &Value) {
+    let Some((id, info)) = app.atual.lock().unwrap().clone() else { return };
+    let Some(p) = app.caminho(id) else { return };
+    if app.exportando.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    app.ctl.reiniciar();
+    let limite = m["limite"].as_u64();
+    let sufixo = limite.map_or("editado".into(), |mb| format!("Discord {mb}MB"));
+    let sons: Option<Vec<usize>> = m["sons"].as_array().map(|v| v.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect());
+    let r = motor::exportar(
+        &p,
+        &info,
+        &ler_trechos(&m["trechos"]),
+        limite.map(|mb| mb * 1_000_000),
+        sons.as_deref(),
+        &sufixo,
+        &pasta_videos().join("Clipes editados"),
+        &app.ctl,
+        &progresso(app),
+    );
+    app.exportando.store(false, Ordering::SeqCst);
+    match r {
+        Ok(s) => {
+            let i = motor::ler(&s).ok();
+            app.mandar(json!({
+                "tipo": "pronto",
+                "nome": s.file_name().unwrap_or_default().to_string_lossy(),
+                "bytes": fs::metadata(&s).map_or(0, |x| x.len()),
+                "altura": i.as_ref().map(|x| x.altura),
+                "fps": i.as_ref().map(|x| x.fps().round()),
+            }));
+            *app.ultimo.lock().unwrap() = Some(s);
+            listar(app);
+        }
+        Err(e) if e == "cancelado" => app.mandar(json!({"tipo": "cancelado"})),
+        Err(e) => app.mandar(json!({"tipo": "erro", "texto": e})),
+    }
+}
+
+/// O clipe pedido pela tela ou, sem número, o último exportado.
+fn escolhido(app: &App, m: &Value) -> Option<PathBuf> {
+    match m["id"].as_u64() {
+        Some(id) => app.caminho(id as usize),
+        None => app.ultimo.lock().unwrap().clone(),
+    }
+}
+
+/// Os clipes de `ids`; sem essa lista, o de `id` ou o último exportado.
+fn varios(app: &App, m: &Value) -> Vec<PathBuf> {
+    match m["ids"].as_array() {
+        Some(ids) => ids.iter().filter_map(|i| app.caminho(i.as_u64()? as usize)).collect(),
+        None => escolhido(app, m).into_iter().collect(),
+    }
+}
+
+#[repr(C)]
+struct Operacao {
+    janela: *mut c_void,
+    funcao: u32,
+    de: *const u16,
+    para: *const u16,
+    opcoes: u16,
+    abortada: i32,
+    mapa: *mut c_void,
+    titulo: *const u16,
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHFileOperationW(o: *mut Operacao) -> i32;
+}
+
+/// Um arquivo preso por outro programa faria o Windows parar no meio da lista e abrir uma janela dele.
+fn preso(p: &Path) -> bool {
+    const APAGAR: u32 = 0x0001_0000;
+    fs::OpenOptions::new().access_mode(APAGAR).share_mode(7).open(p).is_err()
+}
+
+/// Manda para a Lixeira, todos de uma vez. Só o que este programa criou: os do Ascent são da biblioteca dele.
+fn excluir(app: &App, m: &Value) {
+    let (presos, livres): (Vec<_>, Vec<_>) = varios(app, m)
+        .into_iter()
+        .filter(|p| p.exists() && ["Clipes", "Clipes editados"].iter().any(|x| p.starts_with(pasta_videos().join(x))))
+        .partition(|p| preso(p));
+    if !livres.is_empty() {
+        lixeira(&livres);
+    }
+    let ficaram = livres.iter().filter(|p| p.exists()).count();
+    app.mandar(json!({"tipo": "excluidos", "n": livres.len() - ficaram, "presos": presos.len() + ficaram}));
+    listar(app);
+}
+
+fn lixeira(arquivos: &[PathBuf]) {
+    let mut de: Vec<u16> = arquivos.iter().flat_map(|p| p.as_os_str().encode_wide().chain([0])).collect();
+    de.push(0);
+    const APAGAR: u32 = 3;
+    // Permite desfazer, sem perguntar de novo, mas avisa se o arquivo não couber na Lixeira.
+    const OPCOES: u16 = 0x40 | 0x10 | 0x4 | 0x4000;
+    let mut o = Operacao {
+        janela: std::ptr::null_mut(), funcao: APAGAR, de: de.as_ptr(), para: std::ptr::null(),
+        opcoes: OPCOES, abortada: 0, mapa: std::ptr::null_mut(), titulo: std::ptr::null(),
+    };
+    unsafe { SHFileOperationW(&mut o) };
+}
+
+/// Coloca os arquivos na área de transferência, para colar no Discord com Ctrl+V.
+fn copiar(app: &App, m: &Value) {
+    let v = varios(app, m);
+    if v.is_empty() {
+        return;
+    }
+    // "|" não pode existir em nome de arquivo no Windows.
+    let juntos = v.iter().map(|p| p.as_os_str()).collect::<Vec<_>>().join(std::ffi::OsStr::new("|"));
+    let ok = Command::new("powershell.exe")
+        .creation_flags(0x0800_0000)
+        .args(["-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -LiteralPath $env:CORTA_CLIPE.Split('|') -ErrorAction Stop"])
+        .env("CORTA_CLIPE", juntos)
+        .status()
+        .is_ok_and(|s| s.success());
+    app.mandar(json!({"tipo": "copiado", "ok": ok, "n": v.len()}));
+}
+
+fn plano(app: &App, m: &Value) {
+    let Some((_, info)) = app.atual.lock().unwrap().clone() else { return };
+    let seg = m["quadros"].as_u64().unwrap_or(0) as f64 / info.fps();
+    let mb = m["limite"].as_u64().unwrap_or(20);
+    if seg <= 0.0 {
+        return;
+    }
+    app.mandar(match motor::planejar(&info, seg, mb * 1_000_000) {
+        Ok(p) => json!({
+            "tipo": "plano", "altura": p.altura,
+            "fps": if p.fps30 { 30.0 } else { info.fps().round() },
+        }),
+        Err(e) => json!({"tipo": "plano", "erro": e}),
+    });
+}
+
+fn receber(app: &Arc<App>, texto: &str) {
+    let Ok(m) = serde_json::from_str::<Value>(texto) else { return };
+    let app = app.clone();
+    std::thread::spawn(move || match m["cmd"].as_str().unwrap_or("") {
+        "inicio" => {
+            listar(&app);
+            let pedido = app.abrir.lock().unwrap().take();
+            if let Some(p) = pedido {
+                let id = app.registrar(p);
+                abrir(&app, id);
+            }
+        }
+        "listar" => listar(&app),
+        "abrir" => abrir(&app, m["id"].as_u64().unwrap_or(u64::MAX) as usize),
+        "plano" => plano(&app, &m),
+        "exportar" => exportar(&app, &m),
+        "cancelar" => app.ctl.cancelar(),
+        "gravador" => app.mandar(ponte::estado(&pasta_dados())),
+        "gravador_listar" => app.mandar(ponte::listar()),
+        "gravador_salvar" => {
+            if let Err(e) = ponte::salvar(&pasta_dados(), &m["ajustes"]) {
+                app.mandar(json!({"tipo": "gravador_erro", "texto": e}));
+            }
+        }
+        "copiar" => copiar(&app, &m),
+        "excluir" => excluir(&app, &m),
+        "janela" => {
+            let _ = app.envio.lock().unwrap().send_event(format!("janela:{}", m["acao"].as_str().unwrap_or("")));
+        }
+        "pasta" => {
+            let p = pasta_videos().join("Clipes");
+            let _ = fs::create_dir_all(&p);
+            let _ = Command::new("explorer.exe").arg(p).spawn();
+        }
+        "mostrar" => {
+            if let Some(p) = escolhido(&app, &m) {
+                let _ = Command::new("explorer.exe")
+                    .raw_arg(format!("/select,\"{}\"", p.display()))
+                    .spawn();
+            }
+        }
+        _ => {}
+    });
+}
+
+type Resposta = Response<Cow<'static, [u8]>>;
+
+fn resposta(codigo: u16, tipo: &str, corpo: Vec<u8>) -> Resposta {
+    Response::builder()
+        .status(codigo)
+        .header(header::CONTENT_TYPE, tipo)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Cow::Owned(corpo))
+        .unwrap()
+}
+
+/// Entrega o vídeo em pedaços, como o player pede, sem carregar o arquivo inteiro.
+fn servir_video(p: &Path, faixa: Option<&str>) -> std::io::Result<Resposta> {
+    let mut f = File::open(p)?;
+    let total = f.metadata()?.len();
+    let (a, b) = faixa
+        .and_then(|t| t.strip_prefix("bytes="))
+        .and_then(|t| t.split_once('-'))
+        .map_or((0, None), |(a, b)| match a.parse::<u64>() {
+            Ok(a) => (a, b.parse::<u64>().ok()),
+            // "bytes=-500": os últimos 500 bytes.
+            Err(_) => (total.saturating_sub(b.parse().unwrap_or(0)), None),
+        });
+    if a >= total {
+        return Ok(Response::builder()
+            .status(416)
+            .header(header::CONTENT_RANGE, format!("bytes */{total}"))
+            .body(Cow::Owned(vec![]))
+            .unwrap());
+    }
+    let b = b.unwrap_or(total - 1).min(total - 1).min(a + PEDACO - 1).max(a);
+    let mut corpo = vec![0; (b - a + 1) as usize];
+    f.seek(SeekFrom::Start(a))?;
+    f.read_exact(&mut corpo)?;
+    Ok(Response::builder()
+        .status(206)
+        .header(header::CONTENT_TYPE, "video/mp4")
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_LENGTH, corpo.len())
+        .header(header::CONTENT_RANGE, format!("bytes {a}-{b}/{total}"))
+        .body(Cow::Owned(corpo))
+        .unwrap())
+}
+
+fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
+    let nada = || resposta(404, "text/plain", vec![]);
+    let partes: Vec<&str> = r.uri().path().trim_matches('/').split('/').collect();
+    let clipe = partes
+        .get(1)
+        .and_then(|x| x.parse().ok())
+        .and_then(|id| app.caminho(id));
+    match (partes[0], clipe) {
+        ("", _) => resposta(200, "text/html; charset=utf-8", PAGINA.into()),
+        ("fonte", _) => resposta(200, "font/woff2", FONTE.into()),
+        ("video", Some(p)) => {
+            let faixa = r.headers().get(header::RANGE).and_then(|h| h.to_str().ok());
+            servir_video(&p, faixa).unwrap_or_else(|_| nada())
+        }
+        ("tira", Some(p)) => fs::read(arquivo_tira(&p)).map_or_else(|_| nada(), |b| resposta(200, "image/jpeg", b)),
+        ("capa", Some(p)) => {
+            let nome = format!("{}.jpg", p.file_stem().unwrap_or_default().to_string_lossy());
+            let mut capa = p.parent().unwrap().join("Thumbnails").join(nome);
+            if !capa.exists() {
+                // Uma por vez: a lista pede todas juntas.
+                static FILA: Mutex<()> = Mutex::new(());
+                let _vez = FILA.lock();
+                capa = arquivo_tira(&p).with_extension("capa.jpg");
+                if !capa.exists() {
+                    let _ = fs::create_dir_all(capa.parent().unwrap());
+                    let _ = motor::capa(&p, &capa);
+                }
+            }
+            fs::read(capa).map_or_else(|_| nada(), |b| resposta(200, "image/jpeg", b))
+        }
+        _ => nada(),
+    }
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(janela: isize, atributo: u32, valor: *const u32, tamanho: u32) -> i32;
+}
+
+/// Cantos redondos e borda na cor da tela (Windows 11; nos outros não faz nada).
+fn enfeitar(janela: isize) {
+    const CANTOS: u32 = 33;
+    const BORDA: u32 = 34;
+    let (redondo, cor) = (2u32, 0x0032_292A_u32); // #2a2932 na ordem azul, verde, vermelho
+    unsafe {
+        DwmSetWindowAttribute(janela, CANTOS, &redondo, 4);
+        DwmSetWindowAttribute(janela, BORDA, &cor, 4);
+    }
+}
+
+/// A janela não tem a barra do Windows: a tela desenha os botões e pede cada movimento.
+fn mover_janela(j: &Window, acao: &str) {
+    use ResizeDirection::*;
+    let lado = match acao {
+        "minimizar" => return j.set_minimized(true),
+        "maximizar" => return j.set_maximized(!j.is_maximized()),
+        "arrastar" => {
+            let _ = j.drag_window();
+            return;
+        }
+        "n" => North, "s" => South, "l" => East, "o" => West,
+        "nl" => NorthEast, "no" => NorthWest, "sl" => SouthEast, "so" => SouthWest,
+        _ => return,
+    };
+    let _ = j.drag_resize_window(lado);
+}
+
+/// A ordem importa: a página é desmontada antes da janela.
+struct Janela {
+    tela: WebView,
+    _contexto: WebContext,
+    janela: Window,
+}
+
+fn abrir_janela(app: &Arc<App>, alvo: &EventLoopWindowTarget<String>) -> Result<Janela, String> {
+    let janela = WindowBuilder::new()
+        .with_title("AfterClutch")
+        .with_inner_size(LogicalSize::new(1366.0, 860.0))
+        .with_min_inner_size(LogicalSize::new(1000.0, 640.0))
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
+        .with_theme(Some(Theme::Dark))
+        .with_window_icon(Icon::from_rgba(ICONE.to_vec(), 64, 64).ok());
+    // Teste com o PC em uso: abre fora da tela, sem tirar o foco de ninguém.
+    #[cfg(debug_assertions)]
+    let janela = if std::env::var_os("CORTA_FORA").is_some() {
+        janela.with_focused(false).with_position(tao::dpi::PhysicalPosition::new(-6000, -6000))
+    } else {
+        janela
+    };
+    let janela = janela.build(alvo).map_err(|e| e.to_string())?;
+    enfeitar(janela.hwnd() as isize);
+
+    // Pasta separada no teste: o WebView2 não abre a mesma com opções diferentes.
+    let interna = if cfg!(debug_assertions) { "webview-teste" } else { "webview" };
+    let mut contexto = WebContext::new(Some(pasta_dados().join(interna)));
+    let (a1, a2) = (app.clone(), app.clone());
+    let tela = WebViewBuilder::new_with_web_context(&mut contexto);
+    // Só na compilação de teste: permite operar a janela por script.
+    #[cfg(debug_assertions)]
+    let tela = wry::WebViewBuilderExtWindows::with_additional_browser_args(
+        tela,
+        "--remote-debugging-port=9377 --remote-allow-origins=*",
+    );
+    let tela = tela
+        .with_background_color((18, 16, 24, 255))
+        .with_asynchronous_custom_protocol("app".into(), move |_, pedido, responder| {
+            let app = a1.clone();
+            std::thread::spawn(move || responder.respond(servir(&app, &pedido)));
+        })
+        .with_ipc_handler(move |m: Request<String>| receber(&a2, m.body()))
+        .with_url("app://localhost/")
+        .build(&janela)
+        .map_err(|e| format!("O WebView2, que vem com o Windows, não abriu: {e}"))?;
+    Ok(Janela { tela, _contexto: contexto, janela })
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("--listar") => return gravador::listar(),
+        Some("--testar") if args.len() == 4 => return gravador::testar(args[2].parse().unwrap_or(5), Path::new(&args[3])),
+        _ => {}
+    }
+    // Aberto junto com o Windows: só o ícone, sem janela.
+    let escondido = args.get(1).is_some_and(|a| a == "--escondido");
+    if trazer_ajustes().is_err() {
+        return unica::dizer("O AfterClutch é o novo nome do Corta Clipe, que ainda está aberto.\n\nFeche o Corta Clipe pelo ícone perto do relógio e abra o AfterClutch de novo.");
+    }
+    let _ = fs::create_dir_all(pasta_dados());
+    let Some(sinal) = unica::primeira(&pasta_dados(), escondido) else { return };
+    let laco = EventLoopBuilder::<String>::with_user_event().build();
+    let app = Arc::new(App {
+        clipes: Mutex::default(),
+        atual: Mutex::default(),
+        ultimo: Mutex::default(),
+        exportando: AtomicBool::new(false),
+        abrir: Mutex::new(unica::argumento()),
+        ctl: Controle::default(),
+        envio: Mutex::new(laco.create_proxy()),
+    });
+    sinal.ouvir(laco.create_proxy());
+    let envio = Mutex::new(laco.create_proxy());
+    gravador::iniciar(move |p| {
+        let m = match p {
+            gravador::Pedido::Abrir => "janela:voltar",
+            gravador::Pedido::Fechar => "janela:sair",
+        };
+        let _ = envio.lock().unwrap().send_event(m.into());
+    });
+
+    let mut aberta: Option<Janela> = None;
+    // Fechar passa pela tela, que avisa se há um corte por exportar. Um segundo pedido no X fecha direto,
+    // para a janela nunca ficar presa se a tela não responder.
+    let mut fechando = false;
+    let mut saindo = false;
+    laco.run(move |evento, alvo, controle| {
+        *controle = ControlFlow::Wait;
+        let mut fechar = false;
+        match evento {
+            Event::NewEvents(StartCause::Init) if !escondido => {
+                let _ = app.envio.lock().unwrap().send_event("janela:voltar".into());
+            }
+            Event::UserEvent(m) if m == "janela:voltar" => {
+                let pedido = unica::pedido(&pasta_dados());
+                match &aberta {
+                    Some(a) => {
+                        if !unica::trazer(a.janela.hwnd() as isize) {
+                            a.janela.set_focus();
+                        }
+                        if let Some(p) = pedido {
+                            let id = app.registrar(p);
+                            app.mandar(json!({"tipo": "externo", "id": id}));
+                        }
+                    }
+                    None => {
+                        if pedido.is_some() {
+                            *app.abrir.lock().unwrap() = pedido;
+                        }
+                        (fechando, saindo) = (false, false);
+                        match abrir_janela(&app, alvo) {
+                            Ok(a) => aberta = Some(a),
+                            Err(e) => {
+                                unica::dizer(&format!("Não consegui abrir a janela do AfterClutch.\n\n{e}"));
+                                fechar = true;
+                            }
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(m) if m == "janela:sair" => {
+                saindo = true;
+                match &aberta {
+                    // Sempre passa pela pergunta, mesmo repetido.
+                    Some(a) => {
+                        let _ = a.tela.evaluate_script("fechar()");
+                    }
+                    None => fechar = true,
+                }
+            }
+            Event::UserEvent(m) if m == "janela:ficar" => (fechando, saindo) = (false, false),
+            Event::UserEvent(m) if m == "janela:fechar" => fechar = true,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => match &aberta {
+                Some(a) if !fechando => {
+                    fechando = true;
+                    let _ = a.tela.evaluate_script("fechar()");
+                }
+                _ => fechar = true,
+            },
+            Event::UserEvent(m) => {
+                if let Some(a) = &aberta {
+                    match m.strip_prefix("janela:") {
+                        Some(acao) => mover_janela(&a.janela, acao),
+                        None => {
+                            let _ = a.tela.evaluate_script(&format!("receber({m})"));
+                        }
+                    }
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+                if let Some(a) = &aberta {
+                    let _ = a.tela.evaluate_script(&format!("window.maximizada?.({})", a.janela.is_maximized()));
+                    let nivel = if a.janela.is_minimized() { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal };
+                    let _ = a.tela.set_memory_usage_level(nivel);
+                }
+            }
+            _ => {}
+        }
+        if fechar {
+            app.ctl.cancelar();
+            aberta = None;
+            if saindo || !gravador::ligado() {
+                gravador::encerrar();
+                *controle = ControlFlow::Exit;
+            } else {
+                gravador::devolver_memoria();
+                gravador::avisar_que_continua();
+            }
+        }
+    });
+}
