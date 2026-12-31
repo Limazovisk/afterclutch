@@ -505,7 +505,7 @@ fn receber(app: &Arc<App>, texto: &str) {
         "baixar_versao" => baixar_versao(&app),
         "live" => app.mandar(json!({"tipo": "live", "tem": chaves(), "ar": gravador::estado_da_live()})),
         "live_entrar" => {
-            let r = gravador::entrar_ao_vivo(plataforma(&m), m["altura"].as_u64().unwrap_or(1080) as u32, m["ensaio"].as_bool().unwrap_or(true));
+            let r = gravador::entrar_ao_vivo(plataforma(&m), m["altura"].as_u64().unwrap_or(1080) as u32, m["kbps"].as_u64().unwrap_or(0) as u32, m["ensaio"].as_bool().unwrap_or(true));
             if let Err(e) = r {
                 app.mandar(json!({"tipo": "live_ar", "v": {"fase": "fim", "motivo": e}}));
                 return;
@@ -523,6 +523,8 @@ fn receber(app: &Arc<App>, texto: &str) {
         }
         "live_sair" => gravador::sair_do_ar(),
         "live_mudo" => gravador::silenciar(Some(m["mudo"].as_bool().unwrap_or(true))),
+        "live_volume" => gravador::volume_na_live(m["nome"].as_str().unwrap_or(""), &m["canal"]),
+        "live_niveis" => app.mandar(json!({"tipo": "live_niveis", "n": gravador::niveis_da_live()})),
         "live_chave" => {
             let r = gravador::guardar_chave(plataforma(&m), m["chave"].as_str().unwrap_or(""), m["servidor"].as_str().unwrap_or(""));
             app.mandar(json!({"tipo": "live", "tem": chaves(), "erro": r.err()}));
@@ -536,7 +538,7 @@ fn receber(app: &Arc<App>, texto: &str) {
             let _ = Command::new("explorer.exe").arg(plataforma(&m).painel()).spawn();
         }
         "live_testar" => {
-            let fim = gravador::testar_live(m["altura"].as_u64().unwrap_or(1080) as u32, |v| app.mandar(json!({"tipo": "live_teste", "v": v})));
+            let fim = gravador::testar_live(m["altura"].as_u64().unwrap_or(1080) as u32, m["kbps"].as_u64().unwrap_or(0) as u32, |v| app.mandar(json!({"tipo": "live_teste", "v": v})));
             if !fim.is_null() {
                 app.mandar(json!({"tipo": "live_teste", "v": fim}));
             }

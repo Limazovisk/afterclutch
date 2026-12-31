@@ -17,6 +17,8 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 
 ## Transmissão (Twitch, Kick e YouTube)
 - `Plataforma` (`live.rs`) guarda o que muda de uma para outra: servidor, taxa e painel. Vai para uma por vez.
+- **Mixer** (`mixer.rs`): cada som tem volume e mudo só para a live, em rampa curta, por cima da mesma captura do clipe. O clipe não muda. Os níveis só são medidos enquanto a página pergunta. Na tela, o volume vale na hora e o arquivo é gravado 250 ms depois da última mudança, porque cada comando roda na própria linha e gravações seguidas podem terminar fora de ordem.
+- A taxa é escolhida por plataforma (`live_taxas`, em kbps; zero é a recomendada). Acima do que a plataforma pede, a página avisa, mas deixa.
 - Só a Twitch tem ensaio e teste de conexão. Nas outras, `destino` não devolve nada para um ensaio: pedir um nunca põe o canal no ar.
 - A live não pertence à gravação. `entrar_ao_vivo` (`lib.rs`) cria a `Live`, que tem linhas próprias; a captura e o som olham `live::atual()` a cada
   quadro. Por isso ela continua quando a gravação recomeça, e pode começar sem jogo aberto. No **ensaio** da Twitch, que vem ligado, o canal não aparece ao vivo.

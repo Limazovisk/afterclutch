@@ -232,6 +232,14 @@ impl Live {
         }
     }
 
+    /// Imagem e som juntos, em kbps. Zero: o recomendado para a plataforma.
+    pub fn com_taxa(mut self, kbps: u32) -> Self {
+        if kbps > 0 {
+            self.bitrate = kbps.clamp(1_000, 30_000) * 1000 - crate::audio::SOM_DA_LIVE;
+        }
+        self
+    }
+
     /// SPS e PPS do codificador.
     pub fn cabeca(&self, fonte: Fonte, b: Vec<u8>) {
         self.mesa.lock().cabecas[fonte as usize] = Some(Arc::new(b));

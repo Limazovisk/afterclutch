@@ -23,6 +23,7 @@ mod encoder;
 mod janela;
 mod jogo;
 mod live;
+mod mixer;
 #[allow(dead_code)]
 mod mux;
 mod notificacao;
@@ -197,6 +198,7 @@ impl App {
             self.tecla_ok = !novos.ligado || RegisterHotKey(Some(janela), TECLA, m, novos.tecla).is_ok();
         }
         LIGADO.store(novos.ligado, Ordering::Relaxed);
+        mixer::definir(novos.sons_na_live.clone());
         self.ajustes = novos;
         // Recomeça com as escolhas novas; o que estava guardado era das antigas.
         self.gravacao = None;
@@ -249,6 +251,7 @@ impl App {
             if novos != self.ajustes {
                 if self.ajustes.continua_gravando(&novos) {
                     *camera::LUGAR.lock() = novos.camera_lugar;
+                    mixer::definir(novos.sons_na_live.clone());
                     self.anel.lock().set_keep(novos.segundos);
                     self.ajustes = novos;
                 } else {
@@ -534,6 +537,7 @@ pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
 }
 
 pub use live::Plataforma;
+pub use mixer::{mudar as volume_na_live, niveis as niveis_da_live};
 pub use chave::{apagar as apagar_chave, existe as tem_chave, guardar as guardar_chave};
 
 /// Ajustes, chave e registros ficam aqui.
@@ -554,7 +558,7 @@ fn destino(p: Plataforma, ensaio: bool) -> Option<live::Destino> {
 }
 
 /// Começa a live. No ensaio, que só a Twitch tem, ela recebe tudo, mas o canal não aparece ao vivo.
-pub fn entrar_ao_vivo(p: Plataforma, altura: u32, ensaio: bool) -> Result<(), &'static str> {
+pub fn entrar_ao_vivo(p: Plataforma, altura: u32, kbps: u32, ensaio: bool) -> Result<(), &'static str> {
     let mut ultima = LIVE.lock();
     if ENSAIANDO.load(Ordering::Relaxed) || ao_vivo() {
         return Err("ocupada");
@@ -571,7 +575,7 @@ pub fn entrar_ao_vivo(p: Plataforma, altura: u32, ensaio: bool) -> Result<(), &'
     // Nunca maior que o clipe: aumentar a imagem só gastaria internet.
     let clipe = capture::output_size(tela.0, tela.1, do_clipe);
     let tamanho = capture::output_size(clipe.0, clipe.1, if altura > 720 { 1080 } else { 720 });
-    let l = Arc::new(live::Live::nova(d, p, ensaio, tamanho, fps.min(60)));
+    let l = Arc::new(live::Live::nova(d, p, ensaio, tamanho, fps.min(60)).com_taxa(kbps));
     log!("live: comecando, {}{}", p.id(), if ensaio { " (ensaio)" } else { "" });
     *ultima = Some(l.clone());
     l.comecar();
@@ -620,7 +624,7 @@ pub fn parar_teste_da_live() {
 
 /// Envia uma imagem inventada por 20 segundos à Twitch, com a chave guardada, sem colocar o canal no ar.
 /// `avisar` recebe o andamento; a resposta traz `fim` com o resultado.
-pub fn testar_live(altura: u32, avisar: impl Fn(Value)) -> Value {
+pub fn testar_live(altura: u32, kbps: u32, avisar: impl Fn(Value)) -> Value {
     let fim = |r: &str| json!({"fim": r});
     if ao_vivo() || ENSAIANDO.swap(true, Ordering::Relaxed) {
         return Value::Null;
@@ -629,7 +633,7 @@ pub fn testar_live(altura: u32, avisar: impl Fn(Value)) -> Value {
     let destino = destino(Plataforma::Twitch, true);
     let r = match destino {
         None => fim("sem_chave"),
-        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, Plataforma::Twitch, true, if altura > 720 { (1920, 1080) } else { (1280, 720) }, 60)), avisar),
+        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, Plataforma::Twitch, true, if altura > 720 { (1920, 1080) } else { (1280, 720) }, 60).com_taxa(kbps)), avisar),
     };
     ENSAIANDO.store(false, Ordering::Relaxed);
     util::devolver_memoria();
@@ -697,7 +701,7 @@ pub fn testar(segundos: u64, destino: &Path) {
     jogo::definir(a.lista_de_jogos(), vec![], false);
     if live::de_mentira().is_some() {
         let altura = std::env::var("CORTA_LIVE_ALTURA").ok().and_then(|a| a.parse().ok()).unwrap_or(1080);
-        println!("live: {:?}", entrar_ao_vivo(Plataforma::Twitch, altura, true));
+        println!("live: {:?}", entrar_ao_vivo(Plataforma::Twitch, altura, 0, true));
     }
     let g = Gravacao::iniciar(&a, &anel);
     // Igual ao programa: cinco segundos depois de ligar, devolve o que sobrou.

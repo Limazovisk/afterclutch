@@ -250,6 +250,8 @@ struct Source {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     gain: f32,
+    /// Volume com que ela está saindo na live. Nenhum: assume o escolhido, sem subida.
+    na_live: Option<f32>,
     /// Interleaved stereo samples; `fifo[0]` is frame number `start`.
     fifo: VecDeque<f32>,
     start: i64,
@@ -316,6 +318,7 @@ impl Source {
             client,
             capture,
             gain: if kind == Kind::Mic { cfg.mic_volume } else { 1.0 },
+            na_live: None,
             fifo: VecDeque::new(),
             start: 0,
             block: vec![0.0; FRAME * CH],
@@ -554,11 +557,11 @@ pub fn silencio() -> Result<Vec<u8>> {
     Ok(ultimo)
 }
 
-/// O microfone na live: abre e fecha em uma rampa curta, sem estalo. O clipe não muda.
-fn silenciar(bloco: &mut [f32], nivel: &mut f32, mudo: bool) {
+/// O volume na live: chega ao valor novo em uma rampa curta, sem estalo. O clipe não muda.
+fn volume(bloco: &mut [f32], nivel: &mut f32, alvo: f32) {
     let passo = 1.0 / (AUDIO_RATE as f32 * 0.008);
     for quadro in bloco.chunks_exact_mut(CH) {
-        *nivel = (*nivel + if mudo { -passo } else { passo }).clamp(0.0, 1.0);
+        *nivel += (alvo - *nivel).clamp(-passo, passo);
         quadro.iter_mut().for_each(|s| *s *= *nivel);
     }
 }
@@ -770,7 +773,6 @@ fn session(
     let mut encoders = tracks.iter().map(|_| AacEncoder::new(AUDIO_BITRATE)).collect::<Result<Vec<_>>>()?;
     // A live pode começar e terminar com a gravação andando.
     let mut da_live: Option<(Arc<crate::live::Live>, AacEncoder)> = None;
-    let mut nivel_mic = 1.0;
     // No teste, `CORTA_VOZ` faz o som dos programas contar como voz, sem gravar o microfone de ninguém.
     let tudo_e_voz = cfg!(debug_assertions) && std::env::var_os("CORTA_VOZ").is_some();
     let mut sources = Sources { list: Vec::new(), failed: Vec::new() };
@@ -813,6 +815,7 @@ fn session(
         let live = crate::live::atual();
         if live.as_ref().map(Arc::as_ptr) != da_live.as_ref().map(|(l, _)| Arc::as_ptr(l)) {
             da_live = live.map(|l| AacEncoder::new(SOM_DA_LIVE).map(|e| (l, e))).transpose()?;
+            sources.list.iter_mut().for_each(|s| s.na_live = None);
         }
         let target = agora - MIX_DELAY as i128;
         while *pos + FRAME as i64 <= target as i64 {
@@ -835,21 +838,35 @@ fn session(
                 }
                 encoder.encode(&pcm, pts, &mut |p| ring.lock().push_audio(i, p))?;
             }
-            // A live leva a mesma mistura da primeira faixa, com o microfone podendo ser silenciado só nela.
-            if let Some((l, e)) = da_live.as_mut() {
+            // A live leva os mesmos sons da primeira faixa, cada um no volume do mixer. Fora dela, só para medir.
+            let medindo = crate::mixer::medindo();
+            if da_live.is_some() || medindo {
+                let mudo = da_live.as_ref().is_some_and(|(l, _)| l.mudo.load(Ordering::Relaxed));
                 mix.fill(0.0);
                 for s in sources.list.iter_mut().filter(|s| cfg.feeds(tracks[0], s.kind)) {
-                    if s.kind == Kind::Mic || tudo_e_voz {
-                        silenciar(&mut s.block, &mut nivel_mic, l.mudo.load(Ordering::Relaxed));
+                    let canal = match s.kind {
+                        Kind::System => "PC inteiro",
+                        Kind::Mic => "Microfone",
+                        Kind::App { track, .. } => cfg.apps[track].name.as_str(),
+                    };
+                    let alvo = if mudo && (s.kind == Kind::Mic || tudo_e_voz) { 0.0 } else { crate::mixer::ganho(canal) };
+                    volume(&mut s.block, s.na_live.get_or_insert(alvo), alvo);
+                    if medindo {
+                        crate::mixer::medir(canal, &s.block);
                     }
                     for (m, b) in mix.iter_mut().zip(&s.block) {
                         *m += b;
                     }
                 }
-                for (o, &m) in pcm.iter_mut().zip(&mix) {
-                    *o = (m.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                if medindo {
+                    crate::mixer::medir("", &mix);
                 }
-                e.encode(&pcm, pts, &mut |p| l.som(p))?;
+                if let Some((l, e)) = da_live.as_mut() {
+                    for (o, &m) in pcm.iter_mut().zip(&mix) {
+                        *o = (m.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+                    }
+                    e.encode(&pcm, pts, &mut |p| l.som(p))?;
+                }
             }
             *pos += FRAME as i64;
         }
@@ -877,11 +894,14 @@ mod tests {
     }
 
     #[test]
-    fn microfone_silenciado_sem_estalo() {
+    fn volume_muda_sem_estalo() {
         let (mut nivel, mut b) = (1.0, vec![1.0f32; FRAME * CH]);
-        silenciar(&mut b, &mut nivel, true);
+        volume(&mut b, &mut nivel, 0.0);
         assert!(b[0] > 0.99 && b[FRAME * CH - 1] == 0.0 && nivel == 0.0);
         assert!(b.chunks(CH).zip(b.chunks(CH).skip(1)).all(|(x, y)| (x[0] - y[0]).abs() < 0.01));
+        let mut b = vec![1.0f32; FRAME * CH];
+        volume(&mut b, &mut nivel, 1.5);
+        assert!(b[0] < 0.01 && b[FRAME * CH - 1] == 1.5 && nivel == 1.5);
         assert!(!silencio().unwrap().is_empty());
     }
 
