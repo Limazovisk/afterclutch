@@ -45,6 +45,32 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Para fechar de vez, clique com o botão direito no ícone perto do relógio.
 - Ao desinstalar, seus clipes continuam onde estão.
 
+## Quanto ele pesa
+
+Medido em 31/12/2026, jogando de verdade, em um único PC: Ryzen 7 7800X3D, Radeon RX 7600, 16 GB de memória e Windows 11. Tudo em 1080p a 60 quadros por segundo.
+
+| Situação | Memória em uso | Processador |
+| --- | --- | --- |
+| RedM, só gravando | 18 a 23 MB (32 MB ao salvar o clipe) | cerca de 0,5% |
+| RedM, gravando e ao vivo | 30 a 40 MB em média, pico de 79 MB | 0,6 a 0,9% |
+| ROB RUN, gravando e ao vivo | 35 MB em média, pico de 111 MB | cerca de 0,8% |
+
+A primeira linha é de uma versão anterior; as outras duas são da 1.3.0. Os números são do `AfterClutch.exe`, e o processador é a parte usada do PC inteiro. Com a janela do programa aberta, o WebView2 do Windows gasta memória à parte. O trabalho mais pesado fica com o codificador de vídeo da placa.
+
+Lives feitas no mesmo dia, todas a 60 quadros por segundo e sem cair. As duas primeiras são da versão de teste que virou a 1.3.0:
+
+| Onde | Jogo | Duração | Envio | Quadros perdidos depois de conectar |
+| --- | --- | --- | --- | --- |
+| Kick | ROB RUN | 4 min 57 s | 6 Mbps | 1 de 17.814 |
+| YouTube | ROB RUN | 5 min 54 s | 9 Mbps | 0 de 21.236 |
+| YouTube | RedM | 2 min 31 s | 9 Mbps | 0 de 8.983 |
+| YouTube | RedM e depois ROB RUN | 4 min 51 s | 9 Mbps | 4 de 17.393 |
+
+- **Alt+Tab:** foram 20 nessas quatro lives, e o jogo continuou no ar em todos.
+- **Clipe durante a live:** 2 minutos do RedM em 1080p60 ficaram com 189 MB, com o som do jogo e o microfone em faixas separadas.
+
+Ainda não medimos quanto o FPS do jogo muda, nem o uso em placas NVIDIA e Intel ou em PCs mais simples. Se você testar em outro PC, conte o resultado em [Issues](https://github.com/Limazovisk/afterclutch/issues).
+
 ## Código aberto e anti-cheat
 
 O código inteiro está aqui, para qualquer pessoa conferir. O que ele faz enquanto você joga:
