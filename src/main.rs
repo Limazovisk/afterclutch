@@ -768,8 +768,17 @@ fn main() {
     let _ = fs::create_dir_all(pasta_dados());
     let Some(sinal) = unica::primeira(&pasta_dados(), escondido) else { return };
     apagar_cameras(None);
-    // O instalador da última atualização já fez o trabalho dele.
-    let _ = fs::remove_dir_all(pasta_dados().join("atualizacao"));
+    // O instalador da última atualização já fez o trabalho dele. Quando é ele que abre esta versão,
+    // ainda está fechando, e o Windows só deixa apagar depois.
+    std::thread::spawn(|| {
+        let sobra = pasta_dados().join("atualizacao");
+        for _ in 0..30 {
+            if !sobra.exists() || fs::remove_dir_all(&sobra).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
     let laco = EventLoopBuilder::<String>::with_user_event().build();
     let app = Arc::new(App {
         clipes: Mutex::default(),

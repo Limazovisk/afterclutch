@@ -31,6 +31,8 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Se você quiser, grava a webcam junto. Você vê a câmera ao vivo em Configurações e escolhe onde ela aparece. O vídeo salvo já sai com ela. Se preferir decidir depois, grave separada e mude o lugar e o tamanho na hora de cortar.
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.
 - Exporta em 20 ou 50 MB, para caber no Discord.
+- Transmite o jogo ao vivo na Twitch, no Kick ou no YouTube, com volume e mudo de cada som e taxa de bits à sua escolha. Os clipes continuam funcionando durante a live.
+- Continua no jogo quando você troca de janela com Alt+Tab, no clipe e na live.
 - Avisa quando sai versão nova e se atualiza com um clique, se você quiser.
 - Não envia seus clipes para a internet: eles ficam só no seu PC.
 
@@ -47,7 +49,7 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 
 O código inteiro está aqui, para qualquer pessoa conferir. O que ele faz enquanto você joga:
 
-- Grava a imagem da tela pelo recurso do próprio Windows (Desktop Duplication) e o som pelo do Windows (WASAPI).
+- Grava a imagem da tela por um recurso do próprio Windows (Desktop Duplication) e o som por outro (WASAPI). Quando outra janela cobre o jogo, pede ao Windows só a imagem da janela dele (Windows Graphics Capture ou, se esse serviço estiver desligado, PrintWindow) ([código](gravador/src/janela.rs)).
 - Pergunta ao Windows o nome e o caminho dos programas abertos, para reconhecer o jogo.
 - Só abre a webcam se você ligar essa opção: durante a gravação, e em Configurações enquanto a prévia dela está à vista.
 - Não lê nem altera a memória do jogo, não injeta nada nele e não mexe nos arquivos dele.
