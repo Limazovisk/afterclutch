@@ -43,7 +43,8 @@ const PEDACO: u64 = 2 * 1024 * 1024;
 struct App {
     /// Só cresce: o número de um clipe continua o mesmo enquanto o programa está aberto.
     clipes: Mutex<Vec<PathBuf>>,
-    atual: Mutex<Option<(usize, Info)>>,
+    /// Clipes abertos no editor. O primeiro dá o tamanho e a taxa de quadros da montagem.
+    atual: Mutex<Vec<(usize, Info)>>,
     ultimo: Mutex<Option<PathBuf>>,
     exportando: AtomicBool,
     /// Vídeo que a janela deve abrir assim que carregar.
@@ -229,23 +230,35 @@ fn apagar_cameras(menos: Option<&Path>) {
     }
 }
 
-fn abrir(app: &App, id: usize) {
+/// Abre o clipe no editor. Com `somar`, ele entra na montagem que já está aberta.
+fn abrir(app: &App, id: usize, somar: bool) {
     let Some(p) = app.caminho(id) else { return };
     let info = match motor::ler(&p) {
         Ok(i) => i,
-        Err(e) => return app.mandar(json!({"tipo": "erro", "texto": e})),
+        Err(e) => return app.mandar(json!({"tipo": if somar { "nao_somou" } else { "erro" }, "id": id, "texto": e})),
     };
-    *app.atual.lock().unwrap() = Some((id, info.clone()));
+    let quadros = {
+        let mut a = app.atual.lock().unwrap();
+        if !somar {
+            a.clear();
+        }
+        if !a.iter().any(|(n, _)| *n == id) {
+            a.push((id, info.clone()));
+        }
+        motor::quadros_em(&info, &a[0].1)
+    };
     app.mandar(json!({
-        "tipo": "aberto", "id": id,
+        "tipo": if somar { "somado" } else { "aberto" }, "id": id,
         "nome": p.file_stem().unwrap_or_default().to_string_lossy(),
-        "quadros": info.quadros, "fps": info.fps(),
+        "quadros": quadros, "fps": info.fps(),
         "largura": info.largura, "altura": info.altura, "faixas": info.faixas,
         "camera": info.camera.as_ref().map(|c| json!({"largura": c.largura, "altura": c.altura, "inicio": c.inicio})),
     }));
-    if info.camera.is_some() {
-        let c = arquivo_camera(&p);
+    let c = arquivo_camera(&p);
+    if !somar {
         apagar_cameras(Some(&c));
+    }
+    if info.camera.is_some() {
         let _ = fs::create_dir_all(c.parent().unwrap());
         let ok = c.exists() || motor::separar_camera(&p, &c).is_ok();
         app.mandar(json!({"tipo": "camera", "id": id, "ok": ok}));
@@ -261,11 +274,13 @@ fn abrir(app: &App, id: usize) {
     }
 }
 
-fn ler_trechos(v: &Value) -> Vec<(u64, u64)> {
+/// Cada trecho chega como [primeiro quadro, quadro final, número do clipe].
+fn ler_trechos(v: &Value, abertos: &[(usize, Info)]) -> Vec<motor::Trecho> {
+    let lugar = |id: u64| abertos.iter().position(|(n, _)| *n as u64 == id).unwrap_or(usize::MAX);
     v.as_array()
         .into_iter()
         .flatten()
-        .filter_map(|t| Some((t[0].as_u64()?, t[1].as_u64()?)))
+        .filter_map(|t| Some((lugar(t[2].as_u64()?), t[0].as_u64()?, t[1].as_u64()?)))
         .collect()
 }
 
@@ -283,30 +298,48 @@ fn progresso(app: &App) -> impl Fn(f64) + '_ {
 }
 
 fn exportar(app: &App, m: &Value) {
-    let Some((id, mut info)) = app.atual.lock().unwrap().clone() else { return };
-    let Some(p) = app.caminho(id) else { return };
+    let abertos = app.atual.lock().unwrap().clone();
+    if abertos.is_empty() {
+        return;
+    }
     if app.exportando.swap(true, Ordering::SeqCst) {
         return;
     }
     app.ctl.reiniciar();
     let limite = m["limite"].as_u64();
-    let sufixo = limite.map_or("editado".into(), |mb| format!("Discord {mb}MB"));
-    let sons: Option<Vec<usize>> = m["sons"].as_array().map(|v| v.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect());
-    if let (Some(c), Some(l)) = (info.camera.as_mut(), m["camera"]["l"].as_f64()) {
-        let n = |k: &str| m["camera"][k].as_f64().unwrap_or(0.0);
-        c.lugar = Some(motor::Lugar { x: n("x"), y: n("y"), l });
-    }
+    let trechos = ler_trechos(&m["trechos"], &abertos);
+    let varios = trechos.iter().any(|t| t.0 != trechos[0].0);
+    let sufixo = match (varios, limite) {
+        (false, None) => "editado".into(),
+        (false, Some(mb)) => format!("Discord {mb}MB"),
+        (true, None) => "montagem".into(),
+        (true, Some(mb)) => format!("montagem Discord {mb}MB"),
+    };
+    // `sons`: as faixas que ficam em cada clipe, pelo número dele. Sem o clipe na lista, ficam todas.
+    let sons = |id: usize| {
+        let v = m["sons"][id.to_string()].as_array()?;
+        Some(v.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect())
+    };
+    let fontes: Vec<motor::Fonte> = abertos
+        .iter()
+        .map(|(id, info)| {
+            let mut info = info.clone();
+            if let (Some(c), Some(l)) = (info.camera.as_mut(), m["camera"]["l"].as_f64()) {
+                let n = |k: &str| m["camera"][k].as_f64().unwrap_or(0.0);
+                c.lugar = Some(motor::Lugar { x: n("x"), y: n("y"), l });
+            }
+            motor::Fonte { arquivo: app.caminho(*id).unwrap_or_default(), info, sons: sons(*id) }
+        })
+        .collect();
     let (_, mut destino) = pastas::escolhidas(&ponte::ajustes(&pasta_dados()));
     if !pastas::aceita(&destino) {
         // Disco desligado: exporta na pasta de fábrica em vez de falhar.
         destino = pastas::escolhidas(&Value::Null).1;
     }
     let r = motor::exportar(
-        &p,
-        &info,
-        &ler_trechos(&m["trechos"]),
+        &fontes,
+        &trechos,
         limite.map(|mb| mb * 1_000_000),
-        sons.as_deref(),
         &sufixo,
         &destino,
         &app.ctl,
@@ -417,7 +450,12 @@ fn copiar(app: &App, m: &Value) {
 }
 
 fn plano(app: &App, m: &Value) {
-    let Some((_, info)) = app.atual.lock().unwrap().clone() else { return };
+    let abertos = app.atual.lock().unwrap().clone();
+    let Some((_, mut info)) = abertos.first().cloned() else { return };
+    // Um clipe com som já basta para o arquivo levar som.
+    if let Some((_, i)) = abertos.iter().find(|(_, i)| !i.faixas.is_empty()) {
+        info.faixas = i.faixas.clone();
+    }
     let seg = m["quadros"].as_u64().unwrap_or(0) as f64 / info.fps();
     let mb = m["limite"].as_u64().unwrap_or(20);
     if seg <= 0.0 {
@@ -484,11 +522,11 @@ fn receber(app: &Arc<App>, texto: &str) {
             let pedido = app.abrir.lock().unwrap().take();
             if let Some(p) = pedido {
                 let id = app.registrar(p);
-                abrir(&app, id);
+                abrir(&app, id, false);
             }
         }
         "listar" => listar(&app),
-        "abrir" => abrir(&app, m["id"].as_u64().unwrap_or(u64::MAX) as usize),
+        "abrir" | "somar" => abrir(&app, m["id"].as_u64().unwrap_or(u64::MAX) as usize, m["cmd"] == "somar"),
         "plano" => plano(&app, &m),
         "exportar" => exportar(&app, &m),
         "cancelar" => app.ctl.cancelar(),

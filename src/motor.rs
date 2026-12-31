@@ -50,18 +50,38 @@ impl Info {
         self.fps_num as f64 / self.fps_den as f64
     }
 
-    /// Posição e tamanho da câmera em pixels pares, sempre dentro da imagem.
-    fn camera_em_pixels(&self) -> Option<[u64; 4]> {
+    /// Posição e tamanho da câmera em pixels pares, sempre dentro da imagem `tela`, a do arquivo exportado.
+    fn camera_em_pixels(&self, tela: &Info) -> Option<[u64; 4]> {
         let c = self.camera.as_ref()?;
         let p = c.lugar?;
-        let (w, h) = (self.largura as f64, self.altura as f64);
+        let (w, h) = (tela.largura as f64, tela.altura as f64);
         let forma = c.altura as f64 / c.largura as f64;
         let par = |v: f64| (v / 2.0).round() as u64 * 2;
         let l = (p.l.clamp(0.05, 1.0) * w).min(h / forma);
         let (cl, ca) = (par(l).max(2), par(l * forma).max(2));
         let cabe = |v: f64, livre: u64| par(v.max(0.0)).min(livre & !1);
-        Some([cabe(p.x * w, self.largura.saturating_sub(cl)), cabe(p.y * h, self.altura.saturating_sub(ca)), cl, ca])
+        Some([cabe(p.x * w, tela.largura.saturating_sub(cl)), cabe(p.y * h, tela.altura.saturating_sub(ca)), cl, ca])
     }
+}
+
+/// Um clipe da montagem. O primeiro da lista dá o tamanho e a taxa de quadros do arquivo exportado.
+#[derive(Clone, Debug)]
+pub struct Fonte {
+    pub arquivo: PathBuf,
+    pub info: Info,
+    /// Quais faixas de áudio entram. `None`: como estão no arquivo. Lista: só essas, misturadas em uma.
+    pub sons: Option<Vec<usize>>,
+}
+
+/// Pedaço de um clipe: número dele na lista e os quadros, contados na taxa do primeiro clipe.
+pub type Trecho = (usize, u64, u64);
+
+/// Quantos quadros o clipe tem na taxa de quadros da montagem.
+pub fn quadros_em(info: &Info, montagem: &Info) -> u64 {
+    if (info.fps_num, info.fps_den) == (montagem.fps_num, montagem.fps_den) {
+        return info.quadros;
+    }
+    ((info.duracao * montagem.fps() + 0.01) as u64).max(1)
 }
 
 /// Permite cancelar e encerrar o programa auxiliar (FFmpeg ou curl) que estiver rodando.
@@ -208,7 +228,7 @@ pub fn miniaturas(arquivo: &Path, info: &Info, destino: &Path) -> Result<u64, St
     }
     let tmp = destino.with_extension("tmp.jpg");
     let filtro = format!(
-        "fps={n}/{:.6}:start_time=0:round=up,scale=112:63:force_original_aspect_ratio=increase,crop=112:63,tile={n}x1",
+        "fps={n}/{:.6}:start_time=0:round=up,scale=112:63:force_original_aspect_ratio=increase,crop=112:63,tpad=stop_mode=clone:stop={n},tile={n}x1",
         info.duracao
     );
     rodar(
@@ -302,68 +322,145 @@ pub fn capa(arquivo: &Path, destino: &Path) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// Quais faixas de áudio entram. `None`: como estão no arquivo. Lista: só essas, misturadas em uma.
-type Sons<'a> = Option<&'a [usize]>;
+/// Uma entrada do FFmpeg: trechos seguidos do mesmo clipe, em ordem.
+struct Parte<'a> {
+    fonte: &'a Fonte,
+    /// Quadro do clipe em que a leitura começa.
+    desde: u64,
+    trechos: Vec<(u64, u64)>,
+}
 
-fn filtro(info: &Info, trechos: &[(u64, u64)], faixas: usize, sons: Sons, plano: Option<&Plano>) -> String {
-    let fps = info.fps();
-    let mut f = String::new();
-    let mut entradas = String::new();
-    let mistura = sons.filter(|s| faixas > 0 && !s.is_empty());
-    if let Some(s) = mistura {
-        // Soma sem baixar o volume de ninguém; o limitador só segura os picos.
-        f += &s.iter().map(|t| format!("[0:a:{t}]")).collect::<String>();
-        f += &format!("amix=inputs={}:normalize=0,alimiter=limit=0.97:level=0,asplit={}", s.len(), trechos.len());
-        f += &(0..trechos.len()).map(|i| format!("[m{i}]")).collect::<String>();
-        f.push(';');
-    }
-    let taxa = format!("fps={}/{}:start_time=0", info.fps_num, info.fps_den);
-    let camera = info.camera_em_pixels();
-    if let Some([x, y, l, a]) = camera {
-        // Põe a câmera antes de cortar: as duas imagens são cortadas juntas e não saem do tempo.
-        f += &format!(
-            "[0:v:0]{taxa}[jogo];[0:v:1]{taxa},scale={l}:{a}:flags=lanczos,setsar=1[cam];[jogo][cam]overlay={x}:{y},split={}",
-            trechos.len()
-        );
-        f += &(0..trechos.len()).map(|i| format!("[c{i}]")).collect::<String>();
-        f.push(';');
-    }
-    for (i, &(a, b)) in trechos.iter().enumerate() {
-        let imagem = if camera.is_some() { format!("[c{i}]") } else { format!("[0:v:0]{taxa},") };
-        // Corta por número de quadro, não por tempo: não há arredondamento.
-        f += &format!(
-            "{imagem}trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS[v{i}];"
-        );
-        entradas += &format!("[v{i}]");
-        let (s, e) = (a as f64 / fps, b as f64 / fps);
-        let d = e - s;
-        for t in 0..faixas {
-            let origem = if mistura.is_some() { format!("[m{i}]") } else { format!("[0:a:{t}]") };
-            f += &format!(
-                "{origem}atrim=start={s:.6}:end={e:.6},asetpts=PTS-STARTPTS,apad=whole_dur={d:.6}"
-            );
-            // Rampa de 6 ms só nas emendas, para não dar estalo.
-            if i > 0 {
-                f += ",afade=t=in:d=0.006";
-            }
-            if i + 1 < trechos.len() {
-                f += &format!(",afade=t=out:st={:.6}:d=0.006", (d - 0.006).max(0.0));
-            }
-            f += &format!("[a{i}_{t}];");
-            entradas += &format!("[a{i}_{t}]");
+/// Um clipe só é lido uma vez, do começo. Na montagem, cada volta a um clipe é uma leitura própria que
+/// começa um segundo antes do trecho: fora de ordem, uma leitura só guardaria o vídeo inteiro na memória.
+fn partes<'a>(fontes: &'a [Fonte], trechos: &[Trecho]) -> Vec<Parte<'a>> {
+    let mut v: Vec<(usize, Parte)> = vec![];
+    for &(n, a, b) in trechos {
+        match v.last_mut() {
+            Some((m, p)) if *m == n && p.trechos.last().is_some_and(|u| u.1 <= a) => p.trechos.push((a, b)),
+            _ => v.push((n, Parte { fonte: &fontes[n], desde: 0, trechos: vec![(a, b)] })),
         }
     }
-    f += &format!("{entradas}concat=n={}:v=1:a={faixas}[vj]", trechos.len());
+    if v.len() > 1 {
+        for (_, p) in &mut v {
+            p.desde = p.trechos[0].0.saturating_sub(fontes[0].info.fps().ceil() as u64);
+        }
+    }
+    v.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Nome das faixas de som do arquivo exportado.
+fn faixas_de_saida(partes: &[Parte]) -> Vec<String> {
+    let mudo = |p: &Parte| p.fonte.info.faixas.is_empty() || p.fonte.sons.as_ref().is_some_and(|s| s.is_empty());
+    let primeiras = &partes[0].fonte.info.faixas;
+    if partes.iter().all(mudo) {
+        vec![]
+    } else if partes.iter().all(|p| p.fonte.sons.is_none() && p.fonte.info.faixas == *primeiras) {
+        primeiras.clone()
+    } else {
+        vec!["Tudo".into()]
+    }
+}
+
+fn entradas(c: &mut Command, partes: &[Parte], fps: f64) {
+    c.args(["-v", "error", "-y"]);
+    for p in partes {
+        if partes.len() > 1 {
+            let fim = p.trechos.last().unwrap().1;
+            c.args(["-threads", "2", "-ss", &format!("{:.6}", p.desde as f64 / fps)]);
+            c.args(["-t", &format!("{:.6}", (fim - p.desde) as f64 / fps + 1.0)]);
+        }
+        c.arg("-i").arg(&p.fonte.arquivo);
+    }
+}
+
+/// `saida`: tamanho e taxa de quadros. `faixas`: quantas faixas de som o arquivo leva.
+fn filtro(saida: &Info, partes: &[Parte], faixas: usize, plano: Option<&Plano>) -> String {
+    let fps = saida.fps();
+    let montagem = partes.len() > 1;
+    let total: usize = partes.iter().map(|p| p.trechos.len()).sum();
+    let mut f = String::new();
+    let mut entradas = String::new();
+    let mut i = 0;
+    let mut taxa = format!("fps={}/{}:start_time=0", saida.fps_num, saida.fps_den);
+    if montagem {
+        // Em outra taxa de quadros, o fim do clipe pode ficar um quadro antes da conta.
+        taxa += ",tpad=stop_mode=clone:stop=3";
+    }
+    for (n, p) in partes.iter().enumerate() {
+        let (info, quantos) = (&p.fonte.info, p.trechos.len());
+        let rotulos = |l: char| (0..quantos).map(|k| format!("[{l}{n}_{k}]")).collect::<String>();
+        let mistura = p.fonte.sons.as_ref().filter(|s| faixas > 0 && !s.is_empty());
+        if let Some(s) = mistura {
+            // Soma sem baixar o volume de ninguém; o limitador só segura os picos.
+            f += &s.iter().map(|t| format!("[{n}:a:{t}]")).collect::<String>();
+            f += &format!("amix=inputs={}:normalize=0,alimiter=limit=0.97:level=0,asplit={quantos}{};", s.len(), rotulos('m'));
+        }
+        // Clipe de outro tamanho: cabe inteiro na imagem, com barras pretas se a forma for diferente.
+        let (l, a) = (saida.largura, saida.altura);
+        let encaixe = if (info.largura, info.altura) == (l, a) {
+            String::new()
+        } else {
+            format!(",scale={l}:{a}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad={l}:{a}:(ow-iw)/2:(oh-ih)/2")
+        };
+        let camera = info.camera_em_pixels(saida);
+        if let Some([x, y, l, a]) = camera {
+            // Põe a câmera antes de cortar: as duas imagens são cortadas juntas e não saem do tempo.
+            f += &format!(
+                "[{n}:v:0]{taxa}{encaixe}[jogo{n}];[{n}:v:1]{taxa},scale={l}:{a}:flags=lanczos,setsar=1[cam{n}];[jogo{n}][cam{n}]overlay={x}:{y},split={quantos}{};",
+                rotulos('c')
+            );
+        }
+        for (k, &(a, b)) in p.trechos.iter().enumerate() {
+            let imagem = if camera.is_some() { format!("[c{n}_{k}]") } else { format!("[{n}:v:0]{taxa},") };
+            let (a, b) = (a - p.desde, b - p.desde);
+            // Corta por número de quadro, não por tempo: não há arredondamento.
+            f += &format!("{imagem}trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS");
+            if camera.is_none() {
+                f += &encaixe;
+            }
+            if montagem {
+                f += ",setsar=1,format=yuv420p";
+            }
+            f += &format!("[v{i}];");
+            entradas += &format!("[v{i}]");
+            let (s, e) = (a as f64 / fps, b as f64 / fps);
+            let d = e - s;
+            for t in 0..faixas {
+                let corte = format!("atrim=start={s:.6}:end={e:.6},asetpts=PTS-STARTPTS,apad=whole_dur={d:.6}");
+                f += &if mistura.is_some() {
+                    format!("[m{n}_{k}]{corte}")
+                } else if p.fonte.sons.is_none() && t < info.faixas.len() {
+                    format!("[{n}:a:{t}]{corte}")
+                } else {
+                    format!("anullsrc=r=48000:cl=stereo:d={d:.6}")
+                };
+                if montagem {
+                    f += ",aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
+                }
+                // Rampa de 6 ms só nas emendas, para não dar estalo.
+                if i > 0 {
+                    f += ",afade=t=in:d=0.006";
+                }
+                if i + 1 < total {
+                    f += &format!(",afade=t=out:st={:.6}:d=0.006", (d - 0.006).max(0.0));
+                }
+                f += &format!("[a{i}_{t}];");
+                entradas += &format!("[a{i}_{t}]");
+            }
+            i += 1;
+        }
+    }
+    f += &format!("{entradas}concat=n={total}:v=1:a={faixas}[vj]");
     for t in 0..faixas {
         f += &format!("[ao{t}]");
     }
     // Renumera depois da união: o áudio de um trecho pode ser um pouco mais longo que a imagem.
-    f += &format!(";[vj]settb={1}/{0},setpts=N,fps={0}/{1}", info.fps_num, info.fps_den);
+    f += &format!(";[vj]settb={1}/{0},setpts=N,fps={0}/{1}", saida.fps_num, saida.fps_den);
     if let Some(p) = plano {
         if p.fps30 {
             f += ",fps=30";
         }
-        if p.altura < info.altura {
+        if p.altura < saida.altura {
             f += &format!(",scale=-2:{}:flags=lanczos", p.altura);
         }
     }
@@ -427,51 +524,50 @@ fn nome_livre(pasta: &Path, base: &str) -> PathBuf {
     p
 }
 
-pub fn validar(info: &Info, trechos: &[(u64, u64)]) -> Result<u64, String> {
-    let mut antes = 0;
+/// Confere os cortes e devolve quantos quadros eles somam.
+pub fn validar(fontes: &[Fonte], trechos: &[Trecho]) -> Result<u64, String> {
     let mut total = 0;
-    for &(a, b) in trechos {
-        if a < antes || b <= a || b > info.quadros {
+    for &(n, a, b) in trechos {
+        let f = fontes.get(n).ok_or("Um dos clipes não está mais aberto.")?;
+        if b <= a || b > quadros_em(&f.info, &fontes[0].info) {
             return Err("Os cortes não são válidos.".into());
         }
-        antes = b;
         total += b - a;
     }
     if total == 0 {
         return Err("Não sobrou nada para exportar.".into());
     }
+    if fontes.iter().any(|f| f.sons.as_ref().is_some_and(|s| s.iter().any(|&t| t >= f.info.faixas.len()))) {
+        return Err("Este clipe não tem essa faixa de som.".into());
+    }
     Ok(total)
 }
 
-/// Exporta os trechos. Com `limite` (em bytes), comprime para o arquivo caber nele.
+/// Exporta os trechos na ordem dada. Com `limite` (em bytes), comprime para o arquivo caber nele.
 #[allow(clippy::too_many_arguments)]
 pub fn exportar(
-    arquivo: &Path,
-    info: &Info,
-    trechos: &[(u64, u64)],
+    fontes: &[Fonte],
+    trechos: &[Trecho],
     limite: Option<u64>,
-    sons: Sons,
     sufixo: &str,
     pasta: &Path,
     ctl: &Controle,
     avisar: &dyn Fn(f64),
 ) -> Result<PathBuf, String> {
-    let segundos = validar(info, trechos)? as f64 / info.fps();
-    if sons.is_some_and(|s| s.iter().any(|&t| t >= info.faixas.len())) {
-        return Err("Este clipe não tem essa faixa de som.".into());
-    }
+    let quadros = validar(fontes, trechos)?;
+    let partes = partes(fontes, trechos);
+    // O que sai: tamanho e taxa do primeiro clipe, com as faixas de som que vão sobrar.
+    let saida = Info { quadros, faixas: faixas_de_saida(&partes), ..fontes[0].info.clone() };
     fs::create_dir_all(pasta).map_err(|e| format!("Não consegui criar a pasta: {e}"))?;
-    let nome = arquivo.file_stem().unwrap_or_default().to_string_lossy();
+    let nome = partes[0].fonte.arquivo.file_stem().unwrap_or_default().to_string_lossy();
     let base = format!("{nome} - {sufixo}");
     let marca = format!("afterclutch-{}", std::process::id());
     let parcial = pasta.join(format!("{marca}.parcial.mp4"));
     let registro = std::env::temp_dir().join(&marca);
 
     let r = match limite {
-        None => exportar_normal(arquivo, info, trechos, sons, segundos, &parcial, ctl, avisar),
-        Some(l) => exportar_limitado(
-            arquivo, info, trechos, sons, segundos, l, &parcial, &registro, ctl, avisar,
-        ),
+        None => exportar_normal(&saida, &partes, &parcial, ctl, avisar),
+        Some(l) => exportar_limitado(&saida, &partes, l, &parcial, &registro, ctl, avisar),
     };
     for fim in ["-0.log", "-0.log.mbtree"] {
         let _ = fs::remove_file(format!("{}{fim}", registro.display()));
@@ -488,62 +584,49 @@ pub fn exportar(
 /// O Ascent grava no arquivo o código do clipe na nuvem; o corte é outro vídeo e não pode levá-lo.
 const SEM_MARCAS: [&str; 2] = ["-map_metadata", "-1"];
 
-#[allow(clippy::too_many_arguments)]
 fn exportar_normal(
+    saida: &Info,
+    partes: &[Parte],
     arquivo: &Path,
-    info: &Info,
-    trechos: &[(u64, u64)],
-    sons: Sons,
-    segundos: f64,
-    saida: &Path,
     ctl: &Controle,
     avisar: &dyn Fn(f64),
 ) -> Result<(), String> {
     let mut c = comando("ffmpeg");
-    c.args(["-v", "error", "-y", "-i"]).arg(arquivo);
-    if trechos == [(0, info.quadros)] && sons.is_none() && info.camera_em_pixels().is_none() {
+    let p = &partes[0];
+    entradas(&mut c, partes, saida.fps());
+    if partes.len() == 1 && p.trechos == [(0, quadros_em(&p.fonte.info, saida))] && p.fonte.sons.is_none() && p.fonte.info.camera_em_pixels(saida).is_none() {
         // Nada foi cortado: copia sem recomprimir.
         c.args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]);
     } else {
-        let misturada = ["Tudo".to_string()];
-        let nomes = match sons {
-            None => &info.faixas[..],
-            Some([]) => &[],
-            Some(_) => &misturada[..],
-        };
-        c.args(["-filter_complex", &filtro(info, trechos, nomes.len(), sons, None)]);
+        c.args(["-filter_complex", &filtro(saida, partes, saida.faixas.len(), None)]);
         c.args(SEM_MARCAS);
         c.args(["-map", "[vo]"]);
-        for (t, nome) in nomes.iter().enumerate() {
+        for (t, nome) in saida.faixas.iter().enumerate() {
             c.args(["-map", &format!("[ao{t}]")]);
             c.args([format!("-metadata:s:a:{t}"), format!("handler_name={nome}")]);
         }
         c.args(["-c:v", "libx264", "-preset", "medium", "-crf", "18"]);
         // O áudio mais longo faria o último quadro se repetir.
-        let total: u64 = trechos.iter().map(|(a, b)| b - a).sum();
-        c.args(["-frames:v", &total.to_string()]);
+        c.args(["-frames:v", &saida.quadros.to_string()]);
         c.args(["-c:a", "aac", "-b:a", "192k"]);
     }
-    c.args(["-movflags", "+faststart"]).arg(saida);
-    exportar_passo(&mut c, segundos, (0.0, 1.0), ctl, avisar)
+    c.args(["-movflags", "+faststart"]).arg(arquivo);
+    exportar_passo(&mut c, saida.quadros as f64 / saida.fps(), (0.0, 1.0), ctl, avisar)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn exportar_limitado(
-    arquivo: &Path,
-    info: &Info,
-    trechos: &[(u64, u64)],
-    sons: Sons,
-    segundos: f64,
+    saida: &Info,
+    partes: &[Parte],
     limite: u64,
-    saida: &Path,
+    arquivo: &Path,
     registro: &Path,
     ctl: &Controle,
     avisar: &dyn Fn(f64),
 ) -> Result<(), String> {
-    let mut plano = planejar(info, segundos, limite)?;
+    let segundos = saida.quadros as f64 / saida.fps();
+    let mut plano = planejar(saida, segundos, limite)?;
     // Só a primeira faixa (a mistura): o Discord toca apenas uma.
-    let faixas = sons.map_or(info.faixas.len(), |s| s.len()).min(1);
+    let faixas = saida.faixas.len().min(1);
     let mut duas_falharam = false;
     'tentativa: for _ in 0..6 {
         let taxa = format!("{}k", plano.video_kbps);
@@ -552,11 +635,11 @@ fn exportar_limitado(
         let passos: &[u8] = if duas_falharam || plano.video_kbps >= TETO_KBPS { &[0] } else { &[1, 2] };
         for &passo in passos {
             let mut c = comando("ffmpeg");
-            c.args(["-v", "error", "-y", "-i"]).arg(arquivo);
+            entradas(&mut c, partes, saida.fps());
             let usa = if passo == 1 { 0 } else { faixas };
-            c.args(["-filter_complex", &filtro(info, trechos, usa, sons, Some(&plano))]);
+            c.args(["-filter_complex", &filtro(saida, partes, usa, Some(&plano))]);
             c.args(["-map", "[vo]", "-c:v", "libx264", "-preset", "medium"]);
-            let fps = if plano.fps30 { 30.0 } else { info.fps() };
+            let fps = if plano.fps30 { 30.0 } else { saida.fps() };
             c.args(["-frames:v", &((segundos * fps).round().max(1.0) as u64).to_string()]);
             if passo == 0 {
                 let folga = format!("{}k", plano.video_kbps * 2);
@@ -572,7 +655,7 @@ fn exportar_limitado(
                     c.arg(format!("{}k", plano.audio_kbps));
                 }
                 c.args(SEM_MARCAS);
-                c.args(["-movflags", "+faststart"]).arg(saida);
+                c.args(["-movflags", "+faststart"]).arg(arquivo);
             }
             let parte = [(0.0, 1.0), (0.0, 0.4), (0.4, 1.0)][passo as usize];
             if let Err(e) = exportar_passo(&mut c, segundos, parte, ctl, avisar) {
@@ -583,7 +666,7 @@ fn exportar_limitado(
                 continue 'tentativa;
             }
         }
-        let tamanho = fs::metadata(saida).map_err(|e| e.to_string())?.len();
+        let tamanho = fs::metadata(arquivo).map_err(|e| e.to_string())?.len();
         if tamanho <= limite {
             return Ok(());
         }
@@ -593,7 +676,7 @@ fn exportar_limitado(
                 .into_iter()
                 .find(|&h| h < plano.altura)
                 .unwrap_or(plano.altura);
-            plano.fps30 = info.fps() > 31.0;
+            plano.fps30 = saida.fps() > 31.0;
         }
         // Sempre tenta de novo com a taxa na proporção do que sobrou.
         plano.video_kbps =
@@ -605,6 +688,13 @@ fn exportar_limitado(
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// Exporta cortes de um clipe só.
+    fn um(f: &Path, info: &Info, trechos: &[(u64, u64)], limite: Option<u64>, sons: Option<&[usize]>, p: &Path) -> Result<PathBuf, String> {
+        let fonte = Fonte { arquivo: f.into(), info: info.clone(), sons: sons.map(|s| s.to_vec()) };
+        let t: Vec<Trecho> = trechos.iter().map(|&(a, b)| (0, a, b)).collect();
+        exportar(&[fonte], &t, limite, "teste", p, &Controle::default(), &|_| {})
+    }
 
     fn pasta(nome: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("afterclutch-teste-{nome}-{}", std::process::id()));
@@ -652,8 +742,7 @@ mod testes {
         let info = ler(&f).unwrap();
         assert_eq!((info.quadros, info.faixas.len()), (360, 2));
         // Tira os segundos 2 e 3, e deixa o começo e o fim.
-        let ctl = Controle::default();
-        let s = exportar(&f, &info, &[(0, 119), (241, 358)], None, None, "teste", &p, &ctl, &|_| {}).unwrap();
+        let s = um(&f, &info, &[(0, 119), (241, 358)], None, None, &p).unwrap();
         let r = ler(&s).unwrap();
         assert_eq!((r.quadros, r.faixas.len()), (236, 2));
         let b = brilhos(&s);
@@ -665,14 +754,14 @@ mod testes {
             assert!((x - o[origem] as i32).abs() <= 3, "quadro {i}: {x} x {}", o[origem]);
         }
         // Segunda exportação não apaga a primeira.
-        let s2 = exportar(&f, &info, &[(0, 60)], None, None, "teste", &p, &ctl, &|_| {}).unwrap();
+        let s2 = um(&f, &info, &[(0, 60)], None, None, &p).unwrap();
         assert_ne!(s, s2);
         assert!(s.exists());
-        let s3 = exportar(&f, &info, &[(0, 60)], Some(2_000_000), None, "teste", &p, &ctl, &|_| {}).unwrap();
+        let s3 = um(&f, &info, &[(0, 60)], Some(2_000_000), None, &p).unwrap();
         assert!(tem_marca(&f) && !tem_marca(&s) && !tem_marca(&s3));
         assert_eq!(ler(&s3).unwrap().quadros, 60);
         // Imagem lisa e taxa média: as duas passadas podem falhar, a exportação não.
-        let s4 = exportar(&f, &info, &[(0, 180), (190, 358)], Some(2_000_000), None, "teste", &p, &ctl, &|_| {}).unwrap();
+        let s4 = um(&f, &info, &[(0, 180), (190, 358)], Some(2_000_000), None, &p).unwrap();
         assert_eq!(ler(&s4).unwrap().quadros, 348);
         let _ = fs::remove_dir_all(&p);
     }
@@ -698,8 +787,7 @@ mod testes {
         let p = pasta("sons");
         let f = amostra(&p); // faixa 0: 440 Hz, faixa 1: 880 Hz
         let info = ler(&f).unwrap();
-        let ctl = Controle::default();
-        let sai = |t: &[(u64, u64)], l, s: &[usize]| exportar(&f, &info, t, l, Some(s), "teste", &p, &ctl, &|_| {}).unwrap();
+        let sai = |t: &[(u64, u64)], l, s: &[usize]| um(&f, &info, t, l, Some(s), &p).unwrap();
         // Um pedaço só: sem emenda, o tom fica em fase e dá para medir.
         for limite in [None, Some(2_000_000)] {
             let s = sai(&[(0, 120)], limite, &[1]);
@@ -711,7 +799,7 @@ mod testes {
             assert_eq!(ler(&s).unwrap().quadros, 140);
             assert!(ler(&sai(&[(0, 60)], limite, &[])).unwrap().faixas.is_empty());
         }
-        assert!(exportar(&f, &info, &[(0, 60)], None, Some(&[2]), "teste", &p, &ctl, &|_| {}).is_err());
+        assert!(um(&f, &info, &[(0, 60)], None, Some(&[2]), &p).is_err());
         let _ = fs::remove_dir_all(&p);
     }
 
@@ -732,8 +820,7 @@ mod testes {
         .unwrap();
         let info = ler(&f).unwrap();
         let limite = 2_000_000;
-        let ctl = Controle::default();
-        let s = exportar(&f, &info, &[(0, 200), (260, 480)], Some(limite), None, "teste", &p, &ctl, &|_| {}).unwrap();
+        let s = um(&f, &info, &[(0, 200), (260, 480)], Some(limite), None, &p).unwrap();
         let t = fs::metadata(&s).unwrap().len();
         assert!(t <= limite && t > limite / 2, "tamanho {t}");
         let _ = fs::remove_dir_all(&p);
@@ -762,12 +849,11 @@ mod testes {
         separar_camera(&f, &so_ela).unwrap();
         let s = ler(&so_ela).unwrap();
         assert!((s.largura, s.quadros) == (320, 165) && s.faixas.is_empty(), "{s:?}");
-        let ctl = Controle::default();
         // Sem posição, sai só o jogo.
-        let s = exportar(&f, &info, &[(0, 360)], None, None, "teste", &p, &ctl, &|_| {}).unwrap();
+        let s = um(&f, &info, &[(0, 360)], None, None, &p).unwrap();
         assert!(ler(&s).unwrap().camera.is_none() && brilhos(&s).iter().all(|&x| x < 5));
         info.camera.as_mut().unwrap().lugar = Some(Lugar { x: 0.7, y: 0.9, l: 0.25 });
-        assert_eq!(info.camera_em_pixels(), Some([448, 270, 160, 90]));
+        assert_eq!(info.camera_em_pixels(&info), Some([448, 270, 160, 90]));
         let em = |f: &Path, corte: &str| {
             rodar(
                 comando("ffmpeg").args(["-v", "error", "-i"]).arg(f)
@@ -778,16 +864,103 @@ mod testes {
         };
         for limite in [None, Some(2_000_000)] {
             // Tira o segundo 1 ao 2: o branco passa dos 3 s para os 2 s.
-            let s = exportar(&f, &info, &[(0, 60), (120, 360)], limite, None, "teste", &p, &ctl, &|_| {}).unwrap();
+            let s = um(&f, &info, &[(0, 60), (120, 360)], limite, None, &p).unwrap();
             let r = ler(&s).unwrap();
             assert!(r.quadros == 300 && r.camera.is_none() && r.faixas.len() == 1);
             let dentro = em(&s, "140:70:458:280");
             assert!(dentro[..119].iter().all(|x| (100..150).contains(x)) && dentro[121..].iter().all(|&x| x > 220));
             assert!(em(&s, "400:200:10:10").iter().all(|&x| x < 5));
         }
+        // Na montagem, a câmera acompanha cada volta ao clipe: o branco fica aos 3 s dele.
+        let fonte = [Fonte { arquivo: f.clone(), info: info.clone(), sons: None }];
+        let s = exportar(&fonte, &[(0, 150, 240), (0, 100, 200)], None, "teste", &p, &Controle::default(), &|_| {}).unwrap();
+        let dentro = em(&s, "140:70:458:280");
+        assert_eq!(dentro.len(), 190);
+        for (i, x) in dentro.iter().enumerate() {
+            let no_clipe = if i < 90 { 150 + i } else { 10 + i };
+            assert!((179..=181).contains(&no_clipe) || (*x > 220) == (no_clipe > 180), "quadro {i}: {x}");
+        }
         // Clipe inteiro com a câmera ligada também precisa juntar as duas.
-        let s = exportar(&f, &info, &[(0, 360)], None, None, "teste", &p, &ctl, &|_| {}).unwrap();
+        let s = um(&f, &info, &[(0, 360)], None, None, &p).unwrap();
         assert!(ler(&s).unwrap().quadros == 360 && em(&s, "140:70:458:280")[300] > 220);
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn junta_clipes_diferentes_no_quadro_exato() {
+        let p = pasta("montagem");
+        let a = amostra(&p); // 320x180 a 60, sons de 440 e 880 Hz
+        let gera = |nome: &str, video: &str, sons: &[&str], extra: &[&str]| {
+            let f = p.join(nome);
+            let mut c = comando("ffmpeg");
+            c.args(["-v", "error", "-y", "-f", "lavfi", "-i", video]);
+            for s in sons {
+                c.args(["-f", "lavfi", "-i", s]);
+            }
+            c.args(["-map", "0"]);
+            for n in 1..=sons.len() {
+                c.args(["-map", &n.to_string()]);
+            }
+            c.args(["-c:v", "libx264", "-qp", "4", "-g", "45", "-c:a", "aac"]).args(extra).arg(&f);
+            rodar(&mut c, "ffmpeg").unwrap();
+            f
+        };
+        // Outro tamanho, outra forma, 30 quadros e um som só; o brilho muda a cada segundo.
+        let b = gera("b.mp4", "color=black:s=400x300:r=30:d=4,geq=lum='190+15*floor(N/30)':cb=128:cr=128", &["sine=1500:d=4"], &["-ar", "44100", "-ac", "1"]);
+        let mudo = gera("mudo.mp4", "color=gray:s=320x180:r=60:d=2", &[], &[]);
+        let fonte = |f: &PathBuf, sons| Fonte { arquivo: f.clone(), info: ler(f).unwrap(), sons };
+        let ctl = Controle::default();
+        let fontes = [fonte(&a, None), fonte(&b, None), fonte(&mudo, None)];
+        assert_eq!(quadros_em(&fontes[1].info, &fontes[0].info), 240);
+        // O fim do primeiro, o segundo, a volta ao começo do primeiro e um clipe sem som.
+        let ordem = [(0, 200, 260), (0, 280, 300), (1, 60, 240), (0, 30, 90), (2, 0, 60)];
+        // Meio da imagem: fora das barras pretas que o clipe 4:3 ganha.
+        let em = |f: &Path, corte: &str| {
+            rodar(
+                comando("ffmpeg").args(["-v", "error", "-i"]).arg(f)
+                    .args(["-vf", &format!("crop={corte},scale=1:1:flags=area,format=gray"), "-f", "rawvideo", "-"]),
+                "ffmpeg",
+            )
+            .unwrap()
+        };
+        let o = em(&a, "100:100");
+        for limite in [None, Some(3_000_000)] {
+            let s = exportar(&fontes, &ordem, limite, "montagem", &p, &ctl, &|_| {}).unwrap();
+            assert!(s.file_name().unwrap().to_string_lossy().starts_with("amostra - montagem"));
+            let r = ler(&s).unwrap();
+            assert_eq!((r.quadros, r.largura, r.altura, r.fps_num, r.faixas.len()), (380, 320, 180, 60, 1));
+            let v = em(&s, "100:100");
+            assert_eq!(v.len(), 380);
+            for (i, &x) in v.iter().enumerate() {
+                let certo = match i {
+                    0..=59 => o[200 + i] as i32,
+                    60..=79 => o[280 + i - 60] as i32,
+                    80..=259 => ((190 + 15 * (1 + (i - 80) / 60)) as i32 - 16) * 255 / 219,
+                    260..=319 => o[30 + i - 260] as i32,
+                    _ => continue,
+                };
+                assert!((x as i32 - certo).abs() <= 4, "quadro {i}: {x} x {certo}");
+            }
+            let borda = em(&s, "20:100:4:40");
+            assert!(borda[100] < 5 && borda[250] < 5 && borda[10] > 20);
+            // Cada pedaço com o próprio som, e silêncio no clipe mudo.
+            let pedaco = |de: f64, hz| {
+                let q = p.join("pedaco.wav");
+                rodar(comando("ffmpeg").args(["-v", "error", "-y", "-ss", &de.to_string(), "-t", "0.5", "-i"]).arg(&s).args(["-map", "0:a:0"]).arg(&q), "ffmpeg").unwrap();
+                tom(&q, hz)
+            };
+            assert!(pedaco(0.2, 440.0) > 500.0 && pedaco(2.0, 1500.0) > 500.0 && pedaco(4.5, 440.0) > 500.0);
+            assert!(pedaco(2.0, 440.0) < 50.0 && pedaco(5.6, 440.0) < 5.0);
+        }
+        // Só clipes com as mesmas faixas: todas continuam separadas.
+        let dois = [fonte(&a, None), fonte(&a, None)];
+        let s = exportar(&dois, &[(0, 0, 60), (1, 0, 360)], None, "montagem", &p, &ctl, &|_| {}).unwrap();
+        assert_eq!((ler(&s).unwrap().quadros, ler(&s).unwrap().faixas.len()), (420, 2));
+        // Um som desligado em um deles: vira uma mistura só.
+        let dois = [fonte(&a, Some(vec![1])), fonte(&b, None)];
+        let s = exportar(&dois, &[(0, 0, 120), (1, 0, 60)], None, "montagem", &p, &ctl, &|_| {}).unwrap();
+        assert_eq!((ler(&s).unwrap().quadros, ler(&s).unwrap().faixas.len()), (180, 1));
+        assert!(tom(&s, 880.0) > 500.0 && tom(&s, 440.0) < 50.0);
         let _ = fs::remove_dir_all(&p);
     }
 
@@ -797,10 +970,13 @@ mod testes {
             duracao: 10.0, quadros: 600, fps_num: 60, fps_den: 1,
             largura: 1920, altura: 1080, faixas: vec!["Master".into()], camera: None,
         };
-        assert!(validar(&info, &[]).is_err());
-        assert!(validar(&info, &[(0, 700)]).is_err());
-        assert!(validar(&info, &[(100, 200), (150, 300)]).is_err());
-        assert_eq!(validar(&info, &[(0, 100), (200, 300)]), Ok(200));
+        let f = [Fonte { arquivo: "a.mp4".into(), info: info.clone(), sons: None }];
+        assert!(validar(&f, &[]).is_err());
+        assert!(validar(&f, &[(0, 0, 700)]).is_err());
+        assert!(validar(&f, &[(0, 200, 200)]).is_err());
+        assert!(validar(&f, &[(1, 0, 100)]).is_err());
+        // Fora de ordem e repetido é uma montagem.
+        assert_eq!(validar(&f, &[(0, 200, 300), (0, 0, 100), (0, 0, 100)]), Ok(300));
         assert!(planejar(&info, 4000.0, 20_000_000).is_err());
         assert_eq!(planejar(&info, 54.0, 20_000_000).unwrap().altura, 720);
     }

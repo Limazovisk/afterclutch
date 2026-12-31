@@ -102,10 +102,15 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - `gravador/src/deposito.rs`: o trecho guardado no disco.
 - `src/ponte.rs`: ligação entre a tela e a gravação.
 - `src/motor.rs`: leitura, miniaturas, onda e exportação (FFmpeg do PATH). Cortes contados em quadros.
+  Montagem: `Fonte` é cada clipe e `Trecho` é (clipe, primeiro quadro, quadro final), na ordem em que toca. O primeiro clipe aberto dá o
+  tamanho e os quadros por segundo; os outros são convertidos e, com outra forma, ganham barras pretas. Cada volta a um clipe é uma entrada
+  própria do FFmpeg, que começa um segundo antes do trecho: com uma leitura só, trechos fora de ordem ficariam todos na memória. Se os
+  clipes têm faixas de som diferentes, sai só a mistura. Clipe único continua igual, inclusive a cópia sem recomprimir.
 - `src/main.rs`: laço de eventos, janela criada e desmontada conforme o uso, e mensagens entre a tela e o motor.
 - `build.rs`: grava o ícone dentro do programa. `ui/fonte/`: Geist, da Vercel (licença OFL).
 - `src/unica.rs`: um programa só. Abrir de novo traz a janela do que já está rodando.
-- `ui/index.html`: a tela inteira. Depois de mexer, checar o script como módulo (`node --check` em `.mjs`), que acusa função com nome
+- `ui/index.html`: a tela inteira. Na montagem existe um segundo player, que já deixa o próximo pedaço carregado para a prévia não parar na
+  emenda; com um clipe só, ele não é criado. Depois de mexer, checar o script como módulo (`node --check` em `.mjs`), que acusa função com nome
   repetido, e testar a linha do tempo com o mouse, não só por comando. `ui/gerar_icone.py` redesenha o ícone.
 
 ## Compilar

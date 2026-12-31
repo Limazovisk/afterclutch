@@ -30,6 +30,7 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Se você quiser, grava a tela inteira em vez de só o jogo, com os mesmos sons à sua escolha.
 - Se você quiser, grava a webcam junto. Você vê a câmera ao vivo em Configurações e escolhe onde ela aparece. O vídeo salvo já sai com ela. Se preferir decidir depois, grave separada e mude o lugar e o tamanho na hora de cortar.
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.
+- Junta vários clipes em uma montagem. Dentro do editor, abra a **Galeria**, clique nos clipes, corte cada um e arraste para mudar a ordem.
 - Exporta em 20 ou 50 MB, para caber no Discord.
 - Transmite o jogo ao vivo na Twitch, no Kick ou no YouTube, com volume e mudo de cada som e taxa de bits à sua escolha. Os clipes continuam funcionando durante a live.
 - Continua no jogo quando você troca de janela com Alt+Tab, no clipe e na live.
