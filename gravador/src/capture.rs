@@ -32,6 +32,7 @@ use windows::core::{Interface, PCWSTR, Result};
 
 use crate::clock::{self, SECOND};
 use crate::encoder::{EncoderSettings, H264Encoder};
+use crate::live::Fonte;
 use crate::ring::{Ring, VideoFormat};
 
 #[derive(Clone)]
@@ -48,7 +49,6 @@ pub struct VideoConfig {
     pub desktop: bool,
     /// A webcam que entra na imagem, por cima do jogo.
     pub webcam: Option<Arc<crate::camera::Ultima>>,
-    pub live: Option<Arc<crate::live::Live>>,
 }
 
 pub struct MonitorInfo {
@@ -428,6 +428,9 @@ impl Webcam {
 /// A mesma imagem do clipe, comprimida de novo na taxa da live.
 struct Transmissao {
     live: Arc<crate::live::Live>,
+    fonte: Fonte,
+    /// Desde quando o jogo está na frente. Só a gravação confere isso.
+    na_frente: Option<i64>,
     encoder: H264Encoder,
     /// Só quando a live é menor que o clipe. Do mesmo tamanho, os dois leem a mesma textura.
     menor: Option<(Vec<ID3D11Texture2D>, Converter)>,
@@ -438,6 +441,7 @@ struct Transmissao {
 impl Transmissao {
     fn nova(
         live: &Arc<crate::live::Live>,
+        fonte: Fonte,
         device: &ID3D11Device,
         context: &ID3D11DeviceContext,
         placa: LUID,
@@ -445,8 +449,8 @@ impl Transmissao {
         clipe: (u32, u32),
         fps: u32,
     ) -> Result<Self> {
-        let (w, h) = output_size(clipe.0, clipe.1, live.altura);
-        let fps_live = fps.min(60);
+        // Sempre igual, para a troca entre o jogo e o "Já volto" não mudar o formato da live.
+        let ((w, h), fps_live) = (live.tamanho, live.fps);
         let menor = if (w, h) == clipe {
             None
         } else {
@@ -463,15 +467,24 @@ impl Transmissao {
         // Um quadro inteiro a cada dois segundos, como as plataformas pedem.
         let encoder = H264Encoder::new(device, placa, &EncoderSettings { width: w, height: h, fps: fps_live, bitrate: live.bitrate, gop: fps_live * 2, firme: true })?;
         if let Some(c) = encoder.sequence_header() {
-            live.cabeca(c);
+            live.cabeca(fonte, c);
         }
         log!("live: {w}x{h} @ {fps_live} fps, {} kbps", live.bitrate / 1000);
-        Ok(Self { live: live.clone(), encoder, menor, passo: SECOND / fps_live as i64, proximo: 0 })
+        Ok(Self { live: live.clone(), fonte, na_frente: None, encoder, menor, passo: SECOND / fps_live as i64, proximo: 0 })
     }
 
     fn ler(&mut self) -> Result<()> {
-        let l = &self.live;
-        self.encoder.poll(&mut |p| l.imagem(p), &mut |c| l.cabeca(c))
+        let (l, f) = (&self.live, self.fonte);
+        self.encoder.poll(&mut |p| l.imagem(f, p), &mut |c| l.cabeca(f, c))
+    }
+
+    /// Fora do jogo, a imagem não entra na live, nem com a gravação em "Tela inteira". Na volta, espera meio
+    /// segundo: a janela do jogo já está na frente, mas a tela ainda pode mostrar o que havia antes.
+    fn vigiar(&mut self, pts: i64) -> bool {
+        self.na_frente = if crate::jogo::na_frente() { self.na_frente.or(Some(pts)) } else { None };
+        let dentro = self.na_frente.is_some_and(|d| pts - d >= SECOND / 2);
+        self.live.fora.store(!dentro, Ordering::Relaxed);
+        dentro
     }
 
     fn quadro(&mut self, pool: &[ID3D11Texture2D], vez: usize, pts: i64) -> Result<()> {
@@ -480,6 +493,9 @@ impl Transmissao {
         }
         self.proximo = if pts - self.proximo > 4 * self.passo { pts } else { self.proximo } + self.passo;
         self.ler()?;
+        if self.fonte == Fonte::Jogo {
+            self.live.visto.store(clock::now(), Ordering::Relaxed);
+        }
         if !self.encoder.wants_input() {
             let n = self.live.perdidos.fetch_add(1, Ordering::Relaxed) + 1;
             if n.is_power_of_two() {
@@ -506,7 +522,7 @@ pub fn ensaio(live: &Arc<crate::live::Live>, parar: &AtomicBool) -> Result<()> {
     }
     let _relogio = crate::util::RelogioFino::pedir();
     let (device, context, placa) = dispositivo()?;
-    let (w, h) = (even(live.altura * 16 / 9), even(live.altura));
+    let (w, h) = live.tamanho;
     let quadro = texture(&device, w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
     let (fw, fh) = (w + FOLGA, h + FOLGA);
     let fundo = texture(&device, fw, fh, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE)?;
@@ -535,7 +551,7 @@ pub fn ensaio(live: &Arc<crate::live::Live>, parar: &AtomicBool) -> Result<()> {
         })
         .collect::<Result<_>>()?;
     let cores = Converter::new(&device, &context, &[&quadro], (w, h), &pool, (w, h), 60, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
-    let mut t = Transmissao::nova(live, &device, &context, placa, &pool, (w, h), 60)?;
+    let mut t = Transmissao::nova(live, Fonte::Jogo, &device, &context, placa, &pool, (w, h), 60)?;
     let inicio = clock::now();
     let mut tom = crate::audio::Tom::novo(inicio)?;
     let mut n = 0i64;
@@ -553,6 +569,67 @@ pub fn ensaio(live: &Arc<crate::live::Live>, parar: &AtomicBool) -> Result<()> {
         tom.ate(clock::now(), live)?;
         n = (n + 1).max((clock::now() - inicio) * 60 / SECOND);
         let falta = inicio + n * SECOND / 60 - clock::now();
+        if falta > 0 {
+            std::thread::sleep(std::time::Duration::from_nanos(falta as u64 * 100));
+        }
+    }
+    Ok(())
+}
+
+/// A tela "Já volto": aparece sempre que falta a imagem do jogo, até a live acabar. Enquanto o jogo está na
+/// tela, nada fica aberto na placa de vídeo.
+pub fn ja_volto(live: &Arc<crate::live::Live>) {
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+    }
+    while !live.parar.load(Ordering::Relaxed) {
+        if live.sumiu() {
+            if let Err(e) = volto(live) {
+                log!("live: o Ja volto falhou: {e}");
+                crate::rt::thread::sleep_ms(1000);
+            }
+            crate::devolver_memoria();
+        }
+        crate::rt::thread::sleep_ms(20);
+    }
+}
+
+fn volto(live: &Arc<crate::live::Live>) -> Result<()> {
+    let _relogio = crate::util::RelogioFino::pedir();
+    let (device, context, placa) = dispositivo()?;
+    let (w, h) = live.tamanho;
+    let arte = crate::volto::tela(w, h)?;
+    let imagem = |i: &crate::volto::Imagem, uso| -> Result<ID3D11Texture2D> {
+        let t = texture(&device, i.largura, i.altura, DXGI_FORMAT_B8G8R8A8_UNORM, uso)?;
+        unsafe { context.UpdateSubresource(&t, 0, None, i.pixels.as_ptr() as _, i.largura * 4, 0) };
+        Ok(t)
+    };
+    let quadro = imagem(&arte.fundo, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
+    let linha = imagem(&arte.linha, D3D11_BIND_SHADER_RESOURCE)?;
+    let (x, y, vao) = arte.onde;
+    let grossura = arte.linha.altura;
+    drop(arte);
+    let pool: Vec<ID3D11Texture2D> = (0..POOL)
+        .map(|_| {
+            texture(&device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER)
+                .or_else(|_| texture(&device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET))
+        })
+        .collect::<Result<_>>()?;
+    let cores = Converter::new(&device, &context, &[&quadro], (w, h), &pool, (w, h), live.fps, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
+    let mut t = Transmissao::nova(live, Fonte::Volto, &device, &context, placa, &pool, (w, h), live.fps)?;
+    let (inicio, passo, mut n) = (clock::now(), SECOND / live.fps as i64, 0i64);
+    // Fica até o jogo voltar com um quadro inteiro.
+    while !live.parar.load(Ordering::Relaxed) && (live.sumiu() || live.volto()) {
+        // A luz atravessa a linha a cada dois segundos e meio, saindo e chegando devagar.
+        let v = (n * passo % (SECOND * 5 / 2)) as f32 / (SECOND * 5 / 2) as f32;
+        let de = ((1.0 - v * v * (3.0 - 2.0 * v)) * (2 * vao) as f32) as u32;
+        let parte = D3D11_BOX { left: de, top: 0, front: 0, right: de + vao, bottom: grossura, back: 1 };
+        unsafe { context.CopySubresourceRegion(&quadro, 0, x, y, 0, &linha, 0, Some(&parte)) };
+        let vez = n as usize % POOL;
+        cores.convert(0, vez)?;
+        t.quadro(&pool, vez, inicio + n * passo)?;
+        n = (n + 1).max((clock::now() - inicio) / passo);
+        let falta = inicio + n * passo - clock::now();
         if falta > 0 {
             std::thread::sleep(std::time::Duration::from_nanos(falta as u64 * 100));
         }
@@ -689,12 +766,8 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
     // One keyframe per second: clips start at most 1s earlier than asked.
     let settings = EncoderSettings { width: out_w, height: out_h, fps: cfg.fps, bitrate: cfg.bitrate, gop: cfg.fps, firme: false };
     let mut encoder = H264Encoder::new(&device, adapter_luid, &settings)?;
-    // Um problema na live não pode derrubar a gravação.
-    let mut live = cfg.live.as_ref().and_then(|l| {
-        Transmissao::nova(l, &device, &context, adapter_luid, &pool, (out_w, out_h), cfg.fps)
-            .inspect_err(|e| log!("live: nao comecou: {e}"))
-            .ok()
-    });
+    let mut live: Option<Transmissao> = None;
+    let mut da_live: Option<Arc<crate::live::Live>> = None;
 
     ring.lock().set_format(VideoFormat {
         width: out_w,
@@ -761,6 +834,17 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
             }
         }
 
+        // A live pode começar e terminar com a gravação andando. Um problema nela não derruba o clipe.
+        let agora = crate::live::atual();
+        if agora.as_ref().map(Arc::as_ptr) != da_live.as_ref().map(Arc::as_ptr) {
+            live = agora.as_ref().and_then(|l| {
+                Transmissao::nova(l, Fonte::Jogo, &device, &context, adapter_luid, &pool, (out_w, out_h), cfg.fps)
+                    .inspect_err(|e| log!("live: nao comecou: {e}"))
+                    .ok()
+            });
+            da_live = agora;
+        }
+
         // 2. Feed the encoder.
         let mut encode = |encoder: &mut H264Encoder, pts: i64| -> Result<()> {
             match mouse.as_ref().filter(|m| m.lugar.is_some()) {
@@ -778,7 +862,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                 }
             }
             encoder.submit(&pool[next_surface], pts, interval as i64)?;
-            if let Some(Err(e)) = live.as_mut().map(|l| l.quadro(&pool, next_surface, pts)) {
+            if let Some(Err(e)) = live.as_mut().map(|l| if l.vigiar(pts) { l.quadro(&pool, next_surface, pts) } else { Ok(()) }) {
                 log!("live: a imagem parou: {e}");
                 live = None;
             }

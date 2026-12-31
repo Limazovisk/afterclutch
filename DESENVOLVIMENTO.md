@@ -15,20 +15,29 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Discord: 20 ou 50 MB, em duas passadas, só com a faixa que mistura todos os sons. A resolução
   (1080p a 360p) depende da duração; se passar do limite, tenta de novo menor.
 
-## Transmissão (por enquanto, só o teste de conexão)
+## Transmissão (Twitch)
+- A live não pertence à gravação. `entrar_ao_vivo` (`lib.rs`) cria a `Live`, que tem linhas próprias; a captura e o som olham `live::atual()` a cada
+  quadro. Por isso ela continua quando a gravação recomeça, e pode começar sem jogo aberto. No **ensaio**, que vem ligado, o canal não aparece ao vivo.
+- "Já volto" (`volto.rs` desenha, `capture::ja_volto` envia): entra quando o jogo não está na frente ou quando falta imagem por 0,5 s. Vale também com a
+  gravação em "Tela inteira". O som é cortado no mesmo quadro. Na volta, espera meio segundo com o jogo na frente. A troca é sempre em quadro inteiro.
+- Sem som do jogo, `Montagem` completa com silêncio, sem buraco: as duas faixas nunca param.
+- Mudo: `audio::silenciar` age só na mistura da live. A tecla (Ctrl + F9 de fábrica) só é ocupada durante a live.
+- Queda: depois de entrar no ar, tenta voltar por 5 minutos e avisa dentro do jogo. Recusa na primeira tentativa encerra na hora.
 - `gravador/src/live.rs`: fila, tempos e resultado. A captura comprime a mesma imagem uma segunda vez (`Transmissao`, em `capture.rs`) e o som "Tudo"
   tem um AAC próprio de 160 kbps. Imagem e som somam 6.000 kbps em 1080p e 4.500 em 720p, com quadro inteiro a cada 2 s.
 - `gravador/src/rtmp.rs`: o envio (RTMP), escrito aqui. `gravador/src/tls.rs`: a criptografia e a conferência do certificado, feitas pelo Windows (SChannel).
   O FFmpeg não participa: na linha de comando dele, qualquer programa do PC leria a chave.
 - `gravador/src/chave.rs`: a chave fica em `transmissao.chave`, protegida pelo Windows (DPAPI). Ela nunca volta para a tela nem entra em registro.
 - O teste (`testar_live`) envia uma imagem inventada e um tom por 20 s, com `?bandwidthtest=true`: a Twitch recebe, mas o canal não aparece ao vivo.
-- Só na compilação de teste, `CORTA_LIVE=rtmp://127.0.0.1:<porta>/<app>/<nome>` (ou `rtmps://`) troca a Twitch por um servidor neste PC e transmite a gravação.
+- Só na compilação de teste, `CORTA_LIVE=rtmp://127.0.0.1:<porta>/<app>/<nome>` (ou `rtmps://`) troca a Twitch por um servidor neste PC.
   Outro endereço é ignorado. `CORTA_LIVE_ALTURA`: 1080 ou 720.
+- Com `CORTA_FORA`, a live só fala com `CORTA_LIVE`: um teste por script nunca põe um canal no ar. A pasta de dados também é outra (`AfterClutch-roteiro`).
+- `CORTA_FRENTE=<arquivo>` com "frente", "atras" ou "fechado" finge o jogo. `CORTA_VOZ=1` faz o som dos programas contar como voz, para testar o mudo.
 - A porta de controle da janela (9377) só abre com `CORTA_FORA`. Com uma pessoa colando a chave, ela fica fechada.
 - `cargo test -- --ignored twitch_atende` fala com a Twitch até a hora de mandar a chave, e para ali.
 - Sem quadros B, taxa presa em um segundo (`firme`). Conexão que cai religa em 1, 2, 4 e 8 s; fila acima de 3 s é descartada.
 - Para medir sem o peso da versão de teste: `cargo build --release --config profile.release.debug-assertions=true`.
-- Falta: botão de entrar ao vivo, "Já volto", mudo, live que continue quando a gravação recomeça.
+- Falta: live longa com jogo de verdade, placas NVIDIA e Intel, Kick e YouTube.
 
 ## Atualização
 - `src/atualizar.rs`: com a janela aberta, consulta a última versão no GitHub, baixa o instalador para `%LOCALAPPDATA%\AfterClutch\atualizacao` e confere o
@@ -98,7 +107,7 @@ Precisa do Windows 10 2004 ou mais novo, do [Rust](https://rustup.rs) com as fer
 - Testes: `cargo test` e `cargo test --manifest-path gravador/Cargo.toml`.
 
 A compilação sem `--release` abre a porta local 9377 para testar a tela por script, e `CORTA_FORA=1` abre a janela fora da tela; não use no dia a dia. Ela também usa
-a pasta `AfterClutch-teste`.
+a pasta `AfterClutch-teste` (com `CORTA_FORA`, `AfterClutch-roteiro`).
 
 ## Memória e quadros (cuidados)
 - Ligar o codificador da placa usa perto de 100 MB que depois ficam parados. Cinco segundos depois, `devolver_memoria` devolve

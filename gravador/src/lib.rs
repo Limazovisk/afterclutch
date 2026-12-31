@@ -36,6 +36,7 @@ mod rt;
 mod rtmp;
 mod tls;
 mod util;
+mod volto;
 
 use ajustes::{Ajustes, MAXIMO};
 use capture::VideoConfig;
@@ -63,6 +64,7 @@ use windows::core::{PCWSTR, w};
 const ICONE: &[u8] = include_bytes!("../../ui/icone-64.rgba");
 const WM_BANDEJA: u32 = WM_APP + 1;
 const TECLA: i32 = 1;
+const TECLA_MUDO: i32 = 2;
 
 /// Com menos que isto livre no disco dos arquivos temporários, o trecho guardado para de crescer.
 const DISCO_MINIMO: u64 = 1_000_000_000;
@@ -109,7 +111,6 @@ struct Gravacao {
     camera: Arc<Mutex<String>>,
     /// Jogos que valiam ao começar: um jogo novo na frente recomeça, para o som dele entrar.
     jogos: Vec<String>,
-    live: Option<Arc<live::Live>>,
 }
 
 impl Gravacao {
@@ -127,21 +128,15 @@ impl Gravacao {
         // A webcam entra na imagem ou, no modo separado, vira uma faixa à parte.
         *camera::LUGAR.lock() = a.camera_lugar;
         let webcam = (a.camera && a.camera_dentro).then(Arc::<camera::Ultima>::default);
-        let live = live::Live::de_teste();
         let (height, fps, mbps) = capture::pc().resolver(a.altura, a.fps, a.mbps);
-        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela, webcam: webcam.clone(), live: live.clone() };
+        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela, webcam: webcam.clone() };
         let mut linhas = Vec::new();
         preparar();
         let (r, p, e) = (anel.clone(), parar.clone(), estado.clone());
         linhas.push(std::thread::spawn(move || capture::run(video, r, p, e)));
         if !faixas.is_empty() {
             let (r, p) = (anel.clone(), parar.clone());
-            let l = live.clone();
-            linhas.push(std::thread::spawn(move || audio::run(som, r, l, p)));
-        }
-        if let Some(l) = live.clone() {
-            let (com_som, p) = (!faixas.is_empty(), parar.clone());
-            linhas.push(std::thread::spawn(move || l.run(com_som, &p)));
+            linhas.push(std::thread::spawn(move || audio::run(som, r, p)));
         }
         let camera = Arc::new(Mutex::new(String::new()));
         if a.camera {
@@ -149,16 +144,13 @@ impl Gravacao {
             let r = webcam.map_or_else(|| camera::Destino::Faixa(anel.clone()), camera::Destino::Imagem);
             linhas.push(std::thread::spawn(move || camera::run(id, r, p, c)));
         }
-        Self { parar, linhas, estado, camera, jogos, live }
+        Self { parar, linhas, estado, camera, jogos }
     }
 }
 
 impl Drop for Gravacao {
     fn drop(&mut self) {
         self.parar.store(true, Ordering::Relaxed);
-        if let Some(l) = &self.live {
-            l.encerrar();
-        }
         // O driver da placa às vezes trava ao desligar o codificador: não espera para sempre.
         let limite = Instant::now() + Duration::from_secs(3);
         for l in self.linhas.drain(..) {
@@ -182,6 +174,8 @@ struct App {
     /// Nome e executável.
     jogo: Option<(String, String)>,
     tecla_ok: bool,
+    /// A tecla de silenciar a live que está ocupada agora.
+    mudo: Option<(u32, u32)>,
     ultimo: Arc<Mutex<String>>,
     voltas: u32,
 }
@@ -212,6 +206,17 @@ impl App {
     fn passo(&mut self, janela: HWND) {
         let gravava = self.gravacao.is_some();
         self.conferir(janela);
+        // Só durante a live a tecla deixa de funcionar nos outros programas.
+        let mudo = ao_vivo().then_some((self.ajustes.mudo_modificadores, self.ajustes.mudo_tecla));
+        if mudo != self.mudo {
+            self.mudo = mudo;
+            unsafe {
+                let _ = UnregisterHotKey(Some(janela), TECLA_MUDO);
+                if let Some((m, t)) = mudo {
+                    MUDO_OK.store(RegisterHotKey(Some(janela), TECLA_MUDO, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, t).is_ok(), Ordering::Relaxed);
+                }
+            }
+        }
         if self.gravacao.is_some() != gravava {
             devolver_memoria();
         }
@@ -454,7 +459,7 @@ fn menu(janela: HWND) {
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         let _ = AppendMenuW(m, MF_STRING, 1, w!("Abrir o AfterClutch"));
-        let _ = AppendMenuW(m, MF_STRING, 2, w!("Fechar o AfterClutch"));
+        let _ = AppendMenuW(m, MF_STRING, 2, if ao_vivo() { w!("Encerrar a live e fechar o AfterClutch") } else { w!("Fechar o AfterClutch") });
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
         let _ = SetForegroundWindow(janela);
@@ -482,6 +487,7 @@ fn com_app(f: impl FnOnce(&mut App)) {
 extern "system" fn janela_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER => com_app(|a| a.passo(h)),
+        WM_HOTKEY if wp.0 as i32 == TECLA_MUDO => silenciar(None),
         WM_HOTKEY => com_app(|a| a.salvar()),
         WM_BANDEJA => match lp.0 as u32 {
             WM_LBUTTONUP => avisar(Pedido::Abrir),
@@ -528,6 +534,77 @@ pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
 
 pub use chave::{apagar as apagar_chave, existe as tem_chave, guardar as guardar_chave};
 
+/// Ajustes, chave e registros ficam aqui.
+pub fn pasta_dados() -> std::path::PathBuf {
+    ajustes::pasta()
+}
+
+/// A última live, para a tela saber como ela terminou.
+static LIVE: Mutex<Option<Arc<live::Live>>> = Mutex::new(None);
+static MUDO_OK: AtomicBool = AtomicBool::new(true);
+
+/// Operado por script (`CORTA_FORA`), o programa só fala com o servidor deste PC: um teste nunca põe um canal no ar.
+fn destino(na_twitch: impl Fn(&str) -> live::Destino) -> Option<live::Destino> {
+    if cfg!(debug_assertions) && std::env::var_os("CORTA_FORA").is_some() {
+        return live::de_mentira();
+    }
+    live::de_mentira().or_else(|| chave::ler().map(|c| na_twitch(&c)))
+}
+
+/// Começa a live. No ensaio, a Twitch recebe tudo, mas o canal não aparece ao vivo.
+pub fn entrar_ao_vivo(altura: u32, ensaio: bool) -> Result<(), &'static str> {
+    let mut ultima = LIVE.lock();
+    if ENSAIANDO.load(Ordering::Relaxed) || ao_vivo() {
+        return Err("ocupada");
+    }
+    let d = destino(if ensaio { live::teste_na_twitch } else { live::na_twitch }).ok_or("sem_chave")?;
+    preparar();
+    let a = Ajustes::ler();
+    let pc = capture::pc();
+    let (do_clipe, fps, _) = pc.resolver(a.altura, a.fps, a.mbps);
+    let tela = if pc.largura > 0 { (pc.largura, pc.altura) } else { (1920, 1080) };
+    // Nunca maior que o clipe: aumentar a imagem só gastaria internet.
+    let clipe = capture::output_size(tela.0, tela.1, do_clipe);
+    let tamanho = capture::output_size(clipe.0, clipe.1, if altura > 720 { 1080 } else { 720 });
+    let l = Arc::new(live::Live::nova(d, tamanho, fps.min(60)));
+    log!("live: comecando{}", if ensaio { " (ensaio)" } else { "" });
+    *ultima = Some(l.clone());
+    l.comecar();
+    reler();
+    Ok(())
+}
+
+pub fn sair_do_ar() {
+    if let Some(l) = live::atual() {
+        l.parar.store(true, Ordering::Relaxed);
+        l.encerrar();
+    }
+}
+
+pub fn ao_vivo() -> bool {
+    live::atual().is_some()
+}
+
+/// Sem valor, inverte. Vale só para a live: o clipe continua com a voz.
+pub fn silenciar(mudo: Option<bool>) {
+    let Some(l) = live::atual() else { return };
+    let m = mudo.unwrap_or(!l.mudo.load(Ordering::Relaxed));
+    l.mudo.store(m, Ordering::Relaxed);
+    if mudo.is_none() {
+        let (t, d) = if m { ("Microfone silenciado na live", "O clipe continua com a sua voz") } else { ("Microfone aberto na live", "Quem assiste volta a ouvir você") };
+        notificacao::mostrar(t, d, !m);
+    }
+}
+
+/// Nulo se não houve live desde que o programa abriu.
+pub fn estado_da_live() -> Value {
+    let mut v = LIVE.lock().as_ref().map_or(Value::Null, |l| l.estado());
+    if v.is_object() {
+        v["mudo_ok"] = json!(MUDO_OK.load(Ordering::Relaxed));
+    }
+    v
+}
+
 const ENSAIO: Duration = Duration::from_secs(20);
 static ENSAIANDO: AtomicBool = AtomicBool::new(false);
 static PARAR_ENSAIO: AtomicBool = AtomicBool::new(false);
@@ -540,14 +617,14 @@ pub fn parar_teste_da_live() {
 /// `avisar` recebe o andamento; a resposta traz `fim` com o resultado.
 pub fn testar_live(altura: u32, avisar: impl Fn(Value)) -> Value {
     let fim = |r: &str| json!({"fim": r});
-    if ENSAIANDO.swap(true, Ordering::Relaxed) {
+    if ao_vivo() || ENSAIANDO.swap(true, Ordering::Relaxed) {
         return Value::Null;
     }
     PARAR_ENSAIO.store(false, Ordering::Relaxed);
-    let destino = live::de_mentira().or_else(|| chave::ler().map(|c| live::teste_na_twitch(&c)));
+    let destino = destino(live::teste_na_twitch);
     let r = match destino {
         None => fim("sem_chave"),
-        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, if altura > 720 { 1080 } else { 720 })), avisar),
+        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, if altura > 720 { (1920, 1080) } else { (1280, 720) }, 60)), avisar),
     };
     ENSAIANDO.store(false, Ordering::Relaxed);
     util::devolver_memoria();
@@ -560,7 +637,7 @@ fn ensaiar(l: &Arc<live::Live>, avisar: impl Fn(Value)) -> Value {
     let (a, p) = (l.clone(), parar.clone());
     let imagem = std::thread::spawn(move || capture::ensaio(&a, &p));
     let (a, p) = (l.clone(), parar.clone());
-    let envio = std::thread::spawn(move || a.conexao(true, &p));
+    let envio = std::thread::spawn(move || a.conexao(&p));
     let (comeco, mut durou) = (Instant::now(), Duration::ZERO);
     // Conectar pode levar alguns segundos; os vinte contam a partir de quando o servidor aceita.
     while !imagem.is_finished() && !envio.is_finished() && !PARAR_ENSAIO.load(Ordering::Relaxed) && comeco.elapsed() < ENSAIO * 3 {
@@ -613,6 +690,10 @@ pub fn testar(segundos: u64, destino: &Path) {
     let anel = Arc::new(Mutex::new(Ring::no_disco(MAXIMO, ajustes::pasta().join("temporario"))));
     let a = Ajustes { segundos: MAXIMO, ..Ajustes::ler() };
     jogo::definir(a.lista_de_jogos(), vec![], false);
+    if live::de_mentira().is_some() {
+        let altura = std::env::var("CORTA_LIVE_ALTURA").ok().and_then(|a| a.parse().ok()).unwrap_or(1080);
+        println!("live: {:?}", entrar_ao_vivo(altura, true));
+    }
     let g = Gravacao::iniciar(&a, &anel);
     // Igual ao programa: cinco segundos depois de ligar, devolve o que sobrou.
     std::thread::sleep(Duration::from_secs(segundos.min(5)));
@@ -626,6 +707,7 @@ pub fn testar(segundos: u64, destino: &Path) {
         repetir(&anel);
     }
     let r = salvar_clipe(&anel, MAXIMO, destino);
+    terminar_live();
     if a.camera {
         println!("camera: {}", g.camera.lock());
     }
@@ -711,8 +793,18 @@ pub fn iniciar(ao_pedir: impl Fn(Pedido) + Send + Sync + 'static) {
     *LINHA.lock() = Some(std::thread::spawn(|| unsafe { linha() }));
 }
 
+/// Encerra e dá um tempo para o servidor ser avisado.
+fn terminar_live() {
+    sair_do_ar();
+    let limite = Instant::now() + Duration::from_millis(1500);
+    while ao_vivo() && Instant::now() < limite {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Para a gravação e tira o ícone. Chamar antes de sair do programa.
 pub fn encerrar() {
+    terminar_live();
     let Some(l) = LINHA.lock().take() else { return };
     let j = HWND(JANELA.load(Ordering::Relaxed) as _);
     if !j.is_invalid() && unsafe { PostMessageW(Some(j), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() {
@@ -740,6 +832,7 @@ unsafe fn linha() {
             gravacao: None,
             jogo: None,
             tecla_ok: false,
+            mudo: None,
             ultimo: Arc::default(),
             voltas: 0,
         };

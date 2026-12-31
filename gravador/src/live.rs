@@ -1,18 +1,21 @@
-//! Transmissão ao vivo. Por enquanto, só o teste de conexão, que não coloca o canal no ar.
-//! A captura comprime a mesma imagem do clipe uma segunda vez, na taxa da live; aqui os pacotes de imagem e
-//! a faixa "Tudo" ganham o tempo da live e seguem por RTMP (`rtmp.rs`), direto deste programa.
+//! Transmissão ao vivo. A captura comprime a mesma imagem do clipe uma segunda vez, na taxa da live; aqui os
+//! pacotes de imagem e a faixa "Tudo" ganham o tempo da live e seguem por RTMP (`rtmp.rs`), direto deste programa.
+//!
+//! A live não depende da gravação: ela só lê o que a gravação entrega. Quando para de chegar imagem do jogo
+//! (a pessoa saiu dele, ele fechou, a gravação recomeçou), entra a tela "Já volto", sem som nenhum.
 
 use crate::clock::{self, SECOND};
 use crate::mux;
 use crate::ring::Packet;
 use crate::rt::Mutex;
 pub use crate::rtmp::Falha;
-use crate::rtmp::{Destino, Rtmp};
-use serde_json::json;
+pub use crate::rtmp::Destino;
+use crate::rtmp::Rtmp;
+use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Com a internet lenta, a fila passa disto e o que está nela é jogado fora: melhor pular do que atrasar.
@@ -20,29 +23,83 @@ const FILA: i64 = 3 * SECOND;
 /// O servidor da Twitch que encaminha para o mais próximo (https://ingest.twitch.tv/ingests).
 const TWITCH: &str = "ingest.global-contribute.live-video.net";
 
+/// Sem imagem do jogo por este tempo, entra o "Já volto".
+const SUMIU: i64 = SECOND / 2;
+/// O silêncio que completa o som fica este tanto atrás da imagem, para o som de verdade ter tempo de chegar.
+const ATRASO_DO_SOM: i64 = 4 * SECOND / 10;
+/// Um pacote de som.
+const PACOTE: i64 = 1024 * SECOND / 48_000;
+/// Depois de cair, tenta voltar por este tempo.
+const DESISTE: Duration = Duration::from_secs(300);
+
 enum Item {
-    Cabeca(Vec<u8>),
-    Imagem(Packet),
+    /// O segundo é o cabeçalho do codificador que fez o quadro. Só vai nos quadros inteiros.
+    Imagem(Packet, Option<Arc<Vec<u8>>>),
     Som(Packet),
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fonte {
+    Jogo,
+    Volto,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fase {
+    Conectando,
+    NoAr,
+    Religando,
+    /// Vazio quando a pessoa encerrou.
+    Fim(&'static str),
+}
+
+#[derive(Default)]
+struct Mesa {
+    /// De quem é a imagem que está indo ao ar.
+    ativa: Option<Fonte>,
+    cabecas: [Option<Arc<Vec<u8>>>; 2],
+    ultimo: i64,
+}
+
 pub struct Live {
-    pub altura: u32,
+    /// Largura e altura. Todas as fontes entregam neste tamanho.
+    pub tamanho: (u32, u32),
+    pub fps: u32,
     pub bitrate: u32,
     destino: Destino,
     fila: Mutex<VecDeque<Item>>,
+    mesa: Mutex<Mesa>,
+    /// Quando o último quadro do jogo entrou no codificador.
+    pub visto: AtomicI64,
+    /// O jogo não está na frente: nada dele entra na live, nem o som.
+    pub fora: AtomicBool,
+    pub fase: Mutex<Fase>,
+    pub parar: AtomicBool,
+    pub mudo: AtomicBool,
+    /// Um pacote de som sem som nenhum.
+    silencio: Vec<u8>,
     /// Depois de pular um trecho, só volta em um quadro inteiro.
     esperar_inteiro: AtomicBool,
     tcp: Mutex<Option<TcpStream>>,
-    /// Quando o servidor aceitou a live.
+    /// Quando o servidor aceitou a live, e quando ela entrou no ar pela primeira vez.
     pub no_ar: Mutex<Option<Instant>>,
+    comeco: Mutex<Option<Instant>>,
     pub quadros: AtomicU64,
     pub bytes: AtomicU64,
+    /// Kbps dos últimos segundos.
+    kbps: AtomicU64,
     /// O maior tempo que um quadro esperou para sair, em milissegundos.
     pub espera: AtomicU64,
     pub pulados: AtomicU64,
     /// Quadros que a placa de vídeo não teve tempo de comprimir.
     pub perdidos: AtomicU64,
+}
+
+/// A live de agora. A captura e o som olham aqui a cada quadro.
+static AGORA: Mutex<Option<Arc<Live>>> = Mutex::new(None);
+
+pub fn atual() -> Option<Arc<Live>> {
+    AGORA.lock().clone()
 }
 
 /// Só no teste, `CORTA_LIVE=rtmp://127.0.0.1:<porta>/...` ou `rtmps://`: um servidor neste PC, nunca fora.
@@ -66,20 +123,45 @@ pub fn teste_na_twitch(chave: &str) -> Destino {
     Destino { seguro: true, servidor: TWITCH.into(), porta: 443, app: "app".into(), nome: format!("{chave}?bandwidthtest=true"), conferir: true }
 }
 
+/// O canal aparece ao vivo.
+pub fn na_twitch(chave: &str) -> Destino {
+    Destino { nome: chave.into(), ..teste_na_twitch("") }
+}
+
 impl Live {
-    /// A live da gravação. Só existe no teste, até o botão de entrar ao vivo ficar pronto.
-    pub fn de_teste() -> Option<Arc<Self>> {
-        let altura = std::env::var("CORTA_LIVE_ALTURA").ok().and_then(|a| a.parse().ok()).unwrap_or(1080);
-        Some(Arc::new(Self::nova(de_mentira()?, altura)))
+    /// Põe a live no ar em linhas próprias. Ela segue até `encerrar`, com ou sem jogo aberto.
+    pub fn comecar(self: Arc<Self>) {
+        *AGORA.lock() = Some(self.clone());
+        let l = self.clone();
+        std::thread::spawn(move || crate::capture::ja_volto(&l));
+        std::thread::spawn(move || {
+            self.run();
+            self.parar.store(true, Relaxed);
+            let mut a = AGORA.lock();
+            if a.as_ref().is_some_and(|x| Arc::ptr_eq(x, &self)) {
+                *a = None;
+            }
+        });
     }
 
-    pub fn nova(destino: Destino, altura: u32) -> Self {
+    pub fn nova(destino: Destino, tamanho: (u32, u32), fps: u32) -> Self {
+        let altura = tamanho.1;
         Self {
-            altura,
+            tamanho,
+            fps,
             // Com os 160 mil do som, fecha os 6000 kbps que a Twitch aceita.
             bitrate: if altura > 720 { 5_840_000 } else { 4_340_000 },
             destino,
             fila: Mutex::default(),
+            mesa: Mutex::default(),
+            visto: AtomicI64::new(clock::now()),
+            fora: AtomicBool::new(false),
+            fase: Mutex::new(Fase::Conectando),
+            parar: AtomicBool::new(false),
+            mudo: AtomicBool::new(false),
+            silencio: crate::audio::silencio().unwrap_or_default(),
+            comeco: Mutex::default(),
+            kbps: AtomicU64::new(0),
             esperar_inteiro: AtomicBool::new(true),
             tcp: Mutex::default(),
             no_ar: Mutex::default(),
@@ -92,16 +174,40 @@ impl Live {
     }
 
     /// SPS e PPS do codificador.
-    pub fn cabeca(&self, b: Vec<u8>) {
-        self.fila.lock().push_back(Item::Cabeca(b));
+    pub fn cabeca(&self, fonte: Fonte, b: Vec<u8>) {
+        self.mesa.lock().cabecas[fonte as usize] = Some(Arc::new(b));
     }
 
-    pub fn imagem(&self, p: Packet) {
+    /// Falta imagem do jogo?
+    pub fn sumiu(&self) -> bool {
+        self.fora.load(Relaxed) || clock::now() - self.visto.load(Relaxed) > SUMIU
+    }
+
+    pub fn volto(&self) -> bool {
+        self.mesa.lock().ativa == Some(Fonte::Volto)
+    }
+
+    /// Uma fonte só assume em um quadro inteiro; até ele chegar, a outra continua.
+    pub fn imagem(&self, fonte: Fonte, mut p: Packet) {
+        let cabeca = {
+            let mut m = self.mesa.lock();
+            if m.ativa != Some(fonte) {
+                if !p.key || (fonte == Fonte::Volto && !self.sumiu()) {
+                    return;
+                }
+                log!("live: agora mostra {fonte:?}");
+                m.ativa = Some(fonte);
+            }
+            // Cada codificador tem o seu atraso: na troca, o tempo não pode andar para trás.
+            p.pts = p.pts.max(m.ultimo + SECOND / 1000);
+            m.ultimo = p.pts;
+            m.cabecas[fonte as usize].clone().filter(|_| p.key)
+        };
         let mut f = self.fila.lock();
-        let velho = f.iter().find_map(|i| if let Item::Imagem(v) = i { Some(v.pts) } else { None });
+        let velho = f.iter().find_map(|i| if let Item::Imagem(v, _) = i { Some(v.pts) } else { None });
         if velho.is_some_and(|v| p.pts - v > FILA) {
-            self.pulados.fetch_add(f.iter().filter(|i| matches!(i, Item::Imagem(_))).count() as u64, Relaxed);
-            f.retain(|i| matches!(i, Item::Cabeca(_)));
+            self.pulados.fetch_add(f.iter().filter(|i| matches!(i, Item::Imagem(..))).count() as u64, Relaxed);
+            f.clear();
             self.esperar_inteiro.store(true, Relaxed);
         }
         if self.esperar_inteiro.load(Relaxed) {
@@ -111,33 +217,73 @@ impl Live {
             }
             self.esperar_inteiro.store(false, Relaxed);
         }
-        f.push_back(Item::Imagem(p));
+        f.push_back(Item::Imagem(p, cabeca));
     }
 
+    /// Fora do jogo nada do som vai ao ar, desde o primeiro instante.
     pub fn som(&self, p: Packet) {
-        self.fila.lock().push_back(Item::Som(p));
+        if !self.sumiu() && !self.volto() {
+            self.fila.lock().push_back(Item::Som(p));
+        }
     }
 
-    /// Envia até `parar`. Se a conexão cair, espera um pouco e liga de novo.
-    pub fn run(&self, com_som: bool, parar: &AtomicBool) {
-        let mut espera = 1;
-        while !parar.load(Relaxed) {
+    /// Envia até mandarem parar. Depois de ter entrado no ar, uma queda faz ligar de novo.
+    fn run(&self) {
+        let (mut espera, mut caiu): (u64, Option<Instant>) = (1, None);
+        loop {
             let inicio = Instant::now();
-            match self.conexao(com_som, parar) {
-                Ok(()) => return,
-                Err(Falha::Rede(e) | Falha::Recusada(e) | Falha::Caiu(e)) => {
-                    log!("live: a conexao caiu depois de {:.1} s: {}", inicio.elapsed().as_secs_f32(), self.sem_chave(&e))
+            let r = self.conexao(&self.parar);
+            let durou = self.no_ar.lock().take().map_or(Duration::ZERO, |t| t.elapsed());
+            let (motivo, texto) = match r {
+                Ok(()) => break *self.fase.lock() = Fase::Fim(""),
+                Err(Falha::Rede(e)) => ("rede", e),
+                Err(Falha::Recusada(e)) => ("recusada", e),
+                // Aceitou e desligou logo, na primeira vez: é o que acontece com uma chave errada.
+                Err(Falha::Caiu(e)) if caiu.is_none() && durou < Duration::from_secs(8) => ("recusada", e),
+                Err(Falha::Caiu(e)) => ("caiu", e),
+            };
+            if self.parar.load(Relaxed) {
+                break *self.fase.lock() = Fase::Fim("");
+            }
+            log!("live: {motivo} depois de {:.1} s: {}", inicio.elapsed().as_secs_f32(), self.sem_chave(&texto));
+            if durou > Duration::from_secs(20) {
+                (espera, caiu) = (1, None);
+            }
+            // Quem nunca entrou no ar recebe a resposta na hora. Quem já estava, espera a internet voltar.
+            if (caiu.is_none() && motivo != "caiu") || caiu.is_some_and(|c| c.elapsed() > DESISTE) {
+                if caiu.is_some() {
+                    crate::notificacao::mostrar("A live acabou", "A internet não voltou a tempo", false);
                 }
+                break *self.fase.lock() = Fase::Fim(if caiu.is_some() { "caiu" } else { motivo });
             }
-            if inicio.elapsed() > Duration::from_secs(20) {
-                espera = 1;
+            if caiu.is_none() {
+                caiu = Some(Instant::now());
+                crate::notificacao::mostrar("A live caiu", "Tentando voltar sozinha", false);
             }
+            *self.fase.lock() = Fase::Religando;
             let volta = Instant::now() + Duration::from_secs(espera);
-            while Instant::now() < volta && !parar.load(Relaxed) {
+            while Instant::now() < volta && !self.parar.load(Relaxed) {
                 std::thread::sleep(Duration::from_millis(50));
+            }
+            if self.parar.load(Relaxed) {
+                break *self.fase.lock() = Fase::Fim("");
             }
             espera = (espera * 2).min(8);
         }
+        log!("live: encerrada, {} quadros, {} pulados, {} perdidos na placa", self.quadros.load(Relaxed), self.pulados.load(Relaxed), self.perdidos.load(Relaxed));
+    }
+
+    pub fn estado(&self) -> Value {
+        let (fase, motivo) = match *self.fase.lock() {
+            Fase::Conectando => ("conectando", ""),
+            Fase::NoAr => ("no_ar", ""),
+            Fase::Religando => ("religando", ""),
+            Fase::Fim(m) => ("fim", m),
+        };
+        json!({
+            "fase": fase, "motivo": motivo, "ensaio": self.destino.nome.ends_with("?bandwidthtest=true"), "volto": self.volto(), "mudo": self.mudo.load(Relaxed),
+            "segundos": self.comeco.lock().map_or(0, |t| t.elapsed().as_secs()), "kbps": self.kbps.load(Relaxed),
+        })
     }
 
     /// O servidor pode repetir a chave na resposta: ela não vai para o registro.
@@ -147,32 +293,28 @@ impl Live {
     }
 
     /// Uma conexão, do começo ao fim. Termina bem só quando mandam parar.
-    pub fn conexao(&self, com_som: bool, parar: &AtomicBool) -> Result<(), Falha> {
+    pub fn conexao(&self, parar: &AtomicBool) -> Result<(), Falha> {
         let mut r = Rtmp::abrir(&self.destino, |t| *self.tcp.lock() = Some(t))?;
         *self.no_ar.lock() = Some(Instant::now());
+        if self.comeco.lock().is_some() {
+            crate::notificacao::mostrar("A live voltou", "A Twitch está recebendo de novo", true);
+        }
+        self.comeco.lock().get_or_insert_with(Instant::now);
+        *self.fase.lock() = Fase::NoAr;
         // O que ficou parado antes de conectar não interessa mais.
-        let mut cabeca = None;
-        {
-            let mut f = self.fila.lock();
-            f.retain(|i| matches!(i, Item::Cabeca(_)));
-            self.esperar_inteiro.store(true, Relaxed);
-        }
-        let fim = self.enviar(&mut r, com_som, parar, &mut cabeca);
-        // Uma conexão nova precisa dela outra vez.
-        if let Some(c) = cabeca {
-            self.fila.lock().push_front(Item::Cabeca(c));
-        }
+        self.fila.lock().clear();
+        self.esperar_inteiro.store(true, Relaxed);
+        let fim = self.enviar(&mut r, parar);
         // Com `parar`, um envio preso é cortado por `encerrar`: não é queda.
         if fim.is_err() && !parar.load(Relaxed) {
-            *self.no_ar.lock() = None;
             return fim.map_err(|e| Falha::Caiu(e.to_string()));
         }
         r.despedir(&self.destino.nome);
         Ok(())
     }
 
-    fn enviar(&self, r: &mut Rtmp, com_som: bool, parar: &AtomicBool, cabeca: &mut Option<Vec<u8>>) -> std::io::Result<()> {
-        let mut m = Montagem { com_som, ..Default::default() };
+    fn enviar(&self, r: &mut Rtmp, parar: &AtomicBool) -> std::io::Result<()> {
+        let mut m = Montagem { silencio: self.silencio.clone(), ..Default::default() };
         let (mut quadros, mut bytes, mut aviso) = (0, 0, Instant::now());
         while !parar.load(Relaxed) {
             r.atender()?;
@@ -183,11 +325,10 @@ impl Live {
             m.prontas.clear();
             let mut saiu = None;
             match item {
-                Item::Cabeca(b) => *cabeca = Some(b),
-                Item::Imagem(p) => {
-                    if m.imagem(&p, cabeca.as_deref()) {
+                Item::Imagem(p, cabeca) => {
+                    if m.imagem(&p, cabeca.as_deref().map(Vec::as_slice)) {
                         r.descrever(json!({
-                            "width": self.altura * 16 / 9, "height": self.altura, "framerate": 60, "videocodecid": 7, "videodatarate": self.bitrate / 1000,
+                            "width": self.tamanho.0, "height": self.tamanho.1, "framerate": self.fps, "videocodecid": 7, "videodatarate": self.bitrate / 1000,
                             "audiocodecid": 10, "audiosamplerate": 48000, "audiosamplesize": 16, "stereo": true, "encoder": "AfterClutch",
                         }))?;
                         log!("live: no ar, tempo zero em {}", agora_ms() - (clock::now() - p.pts) / 10_000);
@@ -208,6 +349,7 @@ impl Live {
             }
             if aviso.elapsed() > Duration::from_secs(5) {
                 let s = aviso.elapsed().as_secs_f32();
+                self.kbps.store((bytes as f32 / s / 125.0) as u64, Relaxed);
                 log!("live: {:.1} quadros/s, {:.0} kbps, {} na fila, {} pulados", quadros as f32 / s, bytes as f32 / s / 125.0, self.fila.lock().len(), self.pulados.load(Relaxed));
                 (quadros, bytes, aviso) = (0, 0, Instant::now());
             }
@@ -236,7 +378,9 @@ fn agora_ms() -> i64 {
 struct Montagem {
     /// Tipo, tempo e conteúdo.
     prontas: Vec<(u8, u32, Vec<u8>)>,
-    com_som: bool,
+    silencio: Vec<u8>,
+    /// Até onde já há som.
+    som_ate: i64,
     /// O primeiro quadro inteiro. O som de antes dele fica de fora.
     zero: Option<i64>,
     enviada: Option<(Vec<u8>, Vec<u8>)>,
@@ -260,7 +404,7 @@ impl Montagem {
                     let (s, q) = &c;
                     let (ns, nq) = ((s.len() as u16).to_be_bytes(), (q.len() as u16).to_be_bytes());
                     self.etiqueta(9, ms, &[&[0x17, 0, 0, 0, 0, 1, s[1], s[2], s[3], 0xff, 0xe1], &ns, s, &[1], &nq, q]);
-                    if self.com_som && self.enviada.is_none() {
+                    if self.enviada.is_none() {
                         // AAC-LC, 48 kHz, estéreo.
                         self.etiqueta(8, ms, &[&[0xaf, 0, 0x11, 0x90]]);
                     }
@@ -272,7 +416,11 @@ impl Montagem {
             return false;
         }
         let abre = self.zero.is_none();
-        self.zero.get_or_insert(p.pts);
+        if abre {
+            (self.zero, self.som_ate) = (Some(p.pts), p.pts);
+        }
+        // Sem som do jogo, vai silêncio: as plataformas esperam as duas faixas sempre andando.
+        self.silencio_ate(p.pts - ATRASO_DO_SOM);
         let Some(ms) = self.ms(p.pts) else { return false };
         let dados = mux::avcc(&p.data);
         self.etiqueta(9, ms, &[&[if p.key { 0x17 } else { 0x27 }, 1, 0, 0, 0], &dados]);
@@ -280,7 +428,24 @@ impl Montagem {
     }
 
     fn som(&mut self, p: &Packet) {
-        if let Some(ms) = self.ms(p.pts).filter(|_| self.com_som) {
+        // Na volta do som, sem buraco: em alguns tocadores ele desencontraria a voz da imagem.
+        if self.enviada.is_some() && self.zero.is_some() {
+            self.silencio_ate(p.pts - PACOTE / 2);
+        }
+        self.som_puro(p);
+    }
+
+    fn silencio_ate(&mut self, pts: i64) {
+        while !self.silencio.is_empty() && pts > self.som_ate {
+            let s = Packet { pts: self.som_ate, key: true, data: self.silencio.clone() };
+            self.som_puro(&s);
+        }
+    }
+
+    fn som_puro(&mut self, p: &Packet) {
+        // Meio pacote de folga: as faixas de som de duas gravações não começam no mesmo ponto.
+        if let Some(ms) = self.ms(p.pts).filter(|_| p.pts >= self.som_ate - PACOTE / 2) {
+            self.som_ate = p.pts + PACOTE;
             self.etiqueta(8, ms, &[&[0xaf, 1], &p.data]);
         }
     }
@@ -303,13 +468,13 @@ mod testes {
         }
         let d = teste_na_twitch("live_1_a");
         assert!(d.seguro && d.conferir && d.nome == "live_1_a?bandwidthtest=true");
-        assert_eq!(Live::nova(d, 720).sem_chave("erro em live_1_a?x"), "erro em ***?x");
+        assert_eq!(Live::nova(d, (1280, 720), 60).sem_chave("erro em live_1_a?x"), "erro em ***?x");
     }
 
     #[test]
     fn imagem_e_som_no_mesmo_tempo() {
         let cabeca = [0, 0, 0, 1, 0x67, 0x64, 0, 0x2a, 5, 0, 0, 0, 1, 0x68, 6];
-        let mut f = Montagem { com_som: true, ..Default::default() };
+        let mut f = Montagem::default();
         let som = |ms: i64| Packet { pts: ms * 10_000, key: true, data: vec![1, 2] };
         f.som(&som(990));
         assert!(f.imagem(&quadro(1000, true), Some(&cabeca)));
@@ -327,14 +492,68 @@ mod testes {
 
     #[test]
     fn internet_lenta_pula_e_volta_em_quadro_inteiro() {
-        let l = Live::nova(teste_na_twitch(""), 1080);
-        l.cabeca(vec![1]);
+        let l = Live::nova(teste_na_twitch(""), (1920, 1080), 60);
+        l.cabeca(Fonte::Jogo, vec![1]);
         for n in 0..500 {
-            l.imagem(quadro(n * 16, n % 120 == 0));
+            l.imagem(Fonte::Jogo, quadro(n * 16, n % 120 == 0));
         }
         let f = l.fila.lock();
-        let v: Vec<_> = f.iter().filter_map(|i| if let Item::Imagem(p) = i { Some((p.pts, p.key)) } else { None }).collect();
-        assert!(v[0].1 && v.last().unwrap().0 - v[0].0 <= FILA && matches!(f[0], Item::Cabeca(_)));
+        let v: Vec<_> = f.iter().filter_map(|i| if let Item::Imagem(p, c) = i { Some((p.pts, p.key, c.is_some())) } else { None }).collect();
+        assert!(v[0].1 && v[0].2 && v.last().unwrap().0 - v[0].0 <= FILA);
         assert_eq!(v.len() as u64 + l.pulados.load(Relaxed), 500);
+    }
+
+    #[test]
+    fn so_o_ensaio_fica_fora_do_ar() {
+        let (e, v) = (teste_na_twitch("live_1_a"), na_twitch("live_1_a"));
+        assert_eq!((e.nome.as_str(), v.nome.as_str()), ("live_1_a?bandwidthtest=true", "live_1_a"));
+        assert!(v.seguro && v.conferir && v.servidor == e.servidor);
+    }
+
+    #[test]
+    fn ja_volto_entra_e_sai_em_quadro_inteiro() {
+        let l = Live::nova(teste_na_twitch(""), (1920, 1080), 60);
+        l.cabeca(Fonte::Jogo, vec![1]);
+        l.cabeca(Fonte::Volto, vec![2]);
+        let som = || l.som(Packet { pts: 0, key: true, data: vec![1] });
+        let sons = || l.fila.lock().iter().filter(|i| matches!(i, Item::Som(_))).count();
+        l.imagem(Fonte::Jogo, quadro(5, true));
+        // Com o jogo na tela, o "Já volto" não toma o lugar.
+        l.imagem(Fonte::Volto, quadro(10, true));
+        som();
+        assert!(!l.volto() && sons() == 1);
+        l.fora.store(true, Relaxed);
+        som();
+        assert_eq!(sons(), 1);
+        l.imagem(Fonte::Volto, quadro(20, false));
+        assert!(!l.volto());
+        l.imagem(Fonte::Volto, quadro(30, true));
+        l.imagem(Fonte::Jogo, quadro(40, false));
+        // De volta ao jogo: o som só volta junto com a imagem.
+        l.fora.store(false, Relaxed);
+        som();
+        assert!(l.volto() && sons() == 1);
+        l.imagem(Fonte::Jogo, quadro(25, true));
+        som();
+        assert!(!l.volto() && sons() == 2);
+        let f = l.fila.lock();
+        let v: Vec<_> = f.iter().filter_map(|i| if let Item::Imagem(p, c) = i { Some((p.pts / 10_000, c.as_ref().unwrap()[0])) } else { None }).collect();
+        assert_eq!(v, [(5, 1), (30, 2), (31, 1)]);
+    }
+
+    #[test]
+    fn sem_som_vai_silencio_sem_buraco() {
+        let mut f = Montagem { silencio: vec![9], ..Default::default() };
+        let cabeca = [0, 0, 0, 1, 0x67, 0x64, 0, 0x2a, 5, 0, 0, 0, 1, 0x68, 6];
+        for n in 0..300i64 {
+            f.imagem(&quadro(1000 + n * 16, n == 0), Some(&cabeca));
+            // O jogo tem som só no meio, 100 ms atrás da imagem.
+            if (100..200).contains(&n) {
+                f.som(&Packet { pts: (900 + n * 16) * 10_000, key: true, data: vec![7] });
+            }
+        }
+        let s: Vec<_> = f.prontas.iter().filter(|t| t.0 == 8 && t.2[1] == 1).map(|t| (t.1, t.2[2])).collect();
+        assert!(s.windows(2).all(|j| j[1].0 > j[0].0 && j[1].0 - j[0].0 < 35), "{s:?}");
+        assert!(s.iter().any(|x| x.1 == 7) && s[0].1 == 9 && s.last().unwrap().1 == 9);
     }
 }

@@ -120,10 +120,19 @@ fn tela_cheia_de_jogo() -> bool {
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
+/// Só no teste, o arquivo em `CORTA_FRENTE` diz onde está o jogo: "frente", "atras" ou "fechado".
+fn de_mentira() -> Option<String> {
+    let p = std::env::var_os("CORTA_FRENTE").filter(|_| cfg!(debug_assertions))?;
+    Some(std::fs::read_to_string(p).unwrap_or_default().trim().to_string())
+}
+
 /// Chamado a cada quadro: só consulta o programa quando a janela da frente muda.
 pub fn na_frente() -> bool {
     if LIVRE.load(Ordering::Relaxed) {
         return true;
+    }
+    if let Some(onde) = de_mentira() {
+        return onde == "frente";
     }
     let janela = unsafe { GetForegroundWindow() };
     let id = janela.0 as isize;
@@ -161,6 +170,9 @@ pub fn reavaliar() {
 
 /// Nome e executável do jogo aberto. O nome, como "RedM", vai no arquivo do clipe.
 pub fn aberto() -> Option<(String, String)> {
+    if let Some(onde) = de_mentira() {
+        return (onde != "fechado").then(|| ("Jogo de teste".into(), "jogo-de-teste.exe".into()));
+    }
     let processos = util::processes();
     let r = REGRAS.lock();
     if let Some(a) = &r.atual {

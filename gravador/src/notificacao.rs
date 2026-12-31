@@ -31,12 +31,12 @@ const SAI: f32 = 0.22;
 const PAINEL: u32 = 0x181620;
 const CARTAO: u32 = 0x25232d;
 const BORDA: u32 = 0x34323e;
-const TEXTO: u32 = 0xf1f5f9;
-const SUAVE: u32 = 0xa5a2b2;
-const ROXO_CLARO: u32 = 0xa566ff;
-const ROXO_ESCURO: u32 = 0x611fd8;
+pub const TEXTO: u32 = 0xf1f5f9;
+pub const SUAVE: u32 = 0xa5a2b2;
+pub const ROXO_CLARO: u32 = 0xa566ff;
+pub const ROXO_ESCURO: u32 = 0x611fd8;
 const CORAL: u32 = 0xff6b6b;
-const MARFIM: u32 = 0xf5f3ee;
+pub const MARFIM: u32 = 0xf5f3ee;
 
 /// A mais nova tira a anterior da tela.
 static VEZ: AtomicU32 = AtomicU32::new(0);
@@ -53,7 +53,7 @@ pub fn mostrar(titulo: &str, detalhe: &str, ok: bool) {
     });
 }
 
-fn cor(c: u32, a: f32) -> D2D1_COLOR_F {
+pub fn cor(c: u32, a: f32) -> D2D1_COLOR_F {
     let p = |d: u32| ((c >> d) & 255) as f32 / 255.0;
     D2D1_COLOR_F { r: p(16), g: p(8), b: p(0), a }
 }
@@ -85,7 +85,7 @@ impl Drop for Desenho {
 }
 
 /// A Geist que já vem no programa, sem instalar nada no Windows.
-unsafe fn geist(dw: &IDWriteFactory5) -> Result<IDWriteFontCollection> {
+pub unsafe fn geist(dw: &IDWriteFactory5) -> Result<IDWriteFontCollection> {
     unsafe {
         let aberta = dw.UnpackFontFile(DWRITE_CONTAINER_TYPE_WOFF2, GEIST.as_ptr() as _, GEIST.len() as u32)?;
         let n = aberta.GetFileSize()?;

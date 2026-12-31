@@ -39,6 +39,9 @@ pub struct Ajustes {
     pub mic_segurar: bool,
     pub mic_tecla: u32,
     pub mic_modificadores: u32,
+    /// Silencia o microfone só na live. A tecla só é ocupada durante ela.
+    pub mudo_tecla: u32,
+    pub mudo_modificadores: u32,
     /// Jogos que o usuário acrescentou.
     pub jogos: Vec<String>,
     /// Reconhecer sozinho jogos fora da lista, menos os que o usuário recusou.
@@ -56,8 +59,12 @@ pub struct Ajustes {
 }
 
 pub fn pasta() -> PathBuf {
-    let nome = if cfg!(debug_assertions) { "AfterClutch-teste" } else { "AfterClutch" };
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(nome)
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
+    if cfg!(not(debug_assertions)) {
+        return base.join("AfterClutch");
+    }
+    // Operado por script, outra ainda: a chave e os ajustes de quem testa à mão ficam como estão.
+    base.join(if std::env::var_os("CORTA_FORA").is_some() { "AfterClutch-roteiro" } else { "AfterClutch-teste" })
 }
 
 fn minusculas(v: &Value) -> Vec<String> {
@@ -88,6 +95,8 @@ impl Ajustes {
             mic_segurar: sim("mic_segurar", false),
             mic_tecla: num("mic_tecla", 0x56, 1, 254), // V
             mic_modificadores: num("mic_modificadores", 0, 0, 7),
+            mudo_tecla: num("mudo_tecla", 0x78, 1, 254), // F9
+            mudo_modificadores: num("mudo_modificadores", 2, 0, 7), // com Ctrl
             jogos: minusculas(&v["jogos"]),
             automatico: sim("automatico", true),
             ignorados: minusculas(&v["ignorados"]),
@@ -111,7 +120,7 @@ impl Ajustes {
 
     /// Mudar só o tempo, a pasta ou o lugar da webcam não atrapalha o que já está guardado.
     pub fn continua_gravando(&self, novos: &Self) -> bool {
-        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), camera_lugar: self.camera_lugar, ..novos.clone() }
+        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), camera_lugar: self.camera_lugar, mudo_tecla: self.mudo_tecla, mudo_modificadores: self.mudo_modificadores, ..novos.clone() }
     }
 
     pub fn lista_de_jogos(&self) -> Vec<String> {
@@ -169,7 +178,7 @@ mod testes {
         assert!(a.continua_gravando(&b) && !a.continua_gravando(&Ajustes { mbps: 20, ..b }));
         let c = Ajustes::de(&json!({"camera": true, "camera_lugar": {"x": 0.1, "y": 0, "l": 0.3, "liga": true}}));
         assert!(c.camera_dentro && c.camera_lugar == Some((0.1, 0.0, 0.3)) && a.camera_lugar.is_none());
-        assert!(c.continua_gravando(&Ajustes { camera_lugar: None, ..c.clone() }) && !c.continua_gravando(&Ajustes { camera_dentro: false, ..c.clone() }));
+        assert!(c.continua_gravando(&Ajustes { camera_lugar: None, mudo_tecla: 65, ..c.clone() }) && !c.continua_gravando(&Ajustes { camera_dentro: false, ..c.clone() }));
         assert_eq!(Ajustes::de(&json!({"mbps": 12})).mbps, 0);
         assert_eq!(Ajustes::de(&json!({"altura": 720, "mbps": 12})).mbps, 12);
         assert!(!a.tela && Ajustes::de(&json!({"tela": true})).tela);

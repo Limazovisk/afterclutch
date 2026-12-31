@@ -72,11 +72,7 @@ impl App {
     }
 }
 
-fn pasta_dados() -> PathBuf {
-    // Pasta própria no teste: não mexe na configuração de quem usa o programa.
-    let nome = if cfg!(debug_assertions) { "AfterClutch-teste" } else { "AfterClutch" };
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(nome)
-}
+use gravador::pasta_dados;
 
 /// O programa se chamava Corta Clipe: traz os ajustes da pasta antiga, uma vez só.
 fn trazer_ajustes() -> std::io::Result<()> {
@@ -498,7 +494,26 @@ fn receber(app: &Arc<App>, texto: &str) {
         }
         "versao" => procurar_versao(&app),
         "baixar_versao" => baixar_versao(&app),
-        "live" => app.mandar(json!({"tipo": "live", "tem": gravador::tem_chave()})),
+        "live" => app.mandar(json!({"tipo": "live", "tem": gravador::tem_chave(), "ar": gravador::estado_da_live()})),
+        "live_entrar" => {
+            let r = gravador::entrar_ao_vivo(m["altura"].as_u64().unwrap_or(1080) as u32, m["ensaio"].as_bool().unwrap_or(true));
+            if let Err(e) = r {
+                app.mandar(json!({"tipo": "live_ar", "v": {"fase": "fim", "motivo": e}}));
+                return;
+            }
+            // Acompanha até o fim, com a janela aberta ou não.
+            loop {
+                let v = gravador::estado_da_live();
+                let fim = v["fase"] == "fim";
+                app.mandar(json!({"tipo": "live_ar", "v": v}));
+                if fim {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        }
+        "live_sair" => gravador::sair_do_ar(),
+        "live_mudo" => gravador::silenciar(Some(m["mudo"].as_bool().unwrap_or(true))),
         "live_chave" => {
             let r = gravador::guardar_chave(m["chave"].as_str().unwrap_or(""));
             app.mandar(json!({"tipo": "live", "tem": gravador::tem_chave(), "erro": r.err()}));
@@ -859,7 +874,7 @@ fn main() {
             gravador::parar_teste_da_live();
             app.janela.store(0, Ordering::Relaxed);
             aberta = None;
-            if saindo || !gravador::ligado() {
+            if saindo || !(gravador::ligado() || gravador::ao_vivo()) {
                 gravador::encerrar();
                 *controle = ControlFlow::Exit;
             } else {
