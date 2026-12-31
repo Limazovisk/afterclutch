@@ -13,6 +13,7 @@ macro_rules! log {
 mod ajustes;
 #[allow(dead_code)]
 mod audio;
+mod camera;
 #[allow(dead_code)]
 mod capture;
 mod clock;
@@ -100,6 +101,8 @@ struct Gravacao {
     parar: Arc<AtomicBool>,
     linhas: Vec<JoinHandle<()>>,
     estado: Arc<Mutex<String>>,
+    /// "ok" ou o motivo de a câmera não estar gravando. Vazio sem câmera.
+    camera: Arc<Mutex<String>>,
     /// Jogos que valiam ao começar: um jogo novo na frente recomeça, para o som dele entrar.
     jogos: Vec<String>,
 }
@@ -117,7 +120,7 @@ impl Gravacao {
         let parar = Arc::new(AtomicBool::new(false));
         let estado = Arc::new(Mutex::new(String::new()));
         let (height, fps, mbps) = capture::pc().resolver(a.altura, a.fps, a.mbps);
-        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true };
+        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela };
         let mut linhas = Vec::new();
         preparar();
         let (r, p, e) = (anel.clone(), parar.clone(), estado.clone());
@@ -126,7 +129,12 @@ impl Gravacao {
             let (r, p) = (anel.clone(), parar.clone());
             linhas.push(std::thread::spawn(move || audio::run(som, r, p)));
         }
-        Self { parar, linhas, estado, jogos }
+        let camera = Arc::new(Mutex::new(String::new()));
+        if a.camera {
+            let (id, r, p, c) = (a.camera_id.clone(), anel.clone(), parar.clone(), camera.clone());
+            linhas.push(std::thread::spawn(move || camera::run(id, r, p, c)));
+        }
+        Self { parar, linhas, estado, camera, jogos }
     }
 }
 
@@ -202,8 +210,9 @@ impl App {
         };
         *ESTADO.lock() = json!({
             "jogo": self.jogo.as_ref().map(|j| &j.0), "exe": self.jogo.as_ref().map(|j| &j.1),
-            "gravando": self.gravacao.is_some(), "guardados": guardados, "disco": bytes,
+            "tela": self.ajustes.tela, "gravando": self.gravacao.is_some(), "guardados": guardados, "disco": bytes,
             "disco_cheio": apertado, "tecla_ok": self.tecla_ok, "ultimo": *self.ultimo.lock(),
+            "camera": self.gravacao.as_ref().map(|g| g.camera.lock().clone()).filter(|t| !t.is_empty()),
             "erro": self.gravacao.as_ref().map(|g| g.estado.lock().clone()).filter(|t| t.starts_with("Video error")),
         });
     }
@@ -234,14 +243,14 @@ impl App {
             self.jogo = jogo::aberto();
         }
         self.voltas = self.voltas.wrapping_add(1);
-        let gravar = self.jogo.is_some();
+        let gravar = self.jogo.is_some() || self.ajustes.tela;
         if self.gravacao.as_ref().is_some_and(|g| g.jogos != jogo::todos()) {
             log!("outro jogo: recomecando");
             self.gravacao = None;
             self.anel.lock().clear();
         }
-        if gravar && self.gravacao.is_none() && frente {
-            log!("jogo {:?}: comecando", self.jogo);
+        if gravar && self.gravacao.is_none() && (frente || self.ajustes.tela) {
+            log!("jogo {:?}, tela {}: comecando", self.jogo, self.ajustes.tela);
             self.gravacao = Some(Gravacao::iniciar(&self.ajustes, &self.anel));
         } else if !gravar && self.gravacao.is_some() {
             log!("parando");
@@ -252,7 +261,11 @@ impl App {
 
     fn salvar(&self) {
         let (anel, ultimo, segundos) = (self.anel.clone(), self.ultimo.clone(), self.ajustes.segundos);
-        let jogo = self.jogo.as_ref().map_or("Clipe", |j| &j.0).to_string();
+        let jogo = match &self.jogo {
+            // Com o jogo atrás de outra janela, o clipe é da tela.
+            _ if self.ajustes.tela && !jogo::na_frente() => "Tela".to_string(),
+            j => j.as_ref().map_or("Clipe", |j| &j.0).to_string(),
+        };
         let nome = format!("{jogo} {}", util::agora());
         let guardados = anel.lock().seconds().min(segundos);
         let (escolhida, _) = pastas::escolhidas(&json!({"pasta": self.ajustes.pasta}));
@@ -480,6 +493,13 @@ pub fn listar() {
     }));
 }
 
+/// `--listar-cameras`: só quando a pessoa abre os ajustes da câmera.
+pub fn listar_cameras() {
+    preparar();
+    let c: Vec<_> = camera::listar().into_iter().map(|c| json!({"id": c.id, "nome": c.nome})).collect();
+    println!("{}", json!(c));
+}
+
 /// `--testar <segundos> <arquivo.mp4>`: grava a tela agora, com os ajustes atuais.
 pub fn testar(segundos: u64, destino: &Path) {
     jogo::LIVRE.store(true, Ordering::Relaxed);
@@ -492,8 +512,16 @@ pub fn testar(segundos: u64, destino: &Path) {
     util::devolver_memoria();
     std::thread::sleep(Duration::from_secs(segundos.saturating_sub(5)));
     #[cfg(debug_assertions)]
-    repetir(&anel);
+    if std::env::var_os("CORTA_REPETIR").is_some() {
+        // Os horários repetidos não podem se misturar com os da gravação.
+        g.parar.store(true, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_secs(1));
+        repetir(&anel);
+    }
     let r = salvar_clipe(&anel, MAXIMO, destino);
+    if a.camera {
+        println!("camera: {}", g.camera.lock());
+    }
     println!("{r:?} | {} | {} MB guardados", g.estado.lock(), anel.lock().bytes() / 1_000_000);
 }
 
@@ -508,6 +536,7 @@ fn repetir(anel: &Mutex<Ring>) {
     todos.extend(c.audio.iter().enumerate().flat_map(|(t, f)| f.iter().map(move |p| (Some(t), p))));
     todos.sort_by_key(|(_, p)| p.pts);
     let dados: Vec<_> = todos.iter().map(|(t, p)| (*t, p.pts, p.key, p.ler().unwrap())).collect();
+    println!("repetindo {} pacotes, {} ms por volta", dados.len(), volta / 10_000);
     drop(todos);
     drop(c);
     for n in 1..=alvo * clock::SECOND / volta {
@@ -528,7 +557,8 @@ fn repetir(anel: &Mutex<Ring>) {
         let _ = windows::Win32::System::ProcessStatus::K32GetProcessMemoryInfo(
             windows::Win32::System::Threading::GetCurrentProcess(), &mut m, size_of_val(&m) as u32);
     }
-    println!("{} s guardados, {} MB em disco, {} MB reservados", anel.lock().seconds(), anel.lock().bytes() / 1_000_000, m.PagefileUsage / 1_000_000);
+    let r = anel.lock();
+    println!("{} s guardados, {} MB em disco, {} MB reservados", r.seconds(), r.bytes() / 1_000_000, m.PagefileUsage / 1_000_000);
 }
 
 /// Só quando for gravar ou consultar a placa: até lá, o programa parado ocupa bem menos.

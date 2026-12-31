@@ -289,6 +289,8 @@ mod testes {
             ("certo-100", "Clipe salvo", "RedM · últimos 2 min", true, 96),
             ("certo-200", "Clipe salvo", "RedM · últimos 2 min", true, 192),
             ("longo-200", "Clipe salvo", "Um jogo com um nome realmente muito comprido · 45 s", true, 192),
+            ("pasta-200", "Clipe salvo", "Em Vídeos: a pasta escolhida falhou", true, 192),
+            ("salvando-200", "Salvando o clipe", "Counter-Strike 2 · 29 min 59 s", true, 192),
             ("erro-200", "O clipe não foi salvo", "Ainda não há nada gravado", false, 192),
         ] {
             unsafe {

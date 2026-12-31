@@ -45,6 +45,11 @@ pub struct Ajustes {
     pub automatico: bool,
     pub ignorados: Vec<String>,
     pub com_windows: bool,
+    /// Gravar tudo o que aparece na tela, com ou sem jogo aberto.
+    pub tela: bool,
+    /// A webcam só é aberta com isto ligado. `camera_id` vazio: a primeira que houver.
+    pub camera: bool,
+    pub camera_id: String,
 }
 
 pub fn pasta() -> PathBuf {
@@ -84,6 +89,9 @@ impl Ajustes {
             automatico: sim("automatico", true),
             ignorados: minusculas(&v["ignorados"]),
             com_windows: sim("com_windows", false),
+            tela: sim("tela", false),
+            camera: sim("camera", false),
+            camera_id: v["camera_id"].as_str().unwrap_or("").into(),
         }
     }
 
@@ -153,6 +161,8 @@ mod testes {
         assert!(a.so_mudou_tempo_ou_pasta(&b) && !a.so_mudou_tempo_ou_pasta(&Ajustes { mbps: 20, ..b }));
         assert_eq!(Ajustes::de(&json!({"mbps": 12})).mbps, 0);
         assert_eq!(Ajustes::de(&json!({"altura": 720, "mbps": 12})).mbps, 12);
+        assert!(!a.tela && Ajustes::de(&json!({"tela": true})).tela);
+        assert!(!a.camera && Ajustes::de(&json!({"camera": true})).camera);
         assert!(a.automatico && a.som(vec![]).mic_key.is_none());
         let m = Ajustes::de(&json!({"mic_segurar": true, "mic_tecla": 5, "mic_modificadores": 2}));
         assert_eq!(m.som(vec![]).mic_key, Some((5, 2)));

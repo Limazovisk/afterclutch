@@ -21,6 +21,8 @@ pub struct EncoderSettings {
     pub height: u32,
     pub fps: u32,
     pub bitrate: u32,
+    /// Quadros entre um quadro inteiro e o próximo.
+    pub gop: u32,
 }
 
 pub struct H264Encoder {
@@ -36,7 +38,7 @@ pub struct H264Encoder {
     pub name: String,
 }
 
-fn pack(hi: u32, lo: u32) -> u64 {
+pub fn pack(hi: u32, lo: u32) -> u64 {
     (hi as u64) << 32 | lo as u64
 }
 
@@ -96,8 +98,7 @@ fn set_codec_api(codec: &ICodecAPI, s: &EncoderSettings, verbose: bool) {
     };
     set(&CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32), "rate control");
     set(&CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(s.bitrate), "bitrate");
-    // One keyframe per second: clips start at most 1s earlier than asked.
-    set(&CODECAPI_AVEncMPVGOPSize, VARIANT::from(s.fps), "GOP size");
+    set(&CODECAPI_AVEncMPVGOPSize, VARIANT::from(s.gop), "GOP size");
     // No B-frames keeps latency down. Low latency mode implies it on most
     // encoders anyway (NVIDIA rejects the explicit setting), and the muxer
     // copes with reordered frames regardless.

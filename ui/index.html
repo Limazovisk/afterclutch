@@ -182,6 +182,17 @@ input[type=range]:disabled { opacity: .4; }
 .gaveta .clipe[aria-current=true] { background: var(--alto); }
 .atalho { display: flex; justify-content: space-between; align-items: center; min-height: 32px; padding: 0 6px; color: var(--medio); }
 .palco { flex: 1; min-width: 0; position: relative; margin: 16px; }
+#cam { position: absolute; cursor: move; touch-action: none; outline: 1.5px solid #ffffff59; outline-offset: -1px; }
+#cam:hover, #cam.pega { outline: 2px solid #fff; }
+#cam video { pointer-events: none; }
+#cam i { position: absolute; right: -7px; bottom: -7px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px #000a; cursor: nwse-resize; }
+.quatro { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.quatro button { height: 34px; background: var(--fundo); border-radius: 7px; position: relative; }
+.quatro button:hover { background: #0d0c12; }
+.quatro button::before { content: ''; position: absolute; inset: 7px calc(50% - 17px); border: 1.5px solid var(--suave); border-radius: 3px; }
+.quatro button::after { content: ''; position: absolute; width: 11px; height: 7px; border-radius: 1.5px; background: #fff; left: calc(50% - 14px); top: 10px; }
+.quatro [data-c^="1"]::after { left: calc(50% + 3px); }
+.quatro [data-c$="1"]::after { top: auto; bottom: 10px; }
 video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .geral { width: 256px; border-left: 1px solid var(--linha); background: var(--painel); padding: 14px 10px; overflow-y: auto; scrollbar-width: none; }
 .bloco { background: var(--cartao); border-radius: 8px; padding: 12px; margin-bottom: 8px; }
@@ -232,6 +243,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   <symbol id="i-ajustes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 3v2.6M12 18.4V21M3 12h2.6M18.4 12H21M5.6 5.6l1.9 1.9M16.5 16.5l1.9 1.9M5.6 18.4l1.9-1.9M16.5 7.5l1.9-1.9"/></symbol>
   <symbol id="i-voltar" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
   <symbol id="i-gravar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.6"/><path d="m15.5 11 5.5-3v8l-5.5-3"/></symbol>
   <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM15.8 9.2a4 4 0 0 1 0 5.6M18.6 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
   <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
   <symbol id="i-janela" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/></symbol>
@@ -324,12 +336,17 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
       <section id="ajustes" hidden>
         <div class="coluna">
           <div id="aj-gravacao" data-aj>
-            <h1>Gravação</h1><p class="sub">Guarda os últimos segundos do jogo e salva quando você aperta a tecla.</p>
+            <h1>Gravação</h1><p class="sub">Guarda os últimos segundos e salva quando você aperta a tecla.</p>
             <p class="erro" id="g-erro" role="alert" hidden></p>
             <div class="cartao">
-              <div class="linha-aj"><svg><use href="#i-gravar"/></svg><div><b>Gravar os jogos</b><span class="sub" id="g-detalhe"></span></div><button class="chave" role="switch" id="g-ligar" aria-label="Gravar os jogos"></button></div>
+              <div class="linha-aj"><svg><use href="#i-gravar"/></svg><div><b id="g-ligar-t">Gravar os jogos</b><span class="sub" id="g-detalhe"></span></div><button class="chave" role="switch" id="g-ligar" aria-label="Gravar os jogos"></button></div>
+              <div class="linha-aj"><div><b>O que gravar</b><span class="sub" id="g-tela-d"></span></div><select id="g-oque" aria-label="O que gravar"><option value="">Só os jogos</option><option value="1">Tela inteira</option></select></div>
               <div class="linha-aj"><div><b>Duração do clipe</b><span class="sub">Quanto tempo para trás é salvo</span></div><select id="g-tempo" aria-label="Duração do clipe"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="180">3 minutos</option><option value="300">5 minutos</option><option value="600">10 minutos</option><option value="1200">20 minutos</option><option value="1800">30 minutos</option><option value="">Personalizada</option></select></div>
               <div class="linha-aj" id="g-linha-tempo" hidden><div><b>Tempo personalizado</b><span class="sub">De 10 segundos a 30 minutos</span></div><label class="tempo"><input type="number" id="g-min" min="0" max="30" aria-label="Minutos">min</label><label class="tempo"><input type="number" id="g-seg" min="0" max="59" aria-label="Segundos">s</label></div>
+            </div>
+            <div class="cartao"><h2>Webcam</h2>
+              <div class="linha-aj"><svg><use href="#i-camera"/></svg><div><b>Gravar a webcam junto</b><span class="sub" id="g-camera-d"></span></div><button class="chave" role="switch" id="g-camera" aria-label="Gravar a webcam junto"></button></div>
+              <div class="linha-aj" id="g-linha-camera" hidden><div><b>Câmera</b></div><select id="g-camera-id" aria-label="Câmera"></select></div>
             </div>
             <div class="cartao"><h2>Onde salvar</h2>
               <div class="linha-aj"><svg><use href="#i-pasta"/></svg><div><b id="g-pasta"></b><span class="sub" id="g-livre"></span></div><button class="bt" id="g-abrir-pasta">Abrir</button><button class="bt" id="g-mudar-pasta">Mudar pasta</button></div>
@@ -366,7 +383,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             </div>
           </div>
           <div id="aj-jogos" data-aj>
-            <h1>Jogos</h1><p class="sub">A gravação só acontece com um jogo aberto.</p>
+            <h1>Jogos</h1><p class="sub" id="g-jogos-d"></p>
             <div class="cartao">
               <div class="linha-aj"><div><b>Reconhecer jogos sozinho</b><span class="sub">Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, Roblox, Minecraft e os que o Windows conhece</span></div><button class="chave" role="switch" id="g-automatico" aria-label="Reconhecer jogos sozinho"></button></div>
               <div id="g-agora"></div>
@@ -403,6 +420,9 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
     <aside class="geral">
       <h2>Geral</h2>
       <div class="bloco"><h3>Volume da prévia</h3><div class="volume"><input type="range" id="volume" aria-label="Volume da prévia" min="0" max="100" value="100"><output id="volume-v" class="num">100</output></div></div>
+      <div class="bloco" id="b-cam" hidden><h3>Webcam</h3><div class="som"><svg><use href="#i-camera"/></svg>Mostrar no clipe<button class="chave" role="switch" id="c-liga" aria-label="Mostrar a webcam no clipe"></button></div>
+        <div id="c-ajustes"><div class="volume"><span>Tamanho</span><input type="range" id="c-tamanho" aria-label="Tamanho da webcam" min="8" max="60" step="0.5"></div>
+        <div class="quatro"><button data-c="00" aria-label="Webcam no canto de cima, à esquerda"></button><button data-c="10" aria-label="Webcam no canto de cima, à direita"></button><button data-c="01" aria-label="Webcam no canto de baixo, à esquerda"></button><button data-c="11" aria-label="Webcam no canto de baixo, à direita"></button></div></div><p id="c-nota"></p></div>
       <div class="bloco" id="b-sons"><h3>Sons no clipe exportado</h3><div id="e-sons"></div><p id="e-nota"></p></div>
       <div class="bloco"><h3>Tamanho para o Discord</h3>
         <div class="dois" role="radiogroup" aria-label="Limite de tamanho do Discord" id="limites"><button role="radio" data-mb="20">20 MB</button><button role="radio" data-mb="50" title="Precisa do Nitro Basic">50 MB</button></div>
@@ -451,6 +471,7 @@ let volta = [], vai = [];
 let limite = 20, mudos = new Set();   // tamanho para o Discord e faixas desligadas
 let picos = null, tira = null, nTira = 0;
 let zoom = 1, rol = 0;   // aproximação e rolagem, em quadros
+let lugar = null, cam = null;   // onde a webcam aparece (0 a 1) e o player dela; vazios em clipe sem webcam
 let tocando = false, iSeg = 0, arrasto = null, exportando = false;
 let salvo = '', enviado = '';   // como o corte estava ao abrir ou na última exportação
 
@@ -483,7 +504,7 @@ function buscar(f) {     // mostra o quadro f do original; junta pedidos seguido
   alvo = (f + 0.5) / clipe.fps;
   if (!video.seeking) { video.currentTime = alvo; alvo = null; }
 }
-video.addEventListener('seeked', () => { if (alvo !== null) { video.currentTime = alvo; alvo = null; } });
+video.addEventListener('seeked', () => { if (alvo !== null) { video.currentTime = alvo; alvo = null; } acertarCam(); });
 function irPara(p) {
   pos = limitar(p, 0, total());
   const o = onde(pos);
@@ -496,11 +517,13 @@ function tocar(liga) {
   if (liga && pos >= total() - 1) irPara(0);
   tocando = liga;
   liga ? video.play() : video.pause();
+  if (cam && !liga) cam.pause();
   $('ico-tocar').setAttribute('d', liga ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M7 4.5v15l12-7.5z');
   if (!liga) irPara(pos);
   pedir();
 }
 function acompanhar() {
+  acertarCam();
   if (video.seeking || alvo !== null) return;
   const f = Math.floor(video.currentTime * clipe.fps + 0.01);
   const [a, b] = segs[iSeg];
@@ -515,8 +538,9 @@ function acompanhar() {
 }
 
 // ---------- edição ----------
+const foto = () => JSON.stringify([segs, lugar]);
 function mudar(fazer) {
-  volta.push(JSON.stringify(segs)); vai = [];
+  volta.push(foto()); vai = [];
   fazer(); depois();
 }
 function depois() {
@@ -547,8 +571,9 @@ function aparar(lado) {
 }
 function historico(de, para) {
   if (!de.length) return;
-  para.push(JSON.stringify(segs));
-  segs = JSON.parse(de.pop()); sel = -1; depois();
+  para.push(foto());
+  [segs, lugar] = JSON.parse(de.pop()); sel = -1; depois(); telaCam();
+  if (lugar) localStorage.camera = JSON.stringify(lugar);
 }
 function botoes() {
   const ok = !!clipe;
@@ -670,6 +695,83 @@ function desenhar() {
 new ResizeObserver(pedir).observe(cv);
 document.fonts.load('600 12px Geist').then(pedir);      // o desenho espera a letra chegar
 
+// ---------- webcam ----------
+// A imagem dela é um segundo player, por cima do primeiro. Só é criado quando o clipe tem webcam.
+function acertarCam() {
+  if (!cam || !cam.readyState || cam.seeking || video.seeking) return;
+  const t = limitar(video.currentTime - clipe.camera.inicio, 0, cam.duration || 0);
+  if (Math.abs(cam.currentTime - t) > (tocando ? .12 : .01)) cam.currentTime = t;
+  if (tocando && cam.paused && t < cam.duration - .1) cam.play().catch(() => {});
+}
+const alturaCam = l => l * clipe.largura / clipe.altura * clipe.camera.altura / clipe.camera.largura;
+const maiorCam = () => Math.min(.6, 1 / alturaCam(1));
+function porCam(x, y, l) {
+  l = limitar(l, .08, maiorCam());
+  Object.assign(lugar, { l, x: limitar(x, 0, 1 - l), y: limitar(y, 0, Math.max(0, 1 - alturaCam(l))) });
+  telaCam();
+}
+function canto(c) {
+  const mx = .02, my = mx * clipe.largura / clipe.altura;
+  porCam(c[0] === '1' ? 1 - lugar.l - mx : mx, c[1] === '1' ? 1 - alturaCam(lugar.l) - my : my, lugar.l);
+}
+function telaCam() {
+  $('b-cam').hidden = !lugar;
+  if (!lugar) return;
+  $('c-liga').setAttribute('aria-checked', lugar.liga); $('c-ajustes').hidden = !lugar.liga;
+  $('c-tamanho').max = maiorCam() * 100; $('c-tamanho').value = lugar.l * 100;
+  $('c-nota').textContent = !lugar.liga ? 'O arquivo exportado sai só com a imagem gravada.' : cam ? 'Arraste a webcam na imagem para mudar de lugar.' : 'Carregando a imagem da webcam…';
+  const el = $('cam');
+  if (!el) return;
+  const p = el.parentElement, e = Math.min(p.clientWidth / clipe.largura, p.clientHeight / clipe.altura), w = clipe.largura * e, h = clipe.altura * e;
+  el.hidden = !lugar.liga;
+  el.style.cssText = `left:${(p.clientWidth - w) / 2 + lugar.x * w}px;top:${(p.clientHeight - h) / 2 + lugar.y * h}px;width:${lugar.l * w}px;height:${alturaCam(lugar.l) * h}px`;
+}
+function abrirCam() {
+  const el = document.createElement('div');
+  el.id = 'cam'; el.innerHTML = '<video muted preload="auto"></video><i></i>';
+  cam = el.firstChild; cam.muted = true;
+  cam.addEventListener('loadeddata', acertarCam); cam.addEventListener('seeked', acertarCam);
+  cam.src = `/camera/${clipe.id}`;
+  let pega = null;
+  el.onpointerdown = ev => {
+    if (ev.button) return;
+    el.setPointerCapture(ev.pointerId); el.classList.add('pega');
+    const r = el.getBoundingClientRect();
+    pega = { x: ev.clientX, y: ev.clientY, de: { ...lugar }, w: r.width / lugar.l, h: r.height / alturaCam(lugar.l), puxa: ev.target.tagName === 'I', antes: foto() };
+  };
+  el.onpointermove = ev => {
+    if (!pega) return;
+    const dx = (ev.clientX - pega.x) / pega.w, dy = (ev.clientY - pega.y) / pega.h, { x, y, l } = pega.de;
+    // Crescendo, o canto de cima fica parado: o limite é a borda da imagem.
+    if (pega.puxa) porCam(x, y, Math.min(l + (dx + dy * l / alturaCam(l)) / 2, 1 - x, l * (1 - y) / alturaCam(l))); else porCam(x + dx, y + dy, l);
+  };
+  el.onpointerup = el.onpointercancel = () => { if (pega) { const a = pega.antes; pega = null; el.classList.remove('pega'); guardarCam(a); } };
+  document.querySelector('.palco').append(el);
+  telaCam();
+}
+function fecharCam() {
+  if (cam) { cam.removeAttribute('src'); cam.load(); $('cam').remove(); mandar('largar'); }
+  cam = lugar = null; telaCam();
+}
+// Cada mudança pode ser desfeita, e o lugar escolhido vale para os próximos clipes.
+function guardarCam(antes) {
+  if (foto() === antes) return;
+  volta.push(antes); vai = [];
+  localStorage.camera = JSON.stringify(lugar);
+  botoes();
+}
+$('c-liga').onclick = () => { const a = foto(); lugar.liga = !lugar.liga; telaCam(); guardarCam(a); };
+let antesTamanho = '';
+$('c-tamanho').oninput = e => {
+  antesTamanho ||= foto();
+  // Cresce a partir do canto mais perto, para não sair do lugar escolhido.
+  const l = limitar(e.target.value / 100, .08, maiorCam()), { x, y } = lugar, d = l - lugar.l, dh = alturaCam(l) - alturaCam(lugar.l);
+  porCam(x + lugar.l / 2 > .5 ? x - d : x, y + alturaCam(lugar.l) / 2 > .5 ? y - dh : y, l);
+};
+$('c-tamanho').onchange = () => { guardarCam(antesTamanho); antesTamanho = ''; };
+document.querySelectorAll('[data-c]').forEach(b => { b.onclick = () => { const a = foto(); canto(b.dataset.c); guardarCam(a); }; });
+new ResizeObserver(() => telaCam()).observe(document.querySelector('.palco'));
+
 // ---------- mouse na linha do tempo ----------
 let sobre = null;
 function alvoEm(ev) {
@@ -689,7 +791,7 @@ cv.addEventListener('pointerdown', ev => {
   if (tocando) tocar(false);
   const t = alvoEm(ev);
   sel = t.i ?? -1;
-  if (t.lado) arrasto = { i: t.i, lado: t.lado, x: t.x, e: escala(), de: segs[t.i][t.lado === 'a' ? 0 : 1], antes: JSON.stringify(segs) };
+  if (t.lado) arrasto = { i: t.i, lado: t.lado, x: t.x, e: escala(), de: segs[t.i][t.lado === 'a' ? 0 : 1], antes: foto() };
   else { arrasto = { agulha: true }; irPara(paraP(t.x)); }
   botoes();
 });
@@ -713,7 +815,7 @@ function soltar() {
   if (!arrasto) return;
   const a = arrasto; arrasto = null;
   if (a.agulha) return pedir();
-  if (JSON.stringify(segs) !== a.antes) {
+  if (foto() !== a.antes) {
     volta.push(a.antes); vai = [];
     pos = a.lado === 'a' ? inicioDe(a.i) : inicioDe(a.i + 1) - 1;
   }
@@ -772,16 +874,17 @@ function ir(nova) {
   document.querySelectorAll('.ir[data-ir]').forEach(b => b.setAttribute('aria-current', b.dataset.ir === nova && !(nova === 'clipes' && b.closest('#menu-ajustes'))));
   document.querySelectorAll('[data-aj]').forEach(d => { d.hidden = d.id !== nova; });
   $('painel').scrollTop = 0;
-  if (aj) { mandar('gravador_listar'); telaGravador(); } else lista();
+  if (aj) { cameras = null; pediu = false; mandar('gravador_listar'); telaGravador(); } else lista();
 }
 document.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => { if (b.dataset.ir === 'clipes') filtro.jogo = ''; ir(b.dataset.ir); }; });
 $('sair').onclick = () => sair(() => ir(antesDoCorte));
 
 // ---------- sair sem perder um corte ----------
-const marca = () => JSON.stringify([segs, sonsEscolhidos()]);
+const marca = () => JSON.stringify([segs, sonsEscolhidos(), lugar]);
 const pendente = () => !!clipe && marca() !== salvo;
 function largarClipe() {      // fecha o clipe: da próxima vez ele abre inteiro
   if (tocando) tocar(false);
+  fecharCam();
   clipe = null; volta = []; vai = [];
   video.removeAttribute('src'); video.load();
 }
@@ -1114,7 +1217,7 @@ function exportar(mb) {
   if (tocando) tocar(false);
   exportando = true; enviado = marca(); botoes();
   aviso(mb ? `Exportando para o Discord (${mb} MB)` : 'Exportando', '', '<div class="prog"><div></div></div><div class="acoes"><button class="bt" data-f="cancelar">Cancelar</button></div>');
-  mandar('exportar', { trechos: juntar(), limite: mb, sons: sonsEscolhidos() });
+  mandar('exportar', { trechos: juntar(), limite: mb, sons: sonsEscolhidos(), camera: lugar?.liga ? lugar : null });
 }
 // Junta pedaços vizinhos: dividir sem apagar não cria emenda.
 function juntar() {
@@ -1143,7 +1246,7 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false };
+const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '' };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
@@ -1156,7 +1259,7 @@ function qualidade() {
 }
 const semExe = p => { const n = p.replace(/\.exe$/i, ''); return n[0].toUpperCase() + n.slice(1); };
 const porExtenso = s => [s >= 60 && `${Math.floor(s / 60)} min`, s % 60 && `${s % 60} s`].filter(Boolean).join(' ');
-let livreTempo = false;
+let livreTempo = false, cameras = null, estadoCam = '';
 function tempoLivre() {
   const s = Math.min(1800, Math.max(10, Math.round((+$('g-min').value || 0) * 60 + (+$('g-seg').value || 0))));
   $('g-min').value = Math.floor(s / 60); $('g-seg').value = s % 60;
@@ -1229,22 +1332,35 @@ function telaGravador() {
   $('g-recomendado').disabled = !grav.altura && !grav.fps && !grav.mbps;
   $('g-recomendado').textContent = $('g-recomendado').disabled ? 'Em uso' : 'Usar o recomendado';
   $('g-windows').setAttribute('aria-checked', grav.com_windows);
+  $('g-oque').value = grav.tela ? '1' : ''; $('g-ligar-t').textContent = grav.tela ? 'Gravar a tela inteira' : 'Gravar os jogos'; $('g-ligar').setAttribute('aria-label', $('g-ligar-t').textContent);
+  $('g-tela-d').textContent = grav.tela ? 'O monitor principal, com a área de trabalho, conversas e notificações. Grava o tempo todo enquanto estiver ligado.' : 'Só com um jogo aberto. A área de trabalho não aparece no clipe.';
+  $('g-jogos-d').textContent = grav.tela ? 'Você está gravando a tela inteira, então a gravação não espera um jogo. Esta lista serve para separar o som do jogo e dar nome ao clipe.' : 'A gravação só acontece com um jogo aberto.';
+  $('g-camera').setAttribute('aria-checked', grav.camera); $('g-linha-camera').hidden = !grav.camera;
+  $('g-camera-d').textContent = !grav.camera ? 'Desligada: a câmera nem é aberta e não pesa nada' : cameras && !cameras.length ? 'Nenhuma câmera ligada a este PC' : estadoCam && estadoCam !== 'ok' ? estadoCam : 'Fica separada da imagem gravada: você escolhe o lugar e o tamanho na tela de corte';
+  $('g-camera-d').style.color = grav.camera && (cameras?.length === 0 || (estadoCam && estadoCam !== 'ok')) ? 'var(--coral)' : '';
+  if (grav.camera && !cameras) pedirCameras();
+  $('g-camera-id').replaceChildren(new Option('A primeira que estiver ligada', ''), ...(cameras || []).map(c => new Option(c.nome, c.id)));
+  if (grav.camera_id && !(cameras || []).some(c => c.id === grav.camera_id)) $('g-camera-id').append(new Option('Câmera escolhida (desligada agora)', grav.camera_id));
+  $('g-camera-id').value = grav.camera_id;
   $('g-volume').value = grav.volume_mic * 100; $('g-volume-v').textContent = Math.round(grav.volume_mic * 100) + '%'; $('g-mic').value = grav.mic;
   $('g-mic').disabled = $('g-volume').disabled = !grav.microfone;
   $('g-dura').textContent = `Clipe ${porExtenso(grav.segundos)}`;
-  const cheio = grav.segundos * (q.mbps + .8) / 8 * 1e6;
-  $('g-memoria').textContent = `Durante o jogo, o trecho guardado fica em arquivos temporários no disco do Windows, apagados sozinhos: uns ${tamanho(cheio)} com o clipe cheio. O clipe salvo sai com esse mesmo tamanho.${grav.segundos > 300 ? ' Clipes longos demoram um pouco mais para salvar.' : ''} Mudar a qualidade ou os sons recomeça o trecho guardado; mudar a duração ou a pasta, não.`;
+  const cheio = grav.segundos * (q.mbps + .8 + (grav.camera ? 4 : 0)) / 8 * 1e6;
+  $('g-memoria').textContent = `${grav.tela ? 'Enquanto grava' : 'Durante o jogo'}, o trecho guardado fica em arquivos temporários no disco do Windows, apagados sozinhos: uns ${tamanho(cheio)} com o clipe cheio. O clipe salvo sai com esse mesmo tamanho.${grav.segundos > 300 ? ' Clipes longos demoram um pouco mais para salvar.' : ''} Mudar a qualidade ou os sons recomeça o trecho guardado; mudar a duração ou a pasta, não.`;
 }
+let pediu = false;
+function pedirCameras() { if (!pediu) { pediu = true; mandar('cameras'); } }
 function mostrarGravador(m) {
   const e = m.estado || {}, on = m.aberto, mudou = on !== aberto;
   aberto = on;
   if (m.ajustes && !lidos) { grav = { ...PADRAO, ...m.ajustes }; if (m.ajustes.altura === undefined) grav.mbps = 0; lidos = true; telaGravador(); }
   if (e.exe !== jogoAgora.exe) { jogoAgora = { jogo: e.jogo, exe: e.exe }; telaGravador(); }
+  if ((e.camera || '') !== estadoCam) { estadoCam = e.camera || ''; telaGravador(); }
   $('g-pasta').textContent = m.pasta;
   $('g-livre').textContent = m.livre == null ? 'O disco dessa pasta não está ligado: os clipes vão para Vídeos\\Clipes até ele voltar' : `${tamanho(m.livre)} livres nesse disco`;
   $('g-livre').style.color = m.livre == null ? 'var(--coral)' : '';
   $('luz').className = 'luz ' + (!on ? '' : e.gravando ? 'on' : 'espera');
-  $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Gravando ${e.jogo} · ${minutos(e.guardados)}` : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
+  $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Gravando ${e.tela ? 'a tela' : e.jogo} · ${minutos(e.guardados)}` : e.tela ? 'Começando a gravar a tela' : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
   $('g-detalhe').textContent = !on ? 'Desligado' : e.gravando ? `${minutos(e.guardados)} prontos para salvar com ${grav.nome_tecla}` : 'Ligado. Começa sozinho quando o jogo abrir.';
   $('g-ligar').setAttribute('aria-checked', on);
   const erro = e.erro ? 'A gravação não conseguiu capturar a tela. ' + e.erro.replace('Video error: ', '')
@@ -1268,6 +1384,9 @@ $('g-abrir-pasta').onclick = () => mandar('pasta');
 $('g-pasta-padrao').onclick = () => usarPasta('');
 for (const k of ['altura', 'fps', 'mbps']) $('g-' + k).onchange = e => salvarGravador({ [k]: +e.target.value });
 $('g-recomendado').onclick = () => salvarGravador({ altura: 0, fps: 0, mbps: 0 });
+$('g-oque').onchange = e => salvarGravador({ tela: !!e.target.value });
+$('g-camera').onclick = () => { cameras = null; pediu = false; salvarGravador({ camera: !grav.camera }); };
+$('g-camera-id').onchange = e => salvarGravador({ camera_id: e.target.value });
 $('g-automatico').onclick = () => salvarGravador({ automatico: !grav.automatico });
 $('g-modo').onchange = e => salvarGravador({ mic_segurar: !!e.target.value });
 $('g-mic').onchange = e => salvarGravador({ mic: e.target.value });
@@ -1325,14 +1444,23 @@ function receber(m) {
     sair(() => mandar('abrir', { id: m.id }));
   } else if (m.tipo === 'aberto') {
     if (tocando) tocar(false);
+    fecharCam();
     clipe = m; clipe.curto = jogoDe(m.nome) || 'Vídeo'; picos = tira = null; sel = -1; pos = 0; rol = 0; arrasto = null; alvo = null; mudos = new Set();
-    segs = [[0, m.quadros]]; volta = []; vai = []; salvo = marca();
+    segs = [[0, m.quadros]]; volta = []; vai = [];
+    if (m.camera) {
+      const antes = JSON.parse(localStorage.camera || 'null');
+      lugar = { x: 0, y: 0, l: .22, ...antes, liga: true };
+      antes ? porCam(lugar.x, lugar.y, lugar.l) : canto('11');
+    }
+    salvo = marca();
     $('zoom').value = 0;
     $('titulo').textContent = bonito(m.nome);
     video.src = `/video/${m.id}`;
     video.addEventListener('loadedmetadata', () => irPara(0), { once: true });
     if (exportando === false) $('aviso').classList.remove('on');
     ir('editor'); aplicarZoom(); telaSons(); mostrarGaveta(); botoes(); pedirPlano();
+  } else if (m.tipo === 'camera' && meu) {
+    if (m.ok) abrirCam(); else $('c-nota').textContent = 'Não consegui abrir a imagem da webcam.';
   } else if (m.tipo === 'onda' && meu) { picos = m.picos; pedir(); }
   else if (m.tipo === 'tira' && meu) {
     const im = new Image();
@@ -1352,6 +1480,7 @@ function receber(m) {
       `<div class="acoes"><button class="bt forte" data-f="copiar">Copiar arquivo</button><button class="bt" data-f="mostrar">Mostrar na pasta</button>${FECHAR}</div>`);
   } else if (m.tipo === 'pasta') { usarPasta(m.caminho); aviso('Pasta trocada', 'Os próximos clipes vão para ela.', '', 3000); }
   else if (m.tipo === 'pasta_ruim') aviso('Não dá para usar essa pasta', m.texto, `<div class="acoes">${FECHAR}</div>`);
+  else if (m.tipo === 'cameras') { cameras = m.itens || []; telaGravador(); }
   else if (m.tipo === 'gravador') mostrarGravador(m);
   else if (m.tipo === 'gravador_erro') aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
   else if (m.tipo === 'gravador_lista') {

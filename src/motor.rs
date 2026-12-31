@@ -23,11 +23,44 @@ pub struct Info {
     pub altura: u64,
     /// Nome de cada faixa de áudio, na ordem do arquivo. A primeira é a mistura de todas.
     pub faixas: Vec<String>,
+    pub camera: Option<Camera>,
+}
+
+/// A webcam, quando foi gravada: a segunda faixa de vídeo do clipe.
+#[derive(Clone, Debug)]
+pub struct Camera {
+    pub largura: u64,
+    pub altura: u64,
+    /// Segundos do clipe em que a imagem dela começa.
+    pub inicio: f64,
+    /// Onde entra no arquivo exportado. `None`: fica de fora.
+    pub lugar: Option<Lugar>,
+}
+
+/// Canto de cima à esquerda e largura, de 0 a 1, em relação à imagem do jogo.
+#[derive(Clone, Copy, Debug)]
+pub struct Lugar {
+    pub x: f64,
+    pub y: f64,
+    pub l: f64,
 }
 
 impl Info {
     pub fn fps(&self) -> f64 {
         self.fps_num as f64 / self.fps_den as f64
+    }
+
+    /// Posição e tamanho da câmera em pixels pares, sempre dentro da imagem.
+    fn camera_em_pixels(&self) -> Option<[u64; 4]> {
+        let c = self.camera.as_ref()?;
+        let p = c.lugar?;
+        let (w, h) = (self.largura as f64, self.altura as f64);
+        let forma = c.altura as f64 / c.largura as f64;
+        let par = |v: f64| (v / 2.0).round() as u64 * 2;
+        let l = (p.l.clamp(0.05, 1.0) * w).min(h / forma);
+        let (cl, ca) = (par(l).max(2), par(l * forma).max(2));
+        let cabe = |v: f64, livre: u64| par(v.max(0.0)).min(livre & !1);
+        Some([cabe(p.x * w, self.largura.saturating_sub(cl)), cabe(p.y * h, self.altura.saturating_sub(ca)), cl, ca])
     }
 }
 
@@ -108,6 +141,18 @@ pub fn ler(arquivo: &Path) -> Result<Info, String> {
         .or_else(|| video["r_frame_rate"].as_str().and_then(fracao))
         .ok_or("Não consegui ler a taxa de quadros.")?;
     let segundos = |x: &Value| x.as_str().and_then(|t| t.parse::<f64>().ok());
+    // Só a do gravador: outros programas põem uma capa como segunda imagem.
+    let camera = fluxos
+        .iter()
+        .find(|s| s["codec_type"] == "video" && s["tags"]["handler_name"] == "Camera")
+        .and_then(|s| {
+            Some(Camera {
+                largura: s["width"].as_u64().filter(|&x| x > 0)?,
+                altura: s["height"].as_u64().filter(|&x| x > 0)?,
+                inicio: segundos(&s["start_time"]).unwrap_or(0.0).max(0.0),
+                lugar: None,
+            })
+        });
     let duracao = segundos(&video["duration"])
         .or_else(|| segundos(&v["format"]["duration"]))
         .ok_or("Não consegui ler a duração.")?;
@@ -133,7 +178,26 @@ pub fn ler(arquivo: &Path) -> Result<Info, String> {
         largura: video["width"].as_u64().unwrap_or(1920),
         altura: video["height"].as_u64().unwrap_or(1080),
         faixas,
+        camera,
     })
+}
+
+/// Só a imagem da câmera, sem recomprimir: o player da tela toca uma faixa de vídeo por arquivo.
+pub fn separar_camera(arquivo: &Path, destino: &Path) -> Result<(), String> {
+    let tmp = destino.with_extension("tmp.mp4");
+    let r = rodar(
+        comando("ffmpeg")
+            .args(["-v", "error", "-y", "-i"])
+            .arg(arquivo)
+            .args(["-map", "0:v:1", "-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart"])
+            .arg(&tmp),
+        "ffmpeg",
+    )
+    .and_then(|_| fs::rename(&tmp, destino).map_err(|e| e.to_string()));
+    if r.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    r
 }
 
 /// Uma tira só com todas as miniaturas lado a lado. Devolve quantas foram pedidas.
@@ -151,7 +215,7 @@ pub fn miniaturas(arquivo: &Path, info: &Info, destino: &Path) -> Result<u64, St
         comando("ffmpeg")
             .args(["-v", "error", "-y", "-skip_frame", "nokey", "-i"])
             .arg(arquivo)
-            .args(["-an", "-vf", &filtro, "-frames:v", "1", "-q:v", "4"])
+            .args(["-map", "0:v:0", "-an", "-vf", &filtro, "-frames:v", "1", "-q:v", "4"])
             .arg(&tmp),
         "ffmpeg",
     )?;
@@ -231,7 +295,7 @@ pub fn capa(arquivo: &Path, destino: &Path) -> Result<(), String> {
         comando("ffmpeg")
             .args(["-v", "error", "-y", "-ss", "1", "-i"])
             .arg(arquivo)
-            .args(["-frames:v", "1", "-vf", "scale=400:-2", "-q:v", "4"])
+            .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "scale=400:-2", "-q:v", "4"])
             .arg(destino),
         "ffmpeg",
     )
@@ -253,11 +317,22 @@ fn filtro(info: &Info, trechos: &[(u64, u64)], faixas: usize, sons: Sons, plano:
         f += &(0..trechos.len()).map(|i| format!("[m{i}]")).collect::<String>();
         f.push(';');
     }
+    let taxa = format!("fps={}/{}:start_time=0", info.fps_num, info.fps_den);
+    let camera = info.camera_em_pixels();
+    if let Some([x, y, l, a]) = camera {
+        // Põe a câmera antes de cortar: as duas imagens são cortadas juntas e não saem do tempo.
+        f += &format!(
+            "[0:v:0]{taxa}[jogo];[0:v:1]{taxa},scale={l}:{a}:flags=lanczos,setsar=1[cam];[jogo][cam]overlay={x}:{y},split={}",
+            trechos.len()
+        );
+        f += &(0..trechos.len()).map(|i| format!("[c{i}]")).collect::<String>();
+        f.push(';');
+    }
     for (i, &(a, b)) in trechos.iter().enumerate() {
+        let imagem = if camera.is_some() { format!("[c{i}]") } else { format!("[0:v:0]{taxa},") };
         // Corta por número de quadro, não por tempo: não há arredondamento.
         f += &format!(
-            "[0:v:0]fps={}/{}:start_time=0,trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS[v{i}];",
-            info.fps_num, info.fps_den
+            "{imagem}trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS[v{i}];"
         );
         entradas += &format!("[v{i}]");
         let (s, e) = (a as f64 / fps, b as f64 / fps);
@@ -426,7 +501,7 @@ fn exportar_normal(
 ) -> Result<(), String> {
     let mut c = comando("ffmpeg");
     c.args(["-v", "error", "-y", "-i"]).arg(arquivo);
-    if trechos == [(0, info.quadros)] && sons.is_none() {
+    if trechos == [(0, info.quadros)] && sons.is_none() && info.camera_em_pixels().is_none() {
         // Nada foi cortado: copia sem recomprimir.
         c.args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]);
     } else {
@@ -665,10 +740,62 @@ mod testes {
     }
 
     #[test]
+    fn camera_entra_onde_foi_posta_e_no_tempo_certo() {
+        let p = pasta("camera");
+        let f = p.join("com camera.mp4");
+        // Jogo preto; a câmera começa em 0,5 s e fica branca exatamente aos 3 s do clipe.
+        rodar(
+            comando("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=640x360:r=60:d=6"])
+                .args(["-itsoffset", "0.5", "-f", "lavfi", "-i"])
+                .arg("color=gray:s=320x180:r=30:d=5.5,geq=lum='if(gte(N,75),235,120)':cb=128:cr=128")
+                .args(["-f", "lavfi", "-i", "sine=440:d=6", "-map", "0", "-map", "2", "-map", "1", "-c:v", "libx264"])
+                .args(["-qp", "4", "-c:a", "aac", "-metadata:s:v:1", "handler_name=Camera"])
+                .arg(&f),
+            "ffmpeg",
+        )
+        .unwrap();
+        let mut info = ler(&f).unwrap();
+        let c = info.camera.clone().unwrap();
+        assert!((c.largura, c.altura) == (320, 180) && (c.inicio - 0.5).abs() < 0.04, "{c:?}");
+        let so_ela = p.join("camera.mp4");
+        separar_camera(&f, &so_ela).unwrap();
+        let s = ler(&so_ela).unwrap();
+        assert!((s.largura, s.quadros) == (320, 165) && s.faixas.is_empty(), "{s:?}");
+        let ctl = Controle::default();
+        // Sem posição, sai só o jogo.
+        let s = exportar(&f, &info, &[(0, 360)], None, None, "teste", &p, &ctl, &|_| {}).unwrap();
+        assert!(ler(&s).unwrap().camera.is_none() && brilhos(&s).iter().all(|&x| x < 5));
+        info.camera.as_mut().unwrap().lugar = Some(Lugar { x: 0.7, y: 0.9, l: 0.25 });
+        assert_eq!(info.camera_em_pixels(), Some([448, 270, 160, 90]));
+        let em = |f: &Path, corte: &str| {
+            rodar(
+                comando("ffmpeg").args(["-v", "error", "-i"]).arg(f)
+                    .args(["-vf", &format!("scale=640:360,crop={corte},scale=1:1:flags=area,format=gray"), "-f", "rawvideo", "-"]),
+                "ffmpeg",
+            )
+            .unwrap()
+        };
+        for limite in [None, Some(2_000_000)] {
+            // Tira o segundo 1 ao 2: o branco passa dos 3 s para os 2 s.
+            let s = exportar(&f, &info, &[(0, 60), (120, 360)], limite, None, "teste", &p, &ctl, &|_| {}).unwrap();
+            let r = ler(&s).unwrap();
+            assert!(r.quadros == 300 && r.camera.is_none() && r.faixas.len() == 1);
+            let dentro = em(&s, "140:70:458:280");
+            assert!(dentro[..119].iter().all(|x| (100..150).contains(x)) && dentro[121..].iter().all(|&x| x > 220));
+            assert!(em(&s, "400:200:10:10").iter().all(|&x| x < 5));
+        }
+        // Clipe inteiro com a câmera ligada também precisa juntar as duas.
+        let s = exportar(&f, &info, &[(0, 360)], None, None, "teste", &p, &ctl, &|_| {}).unwrap();
+        assert!(ler(&s).unwrap().quadros == 360 && em(&s, "140:70:458:280")[300] > 220);
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    #[test]
     fn recusa_cortes_invalidos() {
         let info = Info {
             duracao: 10.0, quadros: 600, fps_num: 60, fps_den: 1,
-            largura: 1920, altura: 1080, faixas: vec!["Master".into()],
+            largura: 1920, altura: 1080, faixas: vec!["Master".into()], camera: None,
         };
         assert!(validar(&info, &[]).is_err());
         assert!(validar(&info, &[(0, 700)]).is_err());

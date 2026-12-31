@@ -23,13 +23,20 @@ pub fn estado(pasta: &Path) -> Value {
     })
 }
 
+/// As webcams do PC. Só é chamado quando a pessoa liga a webcam ou abre os ajustes com ela ligada.
+pub fn cameras() -> Value {
+    json!({"tipo": "cameras", "itens": perguntar("--listar-cameras")})
+}
+
+/// Pergunta em um processo à parte, que termina logo e não deixa nada na memória.
+fn perguntar(o_que: &str) -> Option<Value> {
+    let s = Command::new(std::env::current_exe().ok()?).arg(o_que).creation_flags(0x0800_0000).output().ok()?;
+    serde_json::from_slice(&s.stdout).ok()
+}
+
 /// Microfones, programas com som agora e o que este PC aguenta.
 pub fn listar() -> Value {
-    let v = std::env::current_exe()
-        .and_then(|p| Command::new(p).arg("--listar").creation_flags(0x0800_0000).output())
-        .ok()
-        .and_then(|s| serde_json::from_slice::<Value>(&s.stdout).ok())
-        .unwrap_or(json!({}));
+    let v = perguntar("--listar").unwrap_or(json!({}));
     json!({"tipo": "gravador_lista", "microfones": v["microfones"], "programas": v["programas"], "pc": v["pc"]})
 }
 

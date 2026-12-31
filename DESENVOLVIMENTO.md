@@ -16,10 +16,16 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   (1080p a 360p) depende da duração; se passar do limite, tenta de novo menor.
 
 ## Gravação
-- Liga na faixa de cima ou em Configurações > Gravação. Só grava com um jogo aberto.
+- Liga na faixa de cima ou em Configurações > Gravação. Só grava com um jogo aberto, a não ser no modo "Tela inteira".
 - Guarda os últimos segundos já comprimidos pela placa de vídeo, em arquivos temporários de 16 MB
   (`%LOCALAPPDATA%\AfterClutch\temporario`), apagados sozinhos. A tecla (F10 de fábrica) salva em
   `Vídeos\Clipes` ou na pasta escolhida: tesoura e duas notas subindo, salvou; duas notas graves descendo, não salvou.
+- Tela inteira (`tela` nos ajustes): grava o monitor principal o tempo todo e desenha o ponteiro do mouse, que a captura do Windows
+  entrega à parte (`Mouse`, em `capture.rs`). O clipe ganha o nome do jogo que está na frente ou "Tela". Os sons são os mesmos do modo jogo.
+- Webcam (`gravador/src/camera.rs`): desligada de fábrica, e então não há linha, codificador nem câmera aberta. Ligada, vira a última faixa do
+  MP4 (`handler_name` "Camera"), com horário próprio e desativada, para os players mostrarem só o jogo. A tela de corte copia essa faixa para
+  `%LOCALAPPDATA%\AfterClutch\camera` enquanto o clipe está aberto, porque o player toca uma faixa de vídeo por arquivo. Posição e tamanho vão de 0 a 1;
+  na exportação, as duas imagens são juntadas antes do corte. Sem câmera no PC, `CORTA_CAMERA=<video>` faz um vídeo passar por ela no teste.
 - Duração de 10 segundos a 30 minutos. Mudar só a duração ou a pasta não recomeça o trecho guardado.
 - Pasta (`gravador/src/pastas.rs`): sem escolha, `Vídeos\Clipes` e `Vídeos\Clipes editados`. Na escolhida, os exportados ficam em `Editados`,
   dentro dela, e só aparece o que está solto na pasta. As usadas antes ficam em `pastas_antigas`, para os clipes delas não sumirem da tela.

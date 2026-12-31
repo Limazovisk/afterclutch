@@ -27,6 +27,7 @@ use windows::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, SetWaitableTimer, TIMER_ALL_ACCESS,
     WaitForSingleObject,
 };
+use windows::Win32::UI::WindowsAndMessaging::{CURSORINFO, DI_NORMAL, DrawIconEx, GetCursorInfo, HICON};
 use windows::core::{Interface, PCWSTR, Result};
 
 use crate::clock::{self, SECOND};
@@ -43,6 +44,8 @@ pub struct VideoConfig {
     /// Record at the desktop size and the panel's shape when a game switches
     /// the display to another mode (see `stretched_size`).
     pub keep_stretched: bool,
+    /// Grava a tela inteira, com o ponteiro do mouse, e não só o jogo.
+    pub desktop: bool,
 }
 
 pub struct MonitorInfo {
@@ -298,12 +301,23 @@ impl Converter {
     }
 }
 
-fn texture(
+pub fn texture(
     device: &ID3D11Device,
     w: u32,
     h: u32,
     format: DXGI_FORMAT,
     bind: D3D11_BIND_FLAG,
+) -> Result<ID3D11Texture2D> {
+    texture_with(device, w, h, format, bind, 0)
+}
+
+fn texture_with(
+    device: &ID3D11Device,
+    w: u32,
+    h: u32,
+    format: DXGI_FORMAT,
+    bind: D3D11_BIND_FLAG,
+    misc: u32,
 ) -> Result<ID3D11Texture2D> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: w,
@@ -315,11 +329,46 @@ fn texture(
         Usage: D3D11_USAGE_DEFAULT,
         BindFlags: bind.0 as u32,
         CPUAccessFlags: 0,
-        MiscFlags: 0,
+        MiscFlags: misc,
     };
     let mut t = None;
     unsafe { device.CreateTexture2D(&desc, None, Some(&mut t))? };
     Ok(t.unwrap())
+}
+
+/// O ponteiro do mouse: o Windows o entrega separado da imagem. Só existe ao gravar a tela inteira.
+struct Mouse {
+    com_mouse: ID3D11Texture2D,
+    superficie: IDXGISurface1,
+    lugar: Option<(i32, i32)>,
+}
+
+impl Mouse {
+    fn new(device: &ID3D11Device, w: u32, h: u32) -> Result<Self> {
+        let com_mouse = texture_with(
+            device,
+            w,
+            h,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
+            D3D11_RESOURCE_MISC_GDI_COMPATIBLE.0 as u32,
+        )?;
+        Ok(Self { superficie: com_mouse.cast()?, com_mouse, lugar: None })
+    }
+
+    /// Copia a imagem limpa e põe o ponteiro por cima.
+    fn desenhar(&self, context: &ID3D11DeviceContext, limpa: &ID3D11Texture2D) -> Result<()> {
+        unsafe {
+            context.CopyResource(&self.com_mouse, limpa);
+            let mut c = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+            if let (Some((x, y)), Ok(())) = (self.lugar, GetCursorInfo(&mut c)) {
+                let dc = self.superficie.GetDC(false)?;
+                let _ = DrawIconEx(dc, x, y, HICON(c.hCursor.0), 0, 0, 0, None, DI_NORMAL);
+                self.superficie.ReleaseDC(None)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn duplicate(output: &IDXGIOutput1, device: &ID3D11Device) -> Result<IDXGIOutputDuplication> {
@@ -375,19 +424,12 @@ enum Session {
     ModeChanged,
 }
 
-fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mutex<String>) -> Result<Session> {
-    let mut list = monitors()?;
-    if list.is_empty() {
-        return Err(windows::core::Error::new(E_ACCESSDENIED, "no monitors found"));
-    }
-    let Monitor { adapter, output } = list.swap_remove(cfg.monitor.min(list.len() - 1));
-    let adapter_luid: LUID = unsafe { adapter.GetDesc1()?.AdapterLuid };
-
+fn criar(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let mut device = None;
     let mut context = None;
     unsafe {
         D3D11CreateDevice(
-            &adapter,
+            adapter,
             D3D_DRIVER_TYPE_UNKNOWN,
             HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
@@ -406,6 +448,25 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
         // Ask for GPU priority so heavy games don't starve capture. Best effort.
         let _ = device.cast::<IDXGIDevice>()?.SetGPUThreadPriority(7);
     }
+    Ok((device, context))
+}
+
+/// A placa de vídeo da tela gravada, para a câmera usar o codificador dela.
+pub fn dispositivo() -> Result<(ID3D11Device, ID3D11DeviceContext, LUID)> {
+    let m = monitors()?.into_iter().next().ok_or_else(|| windows::core::Error::new(E_ACCESSDENIED, "no monitors found"))?;
+    let (d, c) = criar(&m.adapter)?;
+    Ok((d, c, unsafe { m.adapter.GetDesc1()?.AdapterLuid }))
+}
+
+fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mutex<String>) -> Result<Session> {
+    let mut list = monitors()?;
+    if list.is_empty() {
+        return Err(windows::core::Error::new(E_ACCESSDENIED, "no monitors found"));
+    }
+    let Monitor { adapter, output } = list.swap_remove(cfg.monitor.min(list.len() - 1));
+    let adapter_luid: LUID = unsafe { adapter.GetDesc1()?.AdapterLuid };
+
+    let (device, context) = criar(&adapter)?;
 
     let mut dupl = Some(duplicate(&output, &device)?);
     let ddesc = unsafe { dupl.as_ref().unwrap().GetDesc() };
@@ -430,10 +491,13 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                 .or_else(|_| texture(&device, out_w, out_h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET))
         })
         .collect::<Result<_>>()?;
+    let mut mouse = if cfg.desktop { Some(Mouse::new(&device, src_w, src_h)?) } else { None };
+    let inputs: Vec<_> = [&frame].into_iter().chain(mouse.as_ref().map(|m| &m.com_mouse)).collect();
     let converter =
-        Converter::new(&device, &context, &[&frame], (src_w, src_h), &pool, (out_w, out_h), cfg.fps)?;
+        Converter::new(&device, &context, &inputs, (src_w, src_h), &pool, (out_w, out_h), cfg.fps)?;
 
-    let settings = EncoderSettings { width: out_w, height: out_h, fps: cfg.fps, bitrate: cfg.bitrate };
+    // One keyframe per second: clips start at most 1s earlier than asked.
+    let settings = EncoderSettings { width: out_w, height: out_h, fps: cfg.fps, bitrate: cfg.bitrate, gop: cfg.fps };
     let mut encoder = H264Encoder::new(&device, adapter_luid, &settings)?;
 
     ring.lock().set_format(VideoFormat {
@@ -467,8 +531,12 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
             let mut resource = None;
             match unsafe { d.AcquireNextFrame(0, &mut info, &mut resource) } {
                 Ok(()) => {
+                    if let Some(m) = mouse.as_mut().filter(|_| info.LastMouseUpdateTime != 0) {
+                        let p = info.PointerPosition;
+                        m.lugar = p.Visible.as_bool().then_some((p.Position.x, p.Position.y));
+                    }
                     // Fora do jogo, repete a última imagem dele: a área de trabalho não entra no clipe.
-                    if info.LastPresentTime != 0 && crate::jogo::na_frente() {
+                    if info.LastPresentTime != 0 && (cfg.desktop || crate::jogo::na_frente()) {
                         if let Some(tex) = resource.and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
                             unsafe { context.CopyResource(&frame, &tex) };
                             have_frame = true;
@@ -499,7 +567,13 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
 
         // 2. Feed the encoder.
         let mut encode = |encoder: &mut H264Encoder, pts: i64| -> Result<()> {
-            converter.convert(0, next_surface)?;
+            match mouse.as_ref().filter(|m| m.lugar.is_some()) {
+                Some(m) => {
+                    m.desenhar(&context, &frame)?;
+                    converter.convert(1, next_surface)?;
+                }
+                None => converter.convert(0, next_surface)?,
+            }
             encoder.submit(&pool[next_surface], pts, interval as i64)?;
             next_surface = (next_surface + 1) % POOL;
             Ok(())

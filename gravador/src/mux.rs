@@ -157,6 +157,7 @@ fn ftyp() -> Vec<u8> {
 
 struct Track {
     id: u32,
+    audio: bool,
     timescale: u32,
     sizes: Vec<u32>,
     offsets: Vec<u64>,
@@ -173,9 +174,10 @@ struct Track {
 }
 
 impl Track {
-    fn new(id: u32, timescale: u32) -> Self {
+    fn new(id: u32, timescale: u32, audio: bool) -> Self {
         Self {
             id,
+            audio,
             timescale,
             sizes: Vec::new(),
             offsets: Vec::new(),
@@ -192,8 +194,8 @@ impl Track {
     /// encoders that emit B-frames (their reordering goes into ctts). Durations
     /// come from timestamp deltas so dropped frames keep the clip in sync with
     /// audio.
-    fn video(pts: &[i64], t0: i64, keys: &[bool], sizes: Vec<u32>, fps: u32) -> Self {
-        let mut t = Self::new(VIDEO_TRACK, VIDEO_TIMESCALE);
+    fn video(id: u32, pts: &[i64], t0: i64, keys: &[bool], sizes: Vec<u32>, fps: u32) -> Self {
+        let mut t = Self::new(id, VIDEO_TIMESCALE, false);
         let pts: Vec<i64> = pts.iter().map(|&p| to_scale(p - t0, VIDEO_TIMESCALE) as i64).collect();
         let mut dts = pts.clone();
         dts.sort_unstable();
@@ -220,7 +222,7 @@ impl Track {
 
     /// Audio sample table: back-to-back AAC frames starting at `first_pts`.
     fn audio(id: u32, first_pts: i64, t0: i64, sizes: Vec<u32>) -> Self {
-        let mut t = Self::new(id, AUDIO_RATE);
+        let mut t = Self::new(id, AUDIO_RATE, true);
         t.start_offset = to_scale(first_pts - t0, MOVIE_TIMESCALE);
         for _ in 0..sizes.len() {
             t.push_duration(AAC_FRAME);
@@ -260,7 +262,7 @@ impl Track {
             m.end();
         }
 
-        if self.id == VIDEO_TRACK {
+        if !self.audio {
             m.begin_full(b"stss", 0, 0);
             m.u32(self.sync.len() as u32);
             for &s in &self.sync {
@@ -294,8 +296,9 @@ impl Track {
     }
 
     fn write_header(&self, m: &mut Mp4, width: u32, height: u32) {
-        let audio = self.id != VIDEO_TRACK;
-        // Only the first audio track is enabled; the others are alternatives.
+        let audio = self.audio;
+        // Only the first audio track is enabled; the others are alternatives. A câmera também fica
+        // desligada: os players mostram o jogo, e só o editor usa as duas.
         let enabled = self.id <= VIDEO_TRACK + 1;
         m.begin_full(b"tkhd", 0, if enabled { 3 } else { 2 }); // enabled | in movie
         m.u32(0);
@@ -358,39 +361,16 @@ fn write_dinf(m: &mut Mp4) {
     m.end();
 }
 
-fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(&Track, &str)]) -> Vec<u8> {
-    let mut m = Mp4::new();
-    m.begin(b"moov");
-
-    let movie_duration = audio
-        .iter()
-        .map(|(a, _)| a.movie_duration() + a.start_offset as u32)
-        .chain([video.movie_duration()])
-        .max()
-        .unwrap_or(0);
-    m.begin_full(b"mvhd", 0, 0);
-    m.u32(0);
-    m.u32(0);
-    m.u32(MOVIE_TIMESCALE);
-    m.u32(movie_duration);
-    m.u32(0x0001_0000); // rate
-    m.u16(0x0100); // volume
-    m.zeros(10);
-    m.matrix();
-    m.zeros(24);
-    m.u32(VIDEO_TRACK + 1 + audio.len() as u32); // next track id
-    m.end();
-
-    // --- video track
+fn write_video(m: &mut Mp4, f: &VideoFormat, sps: &[u8], pps: &[u8], t: &Track, nome: &str) {
     m.begin(b"trak");
-    video.write_header(&mut m, f.width, f.height);
+    t.write_header(m, f.width, f.height);
     m.begin(b"mdia");
-    video.write_mdhd(&mut m, b"vide", "VideoHandler");
+    t.write_mdhd(m, b"vide", nome);
     m.begin(b"minf");
     m.begin_full(b"vmhd", 0, 1);
     m.zeros(8);
     m.end();
-    write_dinf(&mut m);
+    write_dinf(m);
     m.begin(b"stbl");
     m.begin_full(b"stsd", 0, 0);
     m.u32(1);
@@ -433,11 +413,42 @@ fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(
     m.end();
     m.end(); // avc1
     m.end(); // stsd
-    video.write_stbl_tables(&mut m);
+    t.write_stbl_tables(m);
     m.end(); // stbl
     m.end(); // minf
     m.end(); // mdia
     m.end(); // trak
+}
+
+/// Formato, SPS, PPS e tabela da câmera.
+type Camera<'a> = (&'a VideoFormat, &'a [u8], &'a [u8], &'a Track);
+
+fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(&Track, &str)], camera: Option<Camera>) -> Vec<u8> {
+    let mut m = Mp4::new();
+    m.begin(b"moov");
+
+    let movie_duration = audio
+        .iter()
+        .map(|(a, _)| a.movie_duration() + a.start_offset as u32)
+        .chain([video.movie_duration()])
+        .chain(camera.map(|(.., t)| t.movie_duration() + t.start_offset as u32))
+        .max()
+        .unwrap_or(0);
+    m.begin_full(b"mvhd", 0, 0);
+    m.u32(0);
+    m.u32(0);
+    m.u32(MOVIE_TIMESCALE);
+    m.u32(movie_duration);
+    m.u32(0x0001_0000); // rate
+    m.u16(0x0100); // volume
+    m.zeros(10);
+    m.matrix();
+    m.zeros(24);
+    m.u32(VIDEO_TRACK + 1 + audio.len() as u32 + camera.is_some() as u32); // next track id
+    m.end();
+
+    // --- video tracks
+    write_video(&mut m, f, sps, pps, video, "VideoHandler");
 
     // --- audio tracks
     for (audio, name) in audio {
@@ -498,6 +509,10 @@ fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(
         m.end();
     }
 
+    if let Some((f, sps, pps, t)) = camera {
+        write_video(&mut m, f, sps, pps, t, "Camera");
+    }
+
     m.end(); // moov
     m.buf
 }
@@ -509,6 +524,9 @@ fn to_scale(t: i64, scale: u32) -> u64 {
 
 // ---------------------------------------------------------------------------
 // Clips: everything is in memory, so the moov box goes first.
+
+/// A faixa da câmera: tabela, formato, SPS, PPS e pacotes.
+type Imagem<'a> = (Track, &'a VideoFormat, Vec<u8>, Vec<u8>, &'a [Guardado]);
 
 pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
     let invalid = error;
@@ -527,7 +545,7 @@ pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
     let pts: Vec<i64> = clip.video.iter().map(|p| p.pts).collect();
     let keys: Vec<bool> = clip.video.iter().map(|p| p.key).collect();
     let sizes = clip.video.iter().map(|p| p.no_mp4).collect();
-    let mut video = Track::video(&pts, t0, &keys, sizes, clip.format.fps);
+    let mut video = Track::video(VIDEO_TRACK, &pts, t0, &keys, sizes, clip.format.fps);
 
     // Tracks without packets are left out, but the rest keep their order.
     let mut audio: Vec<(Track, &str, &[Guardado])> = Vec::new();
@@ -539,6 +557,24 @@ pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
         }
     }
 
+    let mut camera = None;
+    if let Some((f, packets)) = &clip.camera {
+        let mut achou = None;
+        for p in packets.iter().filter(|p| p.key).take(3) {
+            achou = achou.or(find_param_sets([p.ler()?.as_slice()]));
+        }
+        // Sem os parâmetros da imagem ela não abre: o clipe sai sem a câmera.
+        if let Some((sps, pps)) = achou.or_else(|| find_param_sets([f.seq_header.as_slice()])) {
+            let pts: Vec<i64> = packets.iter().map(|p| p.pts).collect();
+            let keys: Vec<bool> = packets.iter().map(|p| p.key).collect();
+            let sizes = packets.iter().map(|p| p.no_mp4).collect();
+            let mut t = Track::video(VIDEO_TRACK + 1 + audio.len() as u32, &pts, pts[0], &keys, sizes, f.fps);
+            t.start_offset = to_scale(pts[0] - t0, MOVIE_TIMESCALE);
+            camera = Some((t, f, sps, pps, packets.as_slice()));
+        }
+    }
+    let da_camera = audio.len() + 1;
+
     // Interleave samples by timestamp: (track index, sample index), where
     // track 0 is video and n is audio track n - 1.
     let mut order: Vec<(usize, usize, i64)> = Vec::new();
@@ -546,16 +582,26 @@ pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
     for (t, (_, _, packets)) in audio.iter().enumerate() {
         order.extend(packets.iter().enumerate().map(|(i, p)| (t + 1, i, p.pts)));
     }
+    if let Some((.., packets)) = &camera {
+        order.extend(packets.iter().enumerate().map(|(i, p)| (da_camera, i, p.pts)));
+    }
     order.sort_by_key(|&(_, _, pts)| pts);
 
-    let assign_offsets = |base: u64, video: &mut Track, audio: &mut [(Track, &str, &[Guardado])]| {
+    let assign_offsets = |base: u64, video: &mut Track, audio: &mut [(Track, &str, &[Guardado])], camera: &mut Option<Imagem>| {
         video.offsets.clear();
         for a in audio.iter_mut() {
             a.0.offsets.clear();
         }
+        if let Some(c) = camera {
+            c.0.offsets.clear();
+        }
         let mut off = base;
         for &(t, i, _) in &order {
-            let track = if t == 0 { &mut *video } else { &mut audio[t - 1].0 };
+            let track = match camera {
+                Some(c) if t == da_camera => &mut c.0,
+                _ if t == 0 => &mut *video,
+                _ => &mut audio[t - 1].0,
+            };
             track.offsets.push(off);
             off += track.sizes[i] as u64;
         }
@@ -563,19 +609,19 @@ pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
     };
 
     let ftyp = ftyp();
-    let moov = |video: &Track, audio: &[(Track, &str, &[Guardado])]| {
+    let moov = |video: &Track, audio: &[(Track, &str, &[Guardado])], camera: &Option<Imagem>| {
         let tracks: Vec<(&Track, &str)> = audio.iter().map(|(t, name, _)| (t, *name)).collect();
-        write_moov(&clip.format, &sps, &pps, video, &tracks)
+        write_moov(&clip.format, &sps, &pps, video, &tracks, camera.as_ref().map(|(t, f, s, p, _)| (*f, s.as_slice(), p.as_slice(), t)))
     };
 
     // co64 entries are fixed size, so the moov size doesn't depend on the
     // offsets: build once to measure, then again with real offsets.
-    let mdat_payload = assign_offsets(0, &mut video, &mut audio);
-    let moov_len = moov(&video, &audio).len() as u64;
+    let mdat_payload = assign_offsets(0, &mut video, &mut audio, &mut camera);
+    let moov_len = moov(&video, &audio, &camera).len() as u64;
     let mdat_header = 16u64;
     let base = ftyp.len() as u64 + moov_len + mdat_header;
-    assign_offsets(base, &mut video, &mut audio);
-    let moov = moov(&video, &audio);
+    assign_offsets(base, &mut video, &mut audio, &mut camera);
+    let moov = moov(&video, &audio, &camera);
     debug_assert_eq!(moov.len() as u64, moov_len);
 
     let mut w = BufWriter::new(File::create(path)?, 1 << 20);
@@ -587,6 +633,8 @@ pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
     for &(t, i, _) in &order {
         if t == 0 {
             write_avcc(&clip.video[i].ler()?, &mut w)?;
+        } else if t == da_camera {
+            write_avcc(&camera.as_ref().unwrap().4[i].ler()?, &mut w)?;
         } else {
             w.write_all(&audio[t - 1].2[i].ler()?)?;
         }

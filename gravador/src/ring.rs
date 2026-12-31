@@ -33,6 +33,7 @@ pub struct Clip {
     /// One list per audio track, in track order.
     pub audio: Vec<Vec<Guardado>>,
     pub audio_names: Vec<String>,
+    pub camera: Option<(VideoFormat, Vec<Guardado>)>,
 }
 
 #[derive(Default)]
@@ -41,6 +42,9 @@ pub struct Ring {
     audio: Vec<VecDeque<Guardado>>,
     audio_names: Vec<String>,
     format: Option<VideoFormat>,
+    /// Vazia para quem não grava a webcam.
+    camera: VecDeque<Guardado>,
+    camera_format: Option<VideoFormat>,
     /// How much history to keep, 100ns units.
     keep: i64,
     bytes: usize,
@@ -103,6 +107,29 @@ impl Ring {
         }
     }
 
+    /// A câmera abriu. Em outro formato, a imagem anterior dela não serve mais; o jogo continua guardado.
+    pub fn set_camera(&mut self, format: VideoFormat) {
+        if self.camera_format.as_ref() != Some(&format) {
+            self.bytes -= self.camera.drain(..).map(|p| p.tamanho as usize).sum::<usize>();
+        }
+        self.camera_format = Some(format);
+    }
+
+    pub fn update_camera_header(&mut self, seq: Vec<u8>) {
+        if let Some(f) = self.camera_format.as_mut() {
+            f.seq_header = seq;
+        }
+    }
+
+    pub fn push_camera(&mut self, p: Packet) {
+        // Antes da imagem do jogo, não há clipe para acompanhar.
+        if self.video.is_empty() {
+            return;
+        }
+        self.bytes += p.data.len();
+        self.camera.push_back(self.deposito.guardar(p.pts, p.key, &p.data, crate::mux::avcc_size(&p.data)));
+    }
+
     pub fn push_video(&mut self, p: Packet) {
         self.bytes += p.data.len();
         self.video.push_back(self.deposito.guardar(p.pts, p.key, &p.data, crate::mux::avcc_size(&p.data)));
@@ -133,6 +160,7 @@ impl Ring {
         for a in &mut self.audio {
             a.clear();
         }
+        self.camera.clear();
         self.bytes = 0;
         self.deposito.soltar();
     }
@@ -160,7 +188,7 @@ impl Ring {
             self.pop_video(next_key);
         }
         let audio_cutoff = self.video.front().map_or(cutoff, |p| p.pts);
-        for queue in &mut self.audio {
+        for queue in self.audio.iter_mut().chain([&mut self.camera]) {
             while queue.front().is_some_and(|p| p.pts < audio_cutoff) {
                 let p = queue.pop_front().unwrap();
                 self.bytes -= p.tamanho as usize;
@@ -192,7 +220,10 @@ impl Ring {
             .iter()
             .map(|a| a.iter().filter(|p| p.pts >= t0 && p.pts <= newest).cloned().collect())
             .collect();
-        Some(Clip { format, video, audio, audio_names: self.audio_names.clone() })
+        // A câmera começa no primeiro quadro inteiro dela, até meio segundo depois do jogo.
+        let camera: Vec<_> = self.camera.iter().filter(|p| p.pts <= newest).skip_while(|p| p.pts < t0 || !p.key).cloned().collect();
+        let camera = self.camera_format.clone().filter(|_| !camera.is_empty()).map(|f| (f, camera));
+        Some(Clip { format, video, audio, audio_names: self.audio_names.clone(), camera })
     }
 }
 
@@ -229,6 +260,28 @@ mod tests {
         // Keeps the replay length plus a little slack for keyframes, no more.
         let secs = ring.seconds();
         assert!((10..=14).contains(&secs), "buffered {secs}s");
+    }
+
+    #[test]
+    fn camera_acompanha_o_jogo() {
+        let f = VideoFormat { width: 2, height: 2, fps: 10, seq_header: vec![] };
+        let mut ring = ring(5);
+        ring.set_format(f.clone());
+        let cam = |i: i64| Packet { pts: i * SECOND / 10 + 1, key: i % 5 == 3, data: vec![1; 50] };
+        ring.set_camera(f.clone());
+        ring.push_camera(cam(0));
+        assert_eq!(ring.bytes(), 0);
+        for i in 0..200 {
+            ring.push_video(Packet { pts: i * SECOND / 10, key: i % 10 == 0, data: vec![0; 100] });
+            ring.push_camera(cam(i));
+        }
+        let clip = ring.snapshot(3).unwrap();
+        let (_, c) = clip.camera.unwrap();
+        assert!(c[0].key && c[0].pts - clip.video[0].pts == 3 * SECOND / 10 + 1 && ring.camera.len() <= ring.video.len());
+        let antes = ring.bytes();
+        ring.set_camera(VideoFormat { fps: 30, ..f });
+        assert!(ring.camera.is_empty() && ring.bytes() < antes && ring.seconds() >= 5);
+        assert!(ring.snapshot(3).unwrap().camera.is_none());
     }
 
     #[test]

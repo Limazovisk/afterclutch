@@ -216,6 +216,20 @@ fn arquivo_tira(p: &Path) -> PathBuf {
     pasta_dados().join("miniaturas").join(format!("{:016x}.jpg", h.finish()))
 }
 
+fn arquivo_camera(p: &Path) -> PathBuf {
+    let nome = arquivo_tira(p).with_extension("mp4");
+    pasta_dados().join("camera").join(nome.file_name().unwrap())
+}
+
+/// A imagem separada da câmera só serve enquanto o clipe está aberto no editor.
+fn apagar_cameras(menos: Option<&Path>) {
+    for f in fs::read_dir(pasta_dados().join("camera")).into_iter().flatten().flatten() {
+        if Some(f.path().as_path()) != menos {
+            let _ = fs::remove_file(f.path());
+        }
+    }
+}
+
 fn abrir(app: &App, id: usize) {
     let Some(p) = app.caminho(id) else { return };
     let info = match motor::ler(&p) {
@@ -228,7 +242,15 @@ fn abrir(app: &App, id: usize) {
         "nome": p.file_stem().unwrap_or_default().to_string_lossy(),
         "quadros": info.quadros, "fps": info.fps(),
         "largura": info.largura, "altura": info.altura, "faixas": info.faixas,
+        "camera": info.camera.as_ref().map(|c| json!({"largura": c.largura, "altura": c.altura, "inicio": c.inicio})),
     }));
+    if info.camera.is_some() {
+        let c = arquivo_camera(&p);
+        apagar_cameras(Some(&c));
+        let _ = fs::create_dir_all(c.parent().unwrap());
+        let ok = c.exists() || motor::separar_camera(&p, &c).is_ok();
+        app.mandar(json!({"tipo": "camera", "id": id, "ok": ok}));
+    }
     // A onda e as miniaturas chegam depois: o vídeo já pode tocar.
     if let Ok(o) = motor::onda(&p, &info) {
         app.mandar(json!({"tipo": "onda", "id": id, "picos": o}));
@@ -262,7 +284,7 @@ fn progresso(app: &App) -> impl Fn(f64) + '_ {
 }
 
 fn exportar(app: &App, m: &Value) {
-    let Some((id, info)) = app.atual.lock().unwrap().clone() else { return };
+    let Some((id, mut info)) = app.atual.lock().unwrap().clone() else { return };
     let Some(p) = app.caminho(id) else { return };
     if app.exportando.swap(true, Ordering::SeqCst) {
         return;
@@ -271,6 +293,10 @@ fn exportar(app: &App, m: &Value) {
     let limite = m["limite"].as_u64();
     let sufixo = limite.map_or("editado".into(), |mb| format!("Discord {mb}MB"));
     let sons: Option<Vec<usize>> = m["sons"].as_array().map(|v| v.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect());
+    if let (Some(c), Some(l)) = (info.camera.as_mut(), m["camera"]["l"].as_f64()) {
+        let n = |k: &str| m["camera"][k].as_f64().unwrap_or(0.0);
+        c.lugar = Some(motor::Lugar { x: n("x"), y: n("y"), l });
+    }
     let (_, mut destino) = pastas::escolhidas(&ponte::ajustes(&pasta_dados()));
     if !pastas::aceita(&destino) {
         // Disco desligado: exporta na pasta de fábrica em vez de falhar.
@@ -425,6 +451,8 @@ fn receber(app: &Arc<App>, texto: &str) {
         "exportar" => exportar(&app, &m),
         "cancelar" => app.ctl.cancelar(),
         "gravador" => app.mandar(ponte::estado(&pasta_dados())),
+        "cameras" => app.mandar(ponte::cameras()),
+        "largar" => apagar_cameras(None),
         "gravador_listar" => app.mandar(ponte::listar()),
         "gravador_salvar" => {
             if let Err(e) = ponte::salvar(&pasta_dados(), &m["ajustes"]) {
@@ -513,6 +541,10 @@ fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
         ("video", Some(p)) => {
             let faixa = r.headers().get(header::RANGE).and_then(|h| h.to_str().ok());
             servir_video(&p, faixa).unwrap_or_else(|_| nada())
+        }
+        ("camera", Some(p)) => {
+            let faixa = r.headers().get(header::RANGE).and_then(|h| h.to_str().ok());
+            servir_video(&arquivo_camera(&p), faixa).unwrap_or_else(|_| nada())
         }
         ("tira", Some(p)) => fs::read(arquivo_tira(&p)).map_or_else(|_| nada(), |b| resposta(200, "image/jpeg", b)),
         ("capa", Some(p)) => {
@@ -621,6 +653,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("--listar") => return gravador::listar(),
+        Some("--listar-cameras") => return gravador::listar_cameras(),
         Some("--testar") if args.len() == 4 => return gravador::testar(args[2].parse().unwrap_or(5), Path::new(&args[3])),
         _ => {}
     }
@@ -631,6 +664,7 @@ fn main() {
     }
     let _ = fs::create_dir_all(pasta_dados());
     let Some(sinal) = unica::primeira(&pasta_dados(), escondido) else { return };
+    apagar_cameras(None);
     let laco = EventLoopBuilder::<String>::with_user_event().build();
     let app = Arc::new(App {
         clipes: Mutex::default(),
