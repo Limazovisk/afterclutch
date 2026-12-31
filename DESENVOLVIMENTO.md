@@ -26,6 +26,9 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   Outro endereço é ignorado. `CORTA_LIVE_ALTURA`: 1080 ou 720.
 - A porta de controle da janela (9377) só abre com `CORTA_FORA`. Com uma pessoa colando a chave, ela fica fechada.
 - `cargo test -- --ignored twitch_atende` fala com a Twitch até a hora de mandar a chave, e para ali.
+- Sem quadros B, taxa presa em um segundo (`firme`). Conexão que cai religa em 1, 2, 4 e 8 s; fila acima de 3 s é descartada.
+- Para medir sem o peso da versão de teste: `cargo build --release --config profile.release.debug-assertions=true`.
+- Falta: botão de entrar ao vivo, "Já volto", mudo, live que continue quando a gravação recomeça.
 
 ## Atualização
 - `src/atualizar.rs`: com a janela aberta, consulta a última versão no GitHub, baixa o instalador para `%LOCALAPPDATA%\AfterClutch\atualizacao` e confere o
