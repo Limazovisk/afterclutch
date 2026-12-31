@@ -33,7 +33,7 @@ const CONHECIDOS: [(&str, &str); 4] = [
 /// Programas que moram nas mesmas pastas, ou que usam a tela inteira, mas não são jogos.
 const NAO_NOME: &[&str] = &[
     "launcher", "crash", "setup", "install", "unins", "redist", "helper", "updater", "wallpaper", "soundpad", "overlay",
-    "editor", "vrserver", "vrmonitor",
+    "editor", "vrserver", "vrmonitor", "start_protected_game",
 ];
 const NAO_EXE: &[&str] = &[
     "afterclutch.exe", "corta-clipe.exe", "explorer.exe", "steam.exe", "riotclientservices.exe", "riotclientux.exe", "leagueclientux.exe",
@@ -228,6 +228,9 @@ mod testes {
             (r"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe", false, "VALORANT"),
             (r"C:\Users\x\AppData\Local\Roblox\Versions\v1\RobloxPlayerBeta.exe", false, "Roblox"),
             (r"C:\Jogos\Doom_x64.exe", true, "Doom"),
+            // A janelinha do anti-cheat, que abre o jogo e some.
+            (r"C:\Steam\steamapps\common\Rob Run\start_protected_game.exe", true, ""),
+            (r"C:\Steam\steamapps\common\Rob Run\ROB RUN.exe", false, "Rob Run"),
             (r"C:\Jogos\Doom_x64.exe", false, ""),
             (r"C:\Riot Games\Riot Client\RiotClientServices.exe", false, ""),
             (r"C:\Program Files\Epic Games\Launcher\Portal\EpicGamesLauncher.exe", true, ""),

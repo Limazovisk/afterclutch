@@ -13,7 +13,7 @@ use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{ERROR_SERVICE_DISABLED, HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
@@ -42,7 +42,7 @@ enum Meio {
     Memoria(Memoria),
 }
 
-/// O caminho leve já falhou neste PC.
+/// Este PC está sem o serviço de captura do Windows: o caminho leve não funciona com janela nenhuma.
 static SEM_SERVICO: AtomicBool = AtomicBool::new(false);
 
 impl Janela {
@@ -52,7 +52,8 @@ impl Janela {
                 Ok(p) => return Self { hwnd, meio: Meio::Placa(p) },
                 Err(e) => {
                     log!("video: copia da janela pelo processador ({e})");
-                    SEM_SERVICO.store(true, Relaxed);
+                    // Uma janela que acabou de fechar também dá erro, e a próxima merece o caminho leve.
+                    SEM_SERVICO.store(e.code() == ERROR_SERVICE_DISABLED.to_hresult(), Relaxed);
                 }
             }
         }
