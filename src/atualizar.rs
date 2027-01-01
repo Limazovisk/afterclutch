@@ -1,5 +1,5 @@
 //! Versão nova: pergunta à página pública do projeto no GitHub, baixa o instalador de lá e confere o
-//! arquivo antes de abrir. É a única parte do programa que usa a internet. Só roda com a janela aberta,
+//! arquivo antes de abrir. Fora a live e os alertas dela, é a única parte do programa que usa a internet. Só roda com a janela aberta,
 //! e o aviso pode ser desligado em Configurações. Quem baixa é o `curl.exe` do próprio Windows.
 
 use serde_json::Value;

@@ -32,7 +32,11 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.
 - Junta vários clipes em uma montagem. Dentro do editor, abra a **Galeria**, clique nos clipes, corte cada um e arraste para mudar a ordem.
 - Exporta em 20 ou 50 MB, para caber no Discord.
+- Grava vídeos normais, do começo ao fim e sem limite de tempo, em **Configurações > Gravar vídeo**. Os clipes e a live continuam funcionando junto.
+- Deixa você escolher o que aparece na gravação e na live: o jogo, a tela inteira ou uma janela só. Dá para trocar no meio, sem parar nada.
 - Transmite o jogo ao vivo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, com prévia da imagem, volume e mudo de cada som e taxa de bits à sua escolha. Os clipes continuam funcionando durante a live.
+- Mostra na live os alertas de doação e de seguidor: cole o link do alerta, o mesmo que se usa no OBS, e arraste na prévia. Eles não entram nos clipes nem na gravação.
+- Tem um mixer para a live e outro para a gravação, com volumes separados.
 - Continua no jogo quando você troca de janela com Alt+Tab, no clipe e na live.
 - Avisa quando sai versão nova, se atualiza com um clique, se você quiser, e mostra o que mudou.
 - Não envia seus clipes para a internet: eles ficam só no seu PC.
@@ -41,6 +45,9 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 
 - Enquanto grava, ele escreve arquivos temporários no disco, cerca de 6 GB por hora em 1080p. Eles se apagam sozinhos: com o clipe em 30 minutos, chegam a uns 3 GB de uma vez.
 - Ao gravar a tela inteira, tudo o que aparece no monitor principal entra no clipe, como conversas e notificações.
+- Uma gravação em 1080p ocupa cerca de 6 GB por hora. Ela vai para o disco enquanto acontece: se o PC desligar no meio, só os últimos segundos se perdem. Com o disco quase cheio, ela para sozinha e fica salva.
+- O que você escolhe em **O que aparece** vale junto para a gravação, a live e os clipes, e volta ao normal quando você para. O som da janela escolhida também entra, menos o do Explorador de Arquivos.
+- Os alertas foram testados de verdade só com o StreamElements. Se o seu for de outro site e não aparecer, conte em [Issues](https://github.com/Limazovisk/afterclutch/issues), sem colar o link.
 - A webcam vem desligada e só é aberta se você ligar. Ela é novidade e ainda foi pouco testada: se a sua não funcionar, conte em [Issues](https://github.com/Limazovisk/afterclutch/issues).
 - A gravação usa a placa de vídeo. Até agora foi testado em placa AMD; em NVIDIA e Intel ainda não.
 - Para fechar de vez, clique com o botão direito no ícone perto do relógio.
@@ -56,7 +63,7 @@ Medido em 31/12/2026, jogando de verdade, em um único PC: Ryzen 7 7800X3D, Rade
 | RedM, gravando e ao vivo | 30 a 40 MB em média, pico de 79 MB | 0,6 a 0,9% |
 | ROB RUN, gravando e ao vivo | 35 MB em média, pico de 111 MB | cerca de 0,8% |
 
-A primeira linha é de uma versão anterior; as outras duas são da 1.3.0. Os números são do `AfterClutch.exe`, e o processador é a parte usada do PC inteiro. Com a janela do programa aberta, o WebView2 do Windows gasta memória à parte. O trabalho mais pesado fica com o codificador de vídeo da placa.
+A primeira linha é de uma versão anterior; as outras duas são da 1.3.0. Os números são do `AfterClutch.exe`, e o processador é a parte usada do PC inteiro. Com a janela do programa aberta, o WebView2 do Windows gasta memória à parte: cerca de 90 MB com ela à vista e, desde a 1.6.0, uns 20 MB com ela atrás de outro programa. O trabalho mais pesado fica com o codificador de vídeo da placa.
 
 Lives feitas no mesmo dia, todas a 60 quadros por segundo e sem cair. As duas primeiras são da versão de teste que virou a 1.3.0, e a última, da que virou a 1.5.0:
 
@@ -68,6 +75,8 @@ Lives feitas no mesmo dia, todas a 60 quadros por segundo e sem cair. As duas pr
 | YouTube | RedM e depois ROB RUN | 4 min 51 s | 9 Mbps | 4 de 17.393 |
 | Twitch, Kick e YouTube juntos | ROB RUN | 5 min 35 s | 6 Mbps em cada | 0 |
 
+- **Gravador de vídeo (1.6.0):** soma de 2 a 3 MB de memória enquanto grava e nada quando está parado.
+- **Alertas na live (1.6.0):** com um alerta do StreamElements, de 65 a 107 MB a mais com ele na tela e de 4 a 39 MB entre um e outro. Sem alerta ligado, nada é aberto.
 - **Alt+Tab:** foram 20 nas quatro primeiras lives, e o jogo continuou no ar em todos.
 - **Clipe durante a live:** 2 minutos do RedM em 1080p60 ficaram com 189 MB, com o som do jogo e o microfone em faixas separadas.
 
@@ -77,11 +86,12 @@ Ainda não medimos quanto o FPS do jogo muda, nem o uso em placas NVIDIA e Intel
 
 O código inteiro está aqui, para qualquer pessoa conferir. O que ele faz enquanto você joga:
 
-- Grava a imagem da tela por um recurso do próprio Windows (Desktop Duplication) e o som por outro (WASAPI). Quando outra janela cobre o jogo, pede ao Windows só a imagem da janela dele (Windows Graphics Capture ou, se esse serviço estiver desligado, PrintWindow) ([código](gravador/src/janela.rs)).
+- Grava a imagem da tela por um recurso do próprio Windows (Desktop Duplication) e o som por outro (WASAPI). Quando outra janela cobre o jogo, ou quando você escolhe mostrar uma janela só, pede ao Windows só a imagem daquela janela (Windows Graphics Capture ou, se esse serviço estiver desligado, PrintWindow) ([código](gravador/src/janela.rs)).
 - Pergunta ao Windows o nome e o caminho dos programas abertos, para reconhecer o jogo.
 - Só abre a webcam se você ligar essa opção: durante a gravação, e em Configurações enquanto a prévia dela está à vista.
 - Não lê nem altera a memória do jogo, não injeta nada nele e não mexe nos arquivos dele.
 - Em Configurações > Transmitir, o jogo só vai para os canais que você ligar, e só depois que você clica. Com o jogo minimizado ou fechado, aparece a tela "Já volto", sem som. O teste de conexão, só na Twitch, envia uma imagem inventada. As chaves ficam protegidas pelo Windows, neste PC ([código](gravador/src/chave.rs)).
+- Se você adicionar um alerta, a página dele é aberta escondida, só durante a live ou com Configurações > Transmitir à vista. O link dá acesso aos seus alertas, então fica protegido do mesmo jeito que a chave ([código](gravador/src/fontes.rs)).
 - Fora isso, só usa a internet para ver, ao abrir a janela, se saiu versão nova nesta página do GitHub, e para baixar o instalador se você mandar ([código](src/atualizar.rs)). O aviso pode ser desligado em Configurações > Inicialização. Nenhum clipe ou ajuste é enviado. A janela é desenhada pelo WebView2, da Microsoft, que faz parte do Windows.
 
 Duas coisas podem chamar a atenção em uma verificação, e é melhor saber antes:

@@ -26,6 +26,10 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Só a Twitch tem ensaio e teste de conexão. Nas outras, `destino` não devolve nada para um ensaio: pedir um nunca põe o canal no ar.
 - A live não pertence à gravação. `entrar_ao_vivo` (`lib.rs`) cria a `Live`, que tem linhas próprias; a captura e o som olham `live::atual()` a cada
   quadro. Por isso ela continua quando a gravação recomeça, e pode começar sem jogo aberto. No **ensaio** da Twitch, que vem ligado, o canal não aparece ao vivo.
+- **Fontes externas** (`fontes.rs`): os alertas que os sites entregam como página. Cada página roda escondida no WebView2, e a imagem é colada só na live e na prévia. Só abre
+  ao vivo ou com a página Transmitir à vista. O som é o canal "Alertas" do mixer, que não entra no clipe nem na gravação. O link fica em `fontes.chave`, protegido pelo Windows, e nunca volta para a tela
+  nem entra no registro.
+- Até três quadros esperam o codificador da live. Antes, com a placa muito ocupada, cada atraso virava um quadro perdido.
 - "Já volto" (`volto.rs` desenha, `capture::ja_volto` envia): entra com o jogo minimizado ou fechado, ou quando falta imagem por 0,5 s. Com a
   gravação em "Tela inteira", entra sempre que o jogo sai da frente. O som é cortado no mesmo quadro. A troca é sempre em quadro inteiro.
 - Sem som do jogo, `Montagem` completa com silêncio, sem buraco: as duas faixas nunca param.
@@ -85,6 +89,14 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   pega o intervalo) marca vários, para copiar ou mandar para a Lixeira de uma vez. A seleção vale só para o que está à vista,
   e os clipes do Ascent nunca são excluídos por aqui. Em teste, `CORTA_VIDEOS=<pasta>` troca a pasta de vídeos,
   `CORTA_PASTA=<pasta>` responde à escolha de pasta e `CORTA_REPETIR=<segundos>` estica um `--testar` para conferir clipes longos.
+- **Gravador de vídeo** (`gravador/src/gravacao.rs`): copia para um arquivo os pacotes já comprimidos que iriam para os clipes, quatro vezes por segundo. Parado, não existe linha
+  nem arquivo. Começa no último quadro inteiro e sai em pedaços de uns dois segundos que já tocam sozinhos; ao parar, só o índice é escrito. Se o PC desligar, a marca em
+  `%LOCALAPPDATA%\AfterClutch\gravacao` faz a próxima abertura terminar o arquivo.
+- Mixer da gravação (`mixer.rs`): a mesa `GRAVACAO` é separada da `LIVE` e guardada em `gravar_sons`. Com tudo no volume normal, a gravação usa o som dos clipes. Com algum mudado,
+  `DaGravacao` (`audio.rs`) comprime as faixas outra vez, só durante a gravação, e o anel entrega essas ao gravador (`misturar`, em `ring.rs`). O último segundo e meio de som fica guardado
+  nesse caso, porque o arquivo começa antes do clique. `CORTA_TOM=1` troca os sons por tons feitos dentro do programa, para medir sem tocar nada.
+- O que aparece (`gravador/src/mostrar.rs`): jogo, tela inteira ou uma janela. Vale para gravação, live e clipes, e volta ao ajuste normal quando tudo para. O som da janela vem do programa
+  dela e do que ele abriu; por isso o Explorador de Arquivos entra só com imagem.
 - Notificação no canto superior direito por 3 segundos (`gravador/src/notificacao.rs`). Não rouba o foco, não recebe cliques e
   fica fora da captura. Em tela cheia exclusiva pode não aparecer. Para vê-la no clipe em teste: `CORTA_AVISO_NO_CLIPE=1`.
   `CORTA_DESENHO=<pasta> cargo test` grava o desenho e os sons para conferir.
