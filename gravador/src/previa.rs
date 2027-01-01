@@ -1,12 +1,13 @@
-//! A prévia da live: a mesma imagem que vai para o codificador dela, encolhida pela placa de vídeo.
-//! Só existe enquanto a página Transmitir pede. Um segundo sem pedido e tudo é solto. Guarda só a
+//! A prévia da gravação e a da live: a mesma imagem que vai para o codificador delas, encolhida pela placa de
+//! vídeo. Só existe enquanto a página de uma ou da outra pede. Um segundo sem pedido e tudo é solto. Guarda só a
 //! imagem mais nova, então ela nunca acumula nem atrasa a live.
 
 use crate::capture::{Converter, output_size, texture};
 use crate::clock::{self, SECOND};
 use crate::prelude::*;
+use crate::mostrar::Uso;
 use crate::rt::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI64, AtomicU8, Ordering::Relaxed};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Result;
@@ -16,31 +17,37 @@ const ALTURA: u32 = 360;
 const PASSO: i64 = SECOND / 34;
 
 static PEDIDO: AtomicI64 = AtomicI64::new(i64::MIN / 2);
+/// De quem é a página que está pedindo.
+static DE: AtomicU8 = AtomicU8::new(Uso::Live as u8);
 
 /// Quando foi feita, e a imagem: largura e altura (u16) e os pontos em NV12, que a própria tela sabe desenhar.
 /// Vazia: a tela já buscou.
 static PRONTA: Mutex<Option<(i64, Vec<u8>)>> = Mutex::new(None);
 
-pub fn querem() -> bool {
+/// Alguma das duas páginas está olhando?
+pub fn alguem() -> bool {
     clock::now() - PEDIDO.load(Relaxed) < SECOND
 }
 
-/// Há quanto tempo a página Transmitir olhou pela última vez.
-pub fn visto_ha() -> i64 {
-    clock::now() - PEDIDO.load(Relaxed)
+pub fn querem(u: Uso) -> bool {
+    DE.load(Relaxed) == u as u8 && alguem()
 }
 
-/// Quem olha é a página do gravador: sem os alertas, que só vão para a live.
-static GRAVACAO: AtomicBool = AtomicBool::new(false);
-
-pub fn so_a_gravacao() -> bool {
-    GRAVACAO.load(Relaxed)
+/// Há quanto tempo a página olhou pela última vez.
+pub fn visto_ha(u: Uso) -> i64 {
+    if DE.load(Relaxed) == u as u8 { clock::now() - PEDIDO.load(Relaxed) } else { i64::MAX }
 }
 
-/// Espera a próxima imagem. Nada, se o jogo não está aparecendo e não há live.
-pub fn buscar(gravacao: bool) -> Option<Vec<u8>> {
-    if GRAVACAO.swap(gravacao, Relaxed) != gravacao {
+/// Espera a próxima imagem. Nada, se o que foi escolhido não está aparecendo.
+pub fn buscar(u: Uso) -> Option<Vec<u8>> {
+    let chegou = !querem(u);
+    if DE.swap(u as u8, Relaxed) != u as u8 {
         *PRONTA.lock() = None;
+    }
+    PEDIDO.store(clock::now(), Relaxed);
+    if chegou {
+        // Quem faz a imagem começa agora, e não na próxima volta de um segundo.
+        crate::reler();
     }
     for _ in 0..50 {
         let agora = clock::now();
@@ -54,7 +61,7 @@ pub fn buscar(gravacao: bool) -> Option<Vec<u8>> {
     None
 }
 
-/// Mora na linha que faz a imagem: a do jogo ou a do "Já volto".
+/// Mora na linha que faz a imagem: a da captura ou a do "Já volto".
 #[derive(Default)]
 pub struct Copia {
     pronta: Option<Pronta>,
@@ -73,8 +80,8 @@ struct Pronta {
 }
 
 impl Copia {
-    pub fn quadro(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize, cola: &mut crate::fontes::Cola) {
-        if !querem() {
+    pub fn quadro(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize, u: Uso) {
+        if !querem(u) {
             self.pronta = None;
             return;
         }
@@ -82,13 +89,13 @@ impl Copia {
             return;
         }
         // Um problema aqui não pode chegar na live nem no clipe.
-        if let Err(e) = self.copiar(device, context, pool, tamanho, vez, cola) {
-            log!("previa da live: {e}");
+        if let Err(e) = self.copiar(device, context, pool, tamanho, vez) {
+            log!("previa: {e}");
             (self.pronta, self.falhou) = (None, true);
         }
     }
 
-    fn copiar(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize, cola: &mut crate::fontes::Cola) -> Result<()> {
+    fn copiar(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize) -> Result<()> {
         if self.pronta.is_none() {
             self.pronta = Some(Pronta::nova(device, context, pool, tamanho)?);
         }
@@ -101,9 +108,6 @@ impl Copia {
             return Ok(());
         }
         p.converter.convert(vez, 0)?;
-        if !so_a_gravacao() {
-            cola.colar(device, context, &p.pequena, p.tamanho);
-        }
         unsafe {
             context.CopyResource(&p.ponte, &p.pequena);
             // Sem isto, a cópia pode ficar parada até a próxima ordem para a placa.

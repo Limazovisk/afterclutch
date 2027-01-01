@@ -18,6 +18,14 @@ pub struct Mesa {
 pub static LIVE: Mesa = Mesa::nova();
 pub static GRAVACAO: Mesa = Mesa::nova();
 
+pub fn de(u: crate::mostrar::Uso) -> Option<&'static Mesa> {
+    match u {
+        crate::mostrar::Uso::Clipe => None,
+        crate::mostrar::Uso::Gravacao => Some(&GRAVACAO),
+        crate::mostrar::Uso::Live => Some(&LIVE),
+    }
+}
+
 pub fn ler(v: &Value) -> Canais {
     let um = |c: &Value| (c["v"].as_f64().unwrap_or(1.0).clamp(0.0, 2.0) as f32, c["m"].as_bool().unwrap_or(false));
     v.as_object().into_iter().flatten().map(|(n, c)| (n.clone(), um(c))).collect()
@@ -41,11 +49,6 @@ impl Mesa {
 
     pub fn ganho(&self, nome: &str) -> f32 {
         self.canais.lock().get(nome).map_or(1.0, |&(v, mudo)| if mudo { 0.0 } else { v })
-    }
-
-    /// Algum canal está fora do volume normal?
-    pub fn mexida(&self) -> bool {
-        self.canais.lock().values().any(|&(v, mudo)| mudo || v != 1.0)
     }
 
     /// Só se mede enquanto a tela pergunta.
@@ -77,18 +80,15 @@ mod testes {
     #[test]
     fn volumes_e_niveis() {
         let m = Mesa::nova();
-        assert!(!m.mexida());
         m.definir(ler(&json!({"Jogo": {"v": 0.5}, "Discord": {"v": 1.5, "m": true}, "Alto": {"v": 99}})));
         assert_eq!((m.ganho("Jogo"), m.ganho("Discord"), m.ganho("Alto"), m.ganho("Outro")), (0.5, 0.0, 2.0, 1.0));
         m.mudar("Discord", &json!({"v": 1.5, "m": false}));
         assert_eq!((m.ganho("Discord"), m.ganho("Jogo")), (1.5, 0.5));
-        assert!(m.mexida() && !m.medindo());
+        assert!(!m.medindo());
         m.niveis();
         assert!(m.medindo());
         m.medir("Jogo", &[0.1, -0.7]);
         m.medir("Jogo", &[0.2]);
         assert!((m.niveis()["Jogo"].as_f64().unwrap() - 0.7).abs() < 1e-6 && m.niveis()["Jogo"].is_null());
-        m.definir(ler(&json!({"Jogo": {"v": 1, "m": false}})));
-        assert!(!m.mexida());
     }
 }

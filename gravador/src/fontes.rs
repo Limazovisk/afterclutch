@@ -185,7 +185,7 @@ pub fn estados() -> Value {
 }
 
 fn querem() -> bool {
-    !SAIR.load(Relaxed) && !ESCOLHIDAS.lock().is_empty() && (crate::ao_vivo() || crate::previa::visto_ha() < ESPERA)
+    !SAIR.load(Relaxed) && !ESCOLHIDAS.lock().is_empty() && (crate::ao_vivo() || crate::previa::visto_ha(crate::mostrar::Uso::Live) < ESPERA)
 }
 
 /// Uma vez por segundo, e assim que algo muda.

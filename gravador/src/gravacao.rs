@@ -1,6 +1,6 @@
-//! O gravador: um vídeo sem limite de tempo. Ele não captura nem comprime nada: copia para um arquivo
-//! o que já está sendo guardado para os clipes. Sem gravação em andamento, não existe linha, arquivo
-//! nem conta a mais.
+//! O gravador: um vídeo sem limite de tempo. A gravação tem a captura dela, com a imagem, os sons e a qualidade da
+//! página "Gravar vídeo", que só existe enquanto grava. Aqui, o que ela comprime passa por uma fila curta na memória e
+//! vai para o arquivo.
 //!
 //! O arquivo cresce em pedaços de uns dois segundos que já tocam sozinhos. Ao parar, só o índice é
 //! escrito no fim. Se o PC desligar no meio, a marca em `gravacao\` faz a próxima abertura terminar.
@@ -71,7 +71,7 @@ const ACABOU: u8 = 2;
 #[derive(Default)]
 struct Andamento {
     parar: AtomicU8,
-    /// Já pegou o que precisava da fila dos clipes: ela pode ser esvaziada.
+    /// Já pegou o que precisava da fila: a captura pode parar.
     colhido: AtomicBool,
     inicio: AtomicI64,
     bytes: AtomicU64,
@@ -87,8 +87,6 @@ impl Gravador {
     pub fn comecar(anel: &Arc<Mutex<Ring>>, jogo: String, pasta: PathBuf, camera: bool, ultimo: &Arc<Mutex<String>>) -> Self {
         let a = Arc::new(Andamento::default());
         let (anel, b, ultimo) = (anel.clone(), a.clone(), ultimo.clone());
-        // Com algum volume mudado no mixer, os sons da gravação são os dela desde o começo.
-        anel.lock().misturar(crate::mixer::GRAVACAO.mexida().then_some(i64::MIN));
         *ATUAL.lock() = Some(a.clone());
         let linha = std::thread::spawn(move || {
             let r = gravar(&anel, &b, &jogo, &pasta, camera, &ultimo);
@@ -108,6 +106,7 @@ impl Gravador {
                 }
             }
             crate::devolver_memoria();
+            crate::reler();
         });
         Self { a, linha: Some(linha) }
     }
@@ -123,6 +122,11 @@ impl Gravador {
         while !self.a.colhido.load(Ordering::Relaxed) && Instant::now() < limite {
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Mandaram parar e já não precisa de mais nada da captura.
+    pub fn colhido(&self) -> bool {
+        self.pediram() && self.a.colhido.load(Ordering::Relaxed)
     }
 
     pub fn terminou(&self) -> bool {
@@ -183,12 +187,13 @@ fn gravar(anel: &Mutex<Ring>, a: &Andamento, jogo: &str, escolhida: &Path, camer
 
 /// `antes`: quanto já foi gravado em outros arquivos desta vez.
 fn um_arquivo(anel: &Mutex<Ring>, a: &Andamento, jogo: &str, pasta: &Path, camera: bool, antes: i64) -> Result<(Fim, i64, String), String> {
+    a.colhido.store(false, Ordering::Relaxed);
     let mut marca = Marca::default();
     let mut filas: Vec<VecDeque<Guardado>> = Vec::new();
     let comeco = Instant::now();
-    // O primeiro quadro inteiro já está guardado, a não ser que a captura tenha acabado de começar.
+    // A captura começou junto com a gravação: o primeiro quadro dela é o primeiro do arquivo.
     let (formato, da_camera, nomes) = loop {
-        let n = anel.lock().desde(&mut marca);
+        let n = colher(anel, &mut marca);
         juntar(&mut filas, n.filas);
         let pronta = !camera || n.camera.is_some() && filas.last().is_some_and(|f| !f.is_empty());
         if let Some(f) = n.formato.filter(|_| filas.first().is_some_and(|v| !v.is_empty())) {
@@ -197,7 +202,7 @@ fn um_arquivo(anel: &Mutex<Ring>, a: &Andamento, jogo: &str, pasta: &Path, camer
             }
         }
         if a.parar.load(Ordering::Relaxed) != SEGUE || comeco.elapsed() > Duration::from_secs(10) {
-            return Err("a imagem do jogo não chegou".into());
+            return Err("a imagem não chegou".into());
         }
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -206,7 +211,7 @@ fn um_arquivo(anel: &Mutex<Ring>, a: &Andamento, jogo: &str, pasta: &Path, camer
         let do_quadro = v.iter().filter(|p| p.key).take(3).find_map(|p| mux::find_param_sets([p.ler().ok()?.as_slice()]));
         do_quadro.or_else(|| mux::find_param_sets([f.seq_header.as_slice()]))
     };
-    let (sps, pps) = params(&formato, &filas[0]).ok_or("a imagem do jogo veio sem os dados dela")?;
+    let (sps, pps) = params(&formato, &filas[0]).ok_or("a imagem veio sem os dados dela")?;
     let camera = da_camera.and_then(|f| params(&f, filas.last()?).map(|(s, p)| (f, s, p)));
     let cab = Cabeca { formato, sps, pps, sons: nomes, camera };
 
@@ -226,7 +231,7 @@ fn um_arquivo(anel: &Mutex<Ring>, a: &Andamento, jogo: &str, pasta: &Path, camer
     let (mut pedacos, mut gravado_em, mut olhou, mut fim) = (0u32, Instant::now(), Instant::now(), None);
     let mut parar_em: Option<(i64, Instant)> = None;
     while r.is_ok() && fim.is_none() {
-        let n = anel.lock().desde(&mut marca);
+        let n = colher(anel, &mut marca);
         let mudou = n.formato.is_some_and(|f| (f.width, f.height, f.fps) != (cab.formato.width, cab.formato.height, cab.formato.fps));
         if mudou {
             fim = Some(Fim::Outro);
@@ -291,6 +296,14 @@ fn um_arquivo(anel: &Mutex<Ring>, a: &Andamento, jogo: &str, pasta: &Path, camer
     // O que já tinha sido escrito está salvo; o motivo de parar ainda é contado.
     r.map_err(|e| format!("{e} O que foi gravado até aqui está salvo."))?;
     Ok((fim.unwrap_or(Fim::Parou), durou, destino.file_stem().unwrap_or_default().to_string_lossy().into_owned()))
+}
+
+/// O que já foi copiado sai da memória.
+fn colher(anel: &Mutex<Ring>, marca: &mut Marca) -> crate::ring::Novos {
+    let mut r = anel.lock();
+    let n = r.desde(marca);
+    r.soltar(marca);
+    n
 }
 
 fn juntar(filas: &mut Vec<VecDeque<Guardado>>, novas: Vec<Vec<Guardado>>) {

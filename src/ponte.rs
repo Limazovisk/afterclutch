@@ -19,7 +19,7 @@ pub fn estado(pasta: &Path) -> Value {
     json!({
         "tipo": "gravador", "aberto": ligado, "ajustes": ajustes,
         "pasta": clipes, "livre": gravador::pastas::livre(&clipes),
-        "estado": if ligado || gravador::gravando() { gravador::estado() } else { Value::Null },
+        "estado": gravador::estado(),
         "gravacao": gravador::estado_da_gravacao(), "aparece": gravador::o_que_aparece(), "nao_veio": gravador::janela_nao_veio(),
         "gravacoes": gravador::pastas::gravacoes(&ajustes),
     })

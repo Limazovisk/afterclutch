@@ -26,6 +26,7 @@ use windows::Win32::System::Com::*;
 use windows::core::{HSTRING, Interface, Result};
 
 use crate::clock::{self, SECOND};
+use crate::mostrar::Uso;
 use crate::mux::{AUDIO_BITRATE, AUDIO_CHANNELS, AUDIO_RATE};
 use crate::ring::{Packet, Ring};
 
@@ -66,6 +67,8 @@ impl AppTrack {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct AudioConfig {
+    /// De quem é o som: dos clipes, da gravação ou da live.
+    pub uso: Uso,
     pub system: bool,
     /// Output endpoint id, or empty for the default output.
     pub system_device: String,
@@ -253,13 +256,8 @@ struct Source {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     gain: f32,
-    /// Volume com que ela está saindo na live. Nenhum: assume o escolhido, sem subida.
-    na_live: Option<f32>,
-    /// O mesmo, na gravação, e o som dela já nesse volume.
-    na_gravacao: Option<f32>,
-    gravado: Vec<f32>,
-    /// Os últimos blocos, para a gravação começar já com som no volume dela. Vazio com os volumes normais.
-    antes: VecDeque<Vec<i16>>,
+    /// Volume com que ela está saindo no mixer. Nenhum: assume o escolhido, sem subida.
+    nivel: Option<f32>,
     /// Interleaved stereo samples; `fifo[0]` is frame number `start`.
     fifo: VecDeque<f32>,
     start: i64,
@@ -326,10 +324,7 @@ impl Source {
             client,
             capture,
             gain: if kind == Kind::Mic { cfg.mic_volume } else { 1.0 },
-            na_live: None,
-            na_gravacao: None,
-            gravado: Vec::new(),
-            antes: VecDeque::new(),
+            nivel: None,
             fifo: VecDeque::new(),
             start: 0,
             block: vec![0.0; FRAME * CH],
@@ -596,61 +591,7 @@ fn em_inteiros(pcm: &mut [i16], mix: &[f32]) {
     }
 }
 
-/// Os sons da gravação nos volumes dela: uma segunda compressão, que só existe com alguém gravando e fora do
-/// volume normal.
-struct DaGravacao {
-    vez: u32,
-    desde: i64,
-    aacs: Vec<AacEncoder>,
-}
-
-/// A gravação começa no último quadro inteiro, até um segundo antes: um segundo e meio de blocos.
-const ANTES: usize = 3 * AUDIO_RATE as usize / FRAME / 2;
-/// Mexendo no meio, os primeiros blocos ainda saem no volume normal, para a virada não fazer ruído.
-const VIRADA: i64 = 4;
-
-impl DaGravacao {
-    /// O que vale agora, conforme a fila e a mesa. `quando`: o instante de um bloco.
-    fn conferir(atual: Option<Self>, cfg: &AudioConfig, faixas: &[TrackKind], ring: &Mutex<Ring>, fontes: &mut [Source], pos: i64, quando: impl Fn(i64) -> i64) -> Result<Option<Self>> {
-        if !crate::gravacao::em_andamento() {
-            if ring.lock().mistura().is_some() {
-                ring.lock().misturar(None);
-            }
-            return Ok(None);
-        }
-        let mut m = ring.lock().mistura();
-        if m.is_none() && crate::mixer::GRAVACAO.mexida() {
-            let mut r = ring.lock();
-            r.misturar(Some(quando(pos + VIRADA * FRAME as i64)));
-            m = r.mistura();
-        }
-        let Some((vez, desde, vazia)) = m else { return Ok(None) };
-        if atual.as_ref().is_some_and(|a| a.vez == vez) {
-            return Ok(atual.map(|a| Self { desde, ..a }));
-        }
-        let mut aacs = faixas.iter().map(|_| AacEncoder::new(AUDIO_BITRATE)).collect::<Result<Vec<_>>>()?;
-        let do_inicio = desde == i64::MIN;
-        if do_inicio && vazia {
-            let mut mix = vec![0.0; FRAME * CH];
-            let mut pcm = vec![0; FRAME * CH];
-            for (i, (&faixa, e)) in faixas.iter().zip(&mut aacs).enumerate() {
-                for n in (1..=ANTES).rev() {
-                    mix.fill(0.0);
-                    for s in fontes.iter().filter(|s| cfg.feeds(faixa, s.kind) && s.antes.len() >= n) {
-                        let ganho = crate::mixer::GRAVACAO.ganho(canal(cfg, s.kind)) / i16::MAX as f32;
-                        mix.iter_mut().zip(&s.antes[s.antes.len() - n]).for_each(|(m, &b)| *m += b as f32 * ganho);
-                    }
-                    em_inteiros(&mut pcm, &mix);
-                    e.encode(&pcm, quando(pos - (n * FRAME) as i64), &mut |p| ring.lock().push_mistura(i, p))?;
-                }
-            }
-        }
-        fontes.iter_mut().for_each(|s| s.na_gravacao = (!do_inicio && vazia).then_some(1.0));
-        Ok(Some(Self { vez, desde, aacs }))
-    }
-}
-
-/// O volume na live: chega ao valor novo em uma rampa curta, sem estalo. O clipe não muda.
+/// O volume do mixer: chega ao valor novo em uma rampa curta, sem estalo.
 fn volume(bloco: &mut [f32], nivel: &mut f32, alvo: f32) {
     let passo = 1.0 / (AUDIO_RATE as f32 * 0.008);
     for quadro in bloco.chunks_exact_mut(CH) {
@@ -745,7 +686,8 @@ impl AacEncoder {
     }
 }
 
-pub fn run(cfg: AudioConfig, ring: Arc<Mutex<Ring>>, stop: Arc<AtomicBool>) {
+/// `ring`: para onde vão as faixas dos clipes e da gravação. Sem ela, só a live e as barras do mixer.
+pub fn run(cfg: AudioConfig, ring: Option<Arc<Mutex<Ring>>>, stop: Arc<AtomicBool>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -754,7 +696,7 @@ pub fn run(cfg: AudioConfig, ring: Arc<Mutex<Ring>>, stop: Arc<AtomicBool>) {
     let origin = clock::now();
     let mut pos: i64 = 0;
     while !stop.load(Ordering::Relaxed) {
-        match session(&cfg, &ring, &stop, origin, &mut pos) {
+        match session(&cfg, ring.as_deref(), &stop, origin, &mut pos) {
             Ok(()) => break,
             Err(e) => {
                 log!("audio: session ended: {e}");
@@ -826,9 +768,9 @@ impl Sources {
         }
     }
 
-    /// O som das páginas de alerta, na live ou com o mixer à vista.
-    fn update_alertas(&mut self, cfg: &AudioConfig, usar: bool) {
-        let quero = crate::fontes::processo().filter(|_| usar).map(|pid| Kind::Alertas { pid });
+    /// O som das páginas de alerta. Só vai para a live.
+    fn update_alertas(&mut self, cfg: &AudioConfig) {
+        let quero = crate::fontes::processo().map(|pid| Kind::Alertas { pid });
         let meu = |k: Kind| matches!(k, Kind::Alertas { .. });
         self.list.retain(|s| !meu(s.kind) || !s.lost && Some(s.kind) == quero);
         self.failed.retain(|k| !meu(*k) || Some(*k) == quero);
@@ -844,7 +786,7 @@ impl Sources {
             // Na faixa do jogo entram também os reconhecidos depois do começo e a janela escolhida para aparecer.
             let exes = &if cfg.apps[track].name == "Jogo" {
                 let tem = |e: &String| cfg.apps.iter().any(|a| a.name != "Jogo" && crate::util::combina(&a.exes, e));
-                crate::jogo::todos().into_iter().chain(crate::mostrar::com_som().filter(|e| !tem(e))).collect()
+                crate::jogo::todos().into_iter().chain(crate::mostrar::com_som(cfg.uso).filter(|e| !tem(e))).collect()
             } else {
                 cfg.apps[track].exes.clone()
             };
@@ -874,30 +816,31 @@ impl Sources {
 
 fn session(
     cfg: &AudioConfig,
-    ring: &Mutex<Ring>,
+    ring: Option<&Mutex<Ring>>,
     stop: &AtomicBool,
     origin: i64,
     pos: &mut i64,
 ) -> Result<()> {
     let tracks = cfg.tracks();
-    let mut encoders = tracks.iter().map(|_| AacEncoder::new(AUDIO_BITRATE)).collect::<Result<Vec<_>>>()?;
-    // A live pode começar e terminar com a gravação andando.
+    let mut encoders = tracks.iter().filter(|_| ring.is_some()).map(|_| AacEncoder::new(AUDIO_BITRATE)).collect::<Result<Vec<_>>>()?;
+    // Os clipes saem sempre no volume normal.
+    let mesa = crate::mixer::de(cfg.uso);
+    // A live começa e termina com a prévia dela já andando.
     let mut da_live: Option<(Arc<crate::live::Live>, AacEncoder)> = None;
-    let mut da_gravacao: Option<DaGravacao> = None;
     let tom = cfg!(debug_assertions) && std::env::var_os("CORTA_TOM").is_some();
     // No teste, `CORTA_VOZ` faz o som dos programas contar como voz, sem gravar o microfone de ninguém.
     let tudo_e_voz = cfg!(debug_assertions) && std::env::var_os("CORTA_VOZ").is_some();
     let mut sources = Sources { list: Vec::new(), failed: Vec::new() };
     sources.update_devices(cfg);
     sources.update_apps(cfg, &tracks);
-    log!("audio: {} track(s), {} source(s)", tracks.len(), sources.list.len());
+    log!("audio ({}): {} track(s), {} source(s)", cfg.uso.id(), tracks.len(), sources.list.len());
 
     let mut mix = vec![0f32; FRAME * CH];
     let mut pcm = vec![0i16; FRAME * CH];
     let mut portao = cfg.mic_key.map(crate::portao::Portao::novo);
     let mut last_device_check = clock::now();
     let mut last_app_check = clock::now();
-    let mut troca = crate::mostrar::vez();
+    let mut troca = crate::mostrar::vez(cfg.uso);
 
     while !stop.load(Ordering::Relaxed) {
         for s in sources.list.iter_mut() {
@@ -916,7 +859,7 @@ fn session(
             last_device_check = now;
             sources.update_devices(cfg);
         }
-        let agora_e = crate::mostrar::vez();
+        let agora_e = crate::mostrar::vez(cfg.uso);
         if now - last_app_check > 2 * SECOND || troca != agora_e {
             (last_app_check, troca) = (now, agora_e);
             sources.update_apps(cfg, &tracks);
@@ -926,16 +869,18 @@ fn session(
         if let Some(p) = &mut portao {
             p.olhar(agora as i64);
         }
-        let live = crate::live::atual();
+        let live = crate::live::atual().filter(|_| cfg.uso == Uso::Live);
         if live.as_ref().map(Arc::as_ptr) != da_live.as_ref().map(|(l, _)| Arc::as_ptr(l)) {
             da_live = live.map(|l| AacEncoder::new(SOM_DA_LIVE).map(|e| (l, e))).transpose()?;
-            sources.list.iter_mut().for_each(|s| s.na_live = None);
+            sources.list.iter_mut().for_each(|s| s.nivel = None);
         }
-        if app_capture_supported() {
-            sources.update_alertas(cfg, da_live.is_some() || crate::mixer::LIVE.medindo());
+        if cfg.uso == Uso::Live && app_capture_supported() {
+            sources.update_alertas(cfg);
         }
         let target = agora - MIX_DELAY as i128;
         while *pos + FRAME as i64 <= target as i64 {
+            let medindo = mesa.filter(|m| m.medindo());
+            let mudo = da_live.as_ref().is_some_and(|(l, _)| l.mudo.load(Ordering::Relaxed));
             for s in sources.list.iter_mut() {
                 s.take_block(*pos);
                 if tom {
@@ -944,80 +889,32 @@ fn session(
                 if let (Kind::Mic, Some(p)) = (s.kind, &mut portao) {
                     p.aplicar(*pos, &mut s.block, CH);
                 }
+                let Some(mesa) = mesa else { continue };
+                let canal = canal(cfg, s.kind);
+                let alvo = if mudo && (s.kind == Kind::Mic || tudo_e_voz) { 0.0 } else { mesa.ganho(canal) };
+                volume(&mut s.block, s.nivel.get_or_insert(alvo), alvo);
+                if let Some(m) = medindo {
+                    m.medir(canal, &s.block);
+                }
             }
-            let quando = |p: i64| origin + p * SECOND / AUDIO_RATE as i64;
-            let pts = quando(*pos);
-            // Antes dos sons de sempre deste bloco entrarem na fila: a virada é combinada com eles.
-            da_gravacao = DaGravacao::conferir(da_gravacao, cfg, &tracks, ring, &mut sources.list, *pos, quando)?;
-            for (i, (&track, encoder)) in tracks.iter().zip(encoders.iter_mut()).enumerate() {
+            let pts = origin + *pos * SECOND / AUDIO_RATE as i64;
+            let somar = |mix: &mut [f32], entra: &dyn Fn(Kind) -> bool| {
                 mix.fill(0.0);
-                for s in sources.list.iter().filter(|s| cfg.feeds(track, s.kind)) {
-                    for (m, b) in mix.iter_mut().zip(&s.block) {
-                        *m += b;
-                    }
+                for s in sources.list.iter().filter(|s| entra(s.kind)) {
+                    mix.iter_mut().zip(&s.block).for_each(|(m, b)| *m += b);
                 }
-                em_inteiros(&mut pcm, &mix);
-                encoder.encode(&pcm, pts, &mut |p| ring.lock().push_audio(i, p))?;
-            }
-            let guardar = da_gravacao.is_none() && crate::mixer::GRAVACAO.mexida();
-            for s in sources.list.iter_mut().filter(|s| guardar || !s.antes.is_empty()) {
-                if !guardar {
-                    s.antes = VecDeque::new();
-                    continue;
-                }
-                let mut bloco = if s.antes.len() < ANTES { vec![0; FRAME * CH] } else { s.antes.pop_front().unwrap() };
-                em_inteiros(&mut bloco, &s.block);
-                s.antes.push_back(bloco);
-            }
-            // Os mesmos sons e faixas, cada um no volume da gravação.
-            let medindo = crate::mixer::GRAVACAO.medindo();
-            if da_gravacao.is_some() || medindo {
-                let espera = da_gravacao.as_ref().is_some_and(|g| pts < g.desde);
-                let na_primeira = |s: &&Source| tracks.first().is_some_and(|t| cfg.feeds(*t, s.kind));
-                for s in sources.list.iter_mut().filter(|s| !matches!(s.kind, Kind::Alertas { .. })) {
-                    let alvo = if espera { 1.0 } else { crate::mixer::GRAVACAO.ganho(canal(cfg, s.kind)) };
-                    s.gravado.clone_from(&s.block);
-                    volume(&mut s.gravado, s.na_gravacao.get_or_insert(alvo), alvo);
-                }
-                let somar = |t: TrackKind, mix: &mut [f32]| {
-                    mix.fill(0.0);
-                    for s in sources.list.iter().filter(|s| cfg.feeds(t, s.kind)) {
-                        mix.iter_mut().zip(&s.gravado).for_each(|(m, b)| *m += b);
-                    }
-                };
-                if let Some(g) = &mut da_gravacao {
-                    for (i, (&t, e)) in tracks.iter().zip(&mut g.aacs).enumerate() {
-                        somar(t, &mut mix);
-                        em_inteiros(&mut pcm, &mix);
-                        e.encode(&pcm, pts, &mut |p| ring.lock().push_mistura(i, p))?;
-                    }
-                }
-                if let Some(&t) = tracks.first().filter(|_| medindo) {
-                    for s in sources.list.iter().filter(na_primeira) {
-                        crate::mixer::GRAVACAO.medir(canal(cfg, s.kind), &s.gravado);
-                    }
-                    somar(t, &mut mix);
-                    crate::mixer::GRAVACAO.medir("", &mix);
+            };
+            if let Some(ring) = ring {
+                for (i, (&track, encoder)) in tracks.iter().zip(encoders.iter_mut()).enumerate() {
+                    somar(&mut mix, &|k| cfg.feeds(track, k));
+                    em_inteiros(&mut pcm, &mix);
+                    encoder.encode(&pcm, pts, &mut |p| ring.lock().push_audio(i, p))?;
                 }
             }
-            // A live leva os mesmos sons da primeira faixa, cada um no volume do mixer. Fora dela, só para medir.
-            let medindo = crate::mixer::LIVE.medindo();
-            if da_live.is_some() || medindo {
-                let mudo = da_live.as_ref().is_some_and(|(l, _)| l.mudo.load(Ordering::Relaxed));
-                mix.fill(0.0);
-                for s in sources.list.iter_mut().filter(|s| matches!(s.kind, Kind::Alertas { .. }) || tracks.first().is_some_and(|t| cfg.feeds(*t, s.kind))) {
-                    let canal = canal(cfg, s.kind);
-                    let alvo = if mudo && (s.kind == Kind::Mic || tudo_e_voz) { 0.0 } else { crate::mixer::LIVE.ganho(canal) };
-                    volume(&mut s.block, s.na_live.get_or_insert(alvo), alvo);
-                    if medindo {
-                        crate::mixer::LIVE.medir(canal, &s.block);
-                    }
-                    for (m, b) in mix.iter_mut().zip(&s.block) {
-                        *m += b;
-                    }
-                }
-                if medindo {
-                    crate::mixer::LIVE.medir("", &mix);
+            if da_live.is_some() || medindo.is_some() {
+                somar(&mut mix, &|k| matches!(k, Kind::Alertas { .. }) || tracks.first().is_some_and(|&t| cfg.feeds(t, k)));
+                if let Some(m) = medindo {
+                    m.medir("", &mix);
                 }
                 if let Some((l, e)) = da_live.as_mut() {
                     em_inteiros(&mut pcm, &mix);

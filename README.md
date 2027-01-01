@@ -16,7 +16,7 @@ Para Windows 10 (versão 2004 ou mais nova) e Windows 11, 64 bits.
 
 ## Como usar
 
-1. Abra o AfterClutch e clique em **Ligar a gravação**.
+1. Abra o AfterClutch. Ele já começa ligado, esperando um jogo, e mostra um tutorial curto na primeira vez.
 2. Pode fechar a janela no X: ele continua perto do relógio.
 3. Jogue. Quando acontecer algo bom, aperte **F10**. Aparece um aviso no canto da tela, e o clipe vai para `Vídeos\Clipes` ou para a pasta que você escolher.
 4. Abra o clipe no AfterClutch, tire o que não interessa e clique em **Exportar para o Discord**.
@@ -32,7 +32,8 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.
 - Junta vários clipes em uma montagem. Dentro do editor, abra a **Galeria**, clique nos clipes, corte cada um e arraste para mudar a ordem.
 - Exporta em 20 ou 50 MB, para caber no Discord.
-- Grava vídeos normais, do começo ao fim e sem limite de tempo, em **Configurações > Gravar vídeo**. Os clipes e a live continuam funcionando junto.
+- Grava vídeos normais, do começo ao fim e sem limite de tempo, em **Configurações > Gravar vídeo**. O vídeo começa no seu clique, e os clipes e a live continuam funcionando junto.
+- Clipes, gravação e live têm ajustes separados: imagem, qualidade, sons e webcam. Mexer em um não muda nem interrompe os outros.
 - Deixa você escolher o que aparece na gravação e na live: o jogo, a tela inteira ou uma janela só. Dá para trocar no meio, sem parar nada.
 - Transmite o jogo ao vivo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, com prévia da imagem, volume e mudo de cada som e taxa de bits à sua escolha. Os clipes continuam funcionando durante a live.
 - Mostra na live os alertas de doação e de seguidor: cole o link do alerta, o mesmo que se usa no OBS, e arraste na prévia. Eles não entram nos clipes nem na gravação.
@@ -46,7 +47,8 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Enquanto grava, ele escreve arquivos temporários no disco, cerca de 6 GB por hora em 1080p. Eles se apagam sozinhos: com o clipe em 30 minutos, chegam a uns 3 GB de uma vez.
 - Ao gravar a tela inteira, tudo o que aparece no monitor principal entra no clipe, como conversas e notificações.
 - Uma gravação em 1080p ocupa cerca de 6 GB por hora. Ela vai para o disco enquanto acontece: se o PC desligar no meio, só os últimos segundos se perdem. Com o disco quase cheio, ela para sozinha e fica salva.
-- O que você escolhe em **O que aparece** vale junto para a gravação, a live e os clipes, e volta ao normal quando você para. O som da janela escolhida também entra, menos o do Explorador de Arquivos.
+- O microfone e o Discord já vêm ligados nos clipes, na gravação e na live. O tutorial e a página Áudio mostram como desligar nos clipes; nos outros dois, é em **Mixer > Escolher os sons**.
+- Em **O que aparece**, jogo e tela inteira ficam guardados; uma janela vale só daquela vez. O som da janela escolhida também entra, menos o do Explorador de Arquivos.
 - Os alertas foram testados de verdade só com o StreamElements. Se o seu for de outro site e não aparecer, conte em [Issues](https://github.com/Limazovisk/afterclutch/issues), sem colar o link.
 - A webcam vem desligada e só é aberta se você ligar. Ela é novidade e ainda foi pouco testada: se a sua não funcionar, conte em [Issues](https://github.com/Limazovisk/afterclutch/issues).
 - A gravação usa a placa de vídeo. Até agora foi testado em placa AMD; em NVIDIA e Intel ainda não.

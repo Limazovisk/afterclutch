@@ -586,7 +586,7 @@ fn receber(app: &Arc<App>, texto: &str) {
         "gravar" => gravador::gravar(m["sim"].as_bool().unwrap_or(false)),
         "janelas" => app.mandar(json!({"tipo": "janelas", "itens": gravador::janelas()})),
         "aparecer" => {
-            let ok = gravador::trocar_imagem(m["qual"].as_str().unwrap_or(""), m["id"].as_i64().unwrap_or(0) as isize);
+            let ok = gravador::trocar_imagem(m["uso"].as_str().unwrap_or(""), m["qual"].as_str().unwrap_or(""), m["id"].as_i64().unwrap_or(0) as isize);
             app.mandar(json!({"tipo": "aparece", "v": gravador::o_que_aparece(), "ok": ok}));
         }
         "live_juntar" => {
@@ -596,8 +596,10 @@ fn receber(app: &Arc<App>, texto: &str) {
         }
         "live_tirar" => gravador::tirar_canal(plataforma(&m)),
         "live_mudo" => gravador::silenciar(Some(m["mudo"].as_bool().unwrap_or(true))),
-        "volume" => gravador::mudar_volume(m["gravacao"] == true, m["nome"].as_str().unwrap_or(""), &m["canal"]),
-        "niveis" => app.mandar(json!({"tipo": "niveis", "gravacao": m["gravacao"], "n": gravador::niveis(m["gravacao"] == true)})),
+        "volume" => gravador::mudar_volume(m["uso"].as_str().unwrap_or(""), m["nome"].as_str().unwrap_or(""), &m["canal"]),
+        // Com a janela atrás do jogo, ninguém está vendo as barras: o som deixa de ser medido.
+        "niveis" if coberta() => {}
+        "niveis" => app.mandar(json!({"tipo": "niveis", "uso": m["uso"], "n": gravador::niveis(m["uso"].as_str().unwrap_or(""))})),
         "fontes" => app.mandar(json!({"tipo": "fontes", "v": gravador::estado_das_fontes()})),
         "fonte_guardar" => {
             let id = m["id"].as_u64().unwrap_or(0) as u32;
@@ -743,9 +745,9 @@ fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
                 Err(t) => resposta(200, "text/plain; charset=utf-8", t.into()),
             }
         }
-        // A prévia da live. Com a janela minimizada ou atrás do jogo, ninguém está vendo: ela para.
+        // A prévia da gravação ou da live. Com a janela minimizada ou atrás do jogo, ninguém está vendo: ela para.
         ("aovivo", _) if unsafe { IsIconic(HWND.load(Ordering::Relaxed)) } == 0 && !coberta() => {
-            gravador::previa_da_live(partes.get(1) == Some(&"gravacao")).map_or_else(|| resposta(200, "text/plain", vec![]), |q| resposta(200, "application/octet-stream", q))
+            gravador::previa_de(partes.get(1).copied().unwrap_or("")).map_or_else(|| resposta(200, "text/plain", vec![]), |q| resposta(200, "application/octet-stream", q))
         }
         ("aovivo", _) => resposta(200, "text/plain", b"coberta".to_vec()),
         ("tira", Some(p)) => fs::read(arquivo_tira(&p)).map_or_else(|_| nada(), |b| resposta(200, "image/jpeg", b)),

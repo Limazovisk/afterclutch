@@ -51,19 +51,9 @@ pub struct Ring {
     /// Com o disco quase cheio, o máximo de bytes guardados. Zero: sem limite.
     teto: usize,
     deposito: Deposito,
-    mistura: Option<Mistura>,
+    /// A fila do gravador: ele tira o que já copiou, e o que fica é só o que ainda não leu.
+    de_passagem: bool,
 }
-
-/// Os sons da gravação em andamento, quando ela tem volumes próprios. Os clipes não leem daqui.
-struct Mistura {
-    vez: u32,
-    /// Antes deste instante, a gravação usa os sons de sempre.
-    desde: i64,
-    filas: Vec<VecDeque<Guardado>>,
-}
-
-/// O gravador copia quatro vezes por segundo: isto é folga.
-const MISTURA: i64 = 10 * SECOND;
 
 /// Até onde o gravador já copiou: o último pacote de cada fila. A fila não sabe que ele existe.
 #[derive(Default)]
@@ -89,6 +79,11 @@ impl Ring {
     /// Igual, com os dados em arquivos temporários nessa pasta.
     pub fn no_disco(seconds: u32, pasta: PathBuf) -> Self {
         Self { deposito: Deposito::em(pasta), ..Self::new(seconds) }
+    }
+
+    /// A fila do gravador, na memória. O tempo é só a folga para um disco que demora.
+    pub fn de_passagem(seconds: u32) -> Self {
+        Self { de_passagem: true, ..Self::new(seconds) }
     }
 
     pub fn set_keep(&mut self, seconds: u32) {
@@ -170,32 +165,6 @@ impl Ring {
         self.trim();
     }
 
-    /// Começa (com o instante em que passa a valer) ou termina os sons próprios da gravação.
-    pub fn misturar(&mut self, desde: Option<i64>) {
-        static VEZ: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-        let vez = VEZ.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-        self.mistura = desde.map(|desde| Mistura { vez, desde, filas: Vec::new() });
-    }
-
-    /// Qual mistura está valendo, desde quando, e se ela ainda não tem nada.
-    pub fn mistura(&self) -> Option<(u32, i64, bool)> {
-        self.mistura.as_ref().map(|m| (m.vez, m.desde, m.filas.iter().all(|f| f.is_empty())))
-    }
-
-    pub fn push_mistura(&mut self, faixa: usize, p: Packet) {
-        let Some(m) = &mut self.mistura else { return };
-        m.filas.resize_with(m.filas.len().max(faixa + 1), VecDeque::new);
-        let f = &mut m.filas[faixa];
-        // Um recomeço do som não pode repetir um pedaço.
-        if p.pts < m.desde || f.back().is_some_and(|u| u.pts >= p.pts) {
-            return;
-        }
-        while f.front().is_some_and(|u| u.pts < p.pts - MISTURA) {
-            f.pop_front();
-        }
-        f.push_back(self.deposito.guardar(p.pts, p.key, &p.data, p.data.len() as u32));
-    }
-
     pub fn bytes(&self) -> usize {
         self.bytes
     }
@@ -215,10 +184,6 @@ impl Ring {
         }
         self.camera.clear();
         self.bytes = 0;
-        // Os volumes escolhidos continuam valendo no que vier depois.
-        if let Some(m) = &mut self.mistura {
-            (m.desde, m.filas) = (i64::MIN, Vec::new());
-        }
         self.deposito.soltar();
     }
 
@@ -233,7 +198,7 @@ impl Ring {
             .unwrap_or(0);
         let cutoff = newest - self.keep;
         // The buffer must always start on a keyframe.
-        while self.video.front().is_some_and(|p| !p.key) {
+        while !self.de_passagem && self.video.front().is_some_and(|p| !p.key) {
             self.pop_video(1);
         }
         // Drop whole GOPs while the next keyframe is still older than the cutoff.
@@ -244,7 +209,8 @@ impl Ring {
             }
             self.pop_video(next_key);
         }
-        let audio_cutoff = self.video.front().map_or(cutoff, |p| p.pts);
+        // Na fila do gravador, o som chega depois da imagem que já foi copiada.
+        let audio_cutoff = self.video.front().filter(|_| !self.de_passagem).map_or(cutoff, |p| p.pts);
         for queue in self.audio.iter_mut().chain([&mut self.camera]) {
             while queue.front().is_some_and(|p| p.pts < audio_cutoff) {
                 let p = queue.pop_front().unwrap();
@@ -259,28 +225,24 @@ impl Ring {
         }
     }
 
-    /// Na primeira vez, começa no quadro inteiro mais novo.
+    /// Solta o que o gravador já copiou. O último de cada fila fica: é por ele que se acha o próximo.
+    pub fn soltar(&mut self, marca: &Marca) {
+        let filas = [&mut self.video].into_iter().chain(&mut self.audio).chain([&mut self.camera]);
+        for (f, m) in filas.zip(&marca.filas) {
+            let Some(ate) = m.as_ref().and_then(|m| f.iter().rposition(|p| m.mesmo(p))) else { continue };
+            self.bytes -= f.drain(..ate).map(|p| p.tamanho as usize).sum::<usize>();
+        }
+    }
+
+    /// Na primeira vez, começa no primeiro quadro inteiro.
     pub fn desde(&self, marca: &mut Marca) -> Novos {
         if marca.comeco.is_none() {
-            marca.comeco = self.video.iter().rev().find(|p| p.key).map(|p| p.pts);
+            marca.comeco = self.video.iter().find(|p| p.key).map(|p| p.pts);
         }
         let filas: Vec<_> = [&self.video].into_iter().chain(&self.audio).chain([&self.camera]).collect();
         marca.filas.resize(filas.len(), None);
         let t0 = marca.comeco.unwrap_or(i64::MAX);
         let novas = filas.iter().zip(&mut marca.filas).enumerate().map(|(i, (f, m))| {
-            if let Some(x) = self.mistura.as_ref().filter(|_| (1..=self.audio.len()).contains(&i)) {
-                // Os sons de sempre até a virada, e os da gravação daí em diante.
-                let depois = |p: &&Guardado| p.pts >= t0 && m.as_ref().is_none_or(|m| p.pts > m.pts);
-                let mut v: Vec<_> = f.iter().rev().take_while(depois).filter(|p| p.pts < x.desde).cloned().collect();
-                v.reverse();
-                let n = v.len();
-                v.extend(x.filas.get(i - 1).into_iter().flat_map(|f| f.iter().rev().take_while(depois)).cloned());
-                v[n..].reverse();
-                if let Some(u) = v.last() {
-                    *m = Some(u.clone());
-                }
-                return v;
-            }
             let quantos = f.iter().rev().take_while(|p| p.pts >= t0 && !m.as_ref().is_some_and(|m| m.mesmo(p))).count();
             let mut v: Vec<_> = f.iter().skip(f.len() - quantos).cloned().collect();
             // A câmera também precisa começar em um quadro inteiro.
@@ -378,50 +340,42 @@ mod tests {
     }
 
     #[test]
-    fn gravacao_com_volume_proprio() {
-        let mut ring = ring(5);
+    fn a_fila_de_passagem_solta_o_que_ja_foi_copiado() {
+        let mut ring = Ring::de_passagem(20);
+        ring.set_audio_tracks(vec!["Audio".into()]);
         ring.set_format(VideoFormat { width: 2, height: 2, fps: 10, seq_header: vec![] });
-        let som = |i: i64| Packet { pts: i * SECOND / 10, key: true, data: vec![7; 20] };
-        fill(&mut ring, 0, 3);
-        let mut marca = Marca::default();
-        let mut tudo = ring.desde(&mut marca).filas.remove(1);
-        // A pessoa mexe no volume no meio: vale a partir de 3,4 s.
-        ring.misturar(Some(34 * SECOND / 10));
-        for s in 3..40 {
+        let (mut marca, mut total) = (Marca::default(), [0, 0]);
+        for s in 0..60 {
             fill(&mut ring, s, 1);
-            (s * 10..s * 10 + 10).for_each(|i| ring.push_mistura(0, som(i)));
-            ring.push_mistura(0, som(s * 10 + 2));
-            tudo.extend(ring.desde(&mut marca).filas.remove(1));
+            let n = ring.desde(&mut marca);
+            ring.soltar(&marca);
+            (total[0], total[1]) = (total[0] + n.filas[0].len(), total[1] + n.filas[1].len());
+            // Só o último de cada fila fica, para achar o próximo.
+            assert_eq!((ring.video.len(), ring.audio[0].len(), ring.bytes()), (1, 1, 110));
         }
-        assert!(tudo.len() == 380 && tudo.windows(2).all(|p| p[1].pts - p[0].pts == SECOND / 10));
-        assert!(tudo.iter().all(|p| (p.tamanho == 20) == (p.pts >= 34 * SECOND / 10)));
-        assert!(ring.mistura.as_ref().unwrap().filas[0].len() <= 101);
-        // O clipe continua com os sons de sempre.
-        assert!(ring.snapshot(3).unwrap().audio[0].iter().all(|p| p.tamanho == 10));
-        // Com os volumes valendo desde o começo, nada do som de sempre entra.
-        ring.misturar(Some(i64::MIN));
-        assert!(ring.desde(&mut Marca::default()).filas[1].is_empty() && ring.mistura().unwrap().2);
-        ring.misturar(None);
-        assert!(!ring.desde(&mut Marca::default()).filas[1].is_empty() && ring.mistura().is_none());
+        assert_eq!(total, [600, 600]);
+        // Com o disco parado, ela não cresce para sempre.
+        fill(&mut ring, 60, 60);
+        assert!(ring.seconds() <= 25);
     }
 
     #[test]
     fn o_gravador_recebe_cada_pacote_uma_vez() {
         let mut ring = ring(5);
         ring.set_format(VideoFormat { width: 2, height: 2, fps: 10, seq_header: vec![] });
-        fill(&mut ring, 0, 3);
+        fill(&mut ring, 0, 1);
         let mut marca = Marca::default();
         let mut tudo = ring.desde(&mut marca).filas;
         assert!(tudo[0].len() == 10 && tudo[0][0].key && tudo[1].len() == 10 && tudo[2].is_empty());
         assert!(ring.desde(&mut marca).filas.iter().all(|f| f.is_empty()));
-        for s in 3..40 {
+        for s in 1..40 {
             fill(&mut ring, s, 1);
             for (t, n) in tudo.iter_mut().zip(ring.desde(&mut marca).filas) {
                 t.extend(n);
             }
         }
         for f in &tudo[..2] {
-            assert!(f.len() == 380 && f.windows(2).all(|p| p[1].pts - p[0].pts == SECOND / 10));
+            assert!(f.len() == 400 && f.windows(2).all(|p| p[1].pts - p[0].pts == SECOND / 10));
         }
         // Esvaziada e cheia de novo: continua do que entrou depois.
         ring.clear();

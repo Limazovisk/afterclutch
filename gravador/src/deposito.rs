@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 
 const TRECHO: u64 = 16 << 20;
+/// Sem pasta, pedaços pequenos: a memória de um só volta quando tudo o que há nele foi usado.
+const TRECHO_NA_MEMORIA: u64 = 1 << 20;
 const BLOCO: usize = 512 << 10;
 
 /// O disco recusou alguma coisa: o que chega está ficando na memória.
@@ -174,7 +176,7 @@ impl Deposito {
     }
 
     pub fn guardar(&mut self, pts: i64, key: bool, dados: &[u8], no_mp4: u32) -> Guardado {
-        if self.usado >= TRECHO {
+        if self.usado >= if self.pasta.is_some() { TRECHO } else { TRECHO_NA_MEMORIA } {
             if let Some(t) = self.atual.take() {
                 if t.completar() {
                     self.mandar(t);

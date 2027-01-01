@@ -1,11 +1,11 @@
-//! Transmissão ao vivo. A captura comprime a mesma imagem do clipe uma segunda vez, na taxa da live; aqui os
-//! pacotes de imagem e a faixa "Tudo" ganham o tempo da live e seguem por RTMP (`rtmp.rs`), direto deste programa.
+//! Transmissão ao vivo. A live tem a captura dela, com a imagem, os sons e a webcam da página Transmitir, já no tamanho
+//! e na taxa dela; aqui os pacotes ganham o tempo da live e seguem por RTMP (`rtmp.rs`), direto deste programa.
 //!
 //! A mesma imagem comprimida vai para cada canal escolhido. Cada um é uma `Saida`, com fila e conexão próprias: um
 //! que cai, demora ou recusa não mexe nos outros.
 //!
-//! A live não depende da gravação: ela só lê o que a gravação entrega. Quando para de chegar imagem do jogo
-//! (a pessoa saiu dele, ele fechou, a gravação recomeçou), entra a tela "Já volto", sem som nenhum.
+//! Quando para de chegar imagem (a pessoa saiu do jogo, ele fechou, a captura recomeçou), entra a tela "Já volto",
+//! sem som nenhum.
 
 use crate::clock::{self, SECOND};
 use crate::mux;

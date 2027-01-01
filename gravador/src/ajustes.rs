@@ -1,6 +1,7 @@
 //! Escolhas do usuário, gravadas pela tela do AfterClutch em `gravador.json`.
 
 use crate::audio::{AppTrack, AudioConfig};
+use crate::mostrar::Uso;
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -13,25 +14,38 @@ const JOGOS: [&str; 7] =
 /// Meia hora.
 pub const MAXIMO: u32 = 1800;
 
+/// O que cada aba decide por conta própria: os clipes, a gravação e a live.
 #[derive(Clone, PartialEq, Debug)]
-pub struct Ajustes {
-    pub ligado: bool,
-    pub segundos: u32,
-    /// Onde salvar os clipes. Vazio: `Vídeos\Clipes`.
-    pub pasta: String,
+pub struct Escolhas {
     /// Qualidade: zero em qualquer uma usa o recomendado para este PC.
     pub altura: u32,
     pub fps: u32,
     pub mbps: u32,
-    /// Tecla (código do Windows) e modificadores (Alt 1, Ctrl 2, Shift 4).
-    pub tecla: u32,
-    pub modificadores: u32,
     pub jogo: bool,
     pub discord: bool,
     pub microfone: bool,
     pub navegador: bool,
     /// Outros programas com som, pelo nome do executável.
     pub outros: Vec<String>,
+    /// Tudo o que aparece na tela, com ou sem jogo aberto.
+    pub tela: bool,
+    /// A webcam só é aberta com isto ligado.
+    pub camera: bool,
+    /// Ela sai na própria imagem. Desligado: vai separada, para escolher o lugar no editor. A live só tem o primeiro.
+    pub camera_dentro: bool,
+    pub camera_lugar: crate::camera::Lugar,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Ajustes {
+    /// Os clipes.
+    pub ligado: bool,
+    pub segundos: u32,
+    /// Onde salvar os clipes. Vazio: `Vídeos\Clipes`.
+    pub pasta: String,
+    /// Tecla (código do Windows) e modificadores (Alt 1, Ctrl 2, Shift 4).
+    pub tecla: u32,
+    pub modificadores: u32,
     /// Vazio: o microfone padrão do Windows.
     pub mic: String,
     pub volume_mic: f32,
@@ -58,14 +72,11 @@ pub struct Ajustes {
     pub automatico: bool,
     pub ignorados: Vec<String>,
     pub com_windows: bool,
-    /// Gravar tudo o que aparece na tela, com ou sem jogo aberto.
-    pub tela: bool,
-    /// A webcam só é aberta com isto ligado. `camera_id` vazio: a primeira que houver.
-    pub camera: bool,
+    /// Vazio: a primeira câmera que houver.
     pub camera_id: String,
-    /// A webcam sai na própria imagem do clipe. Desligado: vai separada, para escolher o lugar no editor.
-    pub camera_dentro: bool,
-    pub camera_lugar: crate::camera::Lugar,
+    pub clipe: Escolhas,
+    pub gravacao: Escolhas,
+    pub live: Escolhas,
 }
 
 pub fn pasta() -> PathBuf {
@@ -81,25 +92,86 @@ fn minusculas(v: &Value) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect()
 }
 
+/// As chaves de `Escolhas` no arquivo. As dos clipes ficam soltas nele; as outras, em "gravar" e "transmitir".
+const DE_CADA_UM: [&str; 12] =
+    ["altura", "fps", "mbps", "jogo", "discord", "microfone", "navegador", "outros", "tela", "camera", "camera_dentro", "camera_lugar"];
+
+/// Até a versão 1.6 as três abas dividiam os ajustes dos clipes. Quem já usava começa com uma cópia deles em cada uma.
+fn separar(v: &mut Value) -> bool {
+    let Some(tudo) = v.as_object_mut().filter(|o| !o.contains_key("gravar") || !o.contains_key("transmitir")) else { return false };
+    let mut copia: serde_json::Map<_, _> = DE_CADA_UM.iter().filter_map(|c| Some((c.to_string(), tudo.get(*c)?.clone()))).collect();
+    // A primeira versão só tinha uma taxa fixa, que não é uma escolha.
+    if !copia.contains_key("altura") {
+        copia.remove("mbps");
+    }
+    let mut live = copia.clone();
+    // A tela inteira dos clipes nunca foi ao ar sozinha, e a webcam separada também não.
+    live.insert("tela".into(), false.into());
+    let webcam = copia.get("camera") == Some(&true.into()) && copia.get("camera_dentro") != Some(&false.into());
+    live.insert("camera".into(), webcam.into());
+    live.insert("camera_dentro".into(), true.into());
+    // A altura e a taxa da live já eram só dela.
+    live.remove("altura");
+    live.remove("mbps");
+    tudo.entry("gravar").or_insert(copia.into());
+    tudo.entry("transmitir").or_insert(live.into());
+    true
+}
+
+/// Uma vez, ao abrir o programa.
+pub fn atualizar() {
+    let arquivo = pasta().join("gravador.json");
+    let Some(mut v) = std::fs::read(&arquivo).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return };
+    if separar(&mut v) {
+        let novo = pasta().join("gravador.novo");
+        let r = std::fs::write(&novo, v.to_string()).and_then(|_| std::fs::rename(&novo, &arquivo));
+        log!("ajustes: um para cada aba ({r:?})");
+    }
+}
+
+impl Escolhas {
+    fn de(v: &Value) -> Self {
+        let sim = |c: &str, padrao: bool| v[c].as_bool().unwrap_or(padrao);
+        let num = |c: &str, max: u64| v[c].as_u64().unwrap_or(0).min(max) as u32;
+        Self {
+            altura: num("altura", 4320),
+            fps: num("fps", 60),
+            // Sem "altura", o arquivo é da primeira versão, que só tinha a taxa fixa.
+            mbps: if v["altura"].is_null() { 0 } else { num("mbps", 100) },
+            jogo: sim("jogo", true),
+            discord: sim("discord", true),
+            microfone: sim("microfone", true),
+            navegador: sim("navegador", false),
+            outros: minusculas(&v["outros"]),
+            tela: sim("tela", false),
+            camera: sim("camera", false),
+            camera_dentro: sim("camera_dentro", true),
+            camera_lugar: (|| {
+                let n = |c: &str| v["camera_lugar"][c].as_f64().filter(|n| (0.0..=1.0).contains(n));
+                Some((n("x")?, n("y")?, n("l")?))
+            })(),
+        }
+    }
+
+    /// A webcam vai em uma faixa à parte?
+    pub fn faixa_da_camera(&self) -> bool {
+        self.camera && !self.camera_dentro
+    }
+}
+
 impl Ajustes {
     pub fn de(v: &Value) -> Self {
+        let mut v = v.clone();
+        separar(&mut v);
+        let v = &v;
         let sim = |c: &str, padrao: bool| v[c].as_bool().unwrap_or(padrao);
         let num = |c: &str, padrao: u64, min: u64, max: u64| v[c].as_u64().unwrap_or(padrao).clamp(min, max) as u32;
         Self {
             ligado: sim("ligado", true),
             segundos: num("segundos", 120, 10, MAXIMO as u64),
             pasta: v["pasta"].as_str().unwrap_or("").into(),
-            altura: num("altura", 0, 0, 4320),
-            fps: num("fps", 0, 0, 60),
-            // Sem "altura", o arquivo é da primeira versão, que só tinha a taxa fixa.
-            mbps: if v["altura"].is_null() { 0 } else { num("mbps", 0, 0, 100) },
             tecla: num("tecla", 0x79, 1, 254), // F10
             modificadores: num("modificadores", 0, 0, 7),
-            jogo: sim("jogo", true),
-            discord: sim("discord", true),
-            microfone: sim("microfone", true),
-            navegador: sim("navegador", false),
-            outros: minusculas(&v["outros"]),
             mic: v["mic"].as_str().unwrap_or("").into(),
             volume_mic: v["volume_mic"].as_f64().unwrap_or(1.0).clamp(0.0, 3.0) as f32,
             mic_segurar: sim("mic_segurar", false),
@@ -117,26 +189,25 @@ impl Ajustes {
             automatico: sim("automatico", true),
             ignorados: minusculas(&v["ignorados"]),
             com_windows: sim("com_windows", false),
-            tela: sim("tela", false),
-            camera: sim("camera", false),
             camera_id: v["camera_id"].as_str().unwrap_or("").into(),
-            camera_dentro: sim("camera_dentro", true),
-            camera_lugar: (|| {
-                let n = |c: &str| v["camera_lugar"][c].as_f64().filter(|n| (0.0..=1.0).contains(n));
-                Some((n("x")?, n("y")?, n("l")?))
-            })(),
+            clipe: Escolhas::de(v),
+            gravacao: Escolhas::de(&v["gravar"]),
+            live: Escolhas { altura: num("live_altura", 1080, 720, 1080), camera_dentro: true, ..Escolhas::de(&v["transmitir"]) },
         }
     }
 
+    /// Sem ajustes salvos, o programa já abre esperando um jogo.
     pub fn ler() -> Self {
         let v = std::fs::read(pasta().join("gravador.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        // Sem ajustes salvos, espera a pessoa ligar: nada é gravado antes disso.
-        v.map_or_else(|| Self { ligado: false, ..Self::de(&Value::Null) }, |v| Self::de(&v))
+        Self::de(&v.unwrap_or(Value::Null))
     }
 
-    /// Mudar só o tempo, a pasta, o lugar da webcam, o volume na live ou os alertas não atrapalha o que já está guardado.
-    pub fn continua_gravando(&self, novos: &Self) -> bool {
-        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), camera_lugar: self.camera_lugar, mudo_tecla: self.mudo_tecla, mudo_modificadores: self.mudo_modificadores, gravar_atalho: self.gravar_atalho, gravar_tecla: self.gravar_tecla, gravar_modificadores: self.gravar_modificadores, sons_na_live: self.sons_na_live.clone(), sons_na_gravacao: self.sons_na_gravacao.clone(), fontes: self.fontes.clone(), ..novos.clone() }
+    pub fn escolhas(&self, u: Uso) -> &Escolhas {
+        match u {
+            Uso::Clipe => &self.clipe,
+            Uso::Gravacao => &self.gravacao,
+            Uso::Live => &self.live,
+        }
     }
 
     pub fn lista_de_jogos(&self) -> Vec<String> {
@@ -144,26 +215,29 @@ impl Ajustes {
     }
 
     /// A primeira faixa mistura tudo o que foi escolhido; depois vem uma por escolha.
-    pub fn som(&self, jogos: Vec<String>) -> AudioConfig {
+    /// Os programas da faixa "Jogo" são procurados por quem grava, porque mudam com os jogos abertos.
+    pub fn som(&self, u: Uso) -> AudioConfig {
+        let e = self.escolhas(u);
         let faixa = |nome: &str, exes: Vec<String>| AppTrack { name: nome.into(), exes };
         let textos = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let mut apps = Vec::new();
-        if self.jogo {
-            apps.push(faixa("Jogo", jogos));
+        if e.jogo {
+            apps.push(faixa("Jogo", Vec::new()));
         }
-        if self.discord {
+        if e.discord {
             apps.push(faixa("Discord", textos(&DISCORD)));
         }
-        if self.navegador {
+        if e.navegador {
             apps.push(faixa("Navegador", textos(&NAVEGADORES)));
         }
-        for exe in &self.outros {
+        for exe in &e.outros {
             apps.push(faixa(crate::rt::path::file_stem(exe), vec![exe.clone()]));
         }
         AudioConfig {
+            uso: u,
             system: false,
             system_device: String::new(),
-            mic: self.microfone,
+            mic: e.microfone,
             mic_device: self.mic.clone(),
             mic_volume: self.volume_mic,
             mic_key: self.mic_segurar.then_some((self.mic_tecla, self.mic_modificadores)),
@@ -180,7 +254,7 @@ mod testes {
 
     #[test]
     fn cada_escolha_vira_uma_faixa() {
-        let nomes = |v: Value| Ajustes::de(&v).som(vec![]).track_names();
+        let nomes = |v: Value| Ajustes::de(&v).som(Uso::Clipe).track_names();
         assert_eq!(nomes(json!({})), ["Tudo", "Microfone", "Jogo", "Discord"]);
         assert_eq!(nomes(json!({"discord": false, "microfone": false})), ["Tudo", "Jogo"]);
         assert_eq!(
@@ -189,24 +263,36 @@ mod testes {
         );
         assert!(nomes(json!({"jogo": false, "discord": false, "microfone": false})).is_empty());
         let a = Ajustes::de(&json!({"segundos": 99999, "mbps": 0, "jogos": [" Doom.exe "]}));
-        assert_eq!((a.segundos, a.mbps), (1800, 0));
-        let b = Ajustes { segundos: 60, pasta: "D:\\Jogos".into(), ..a.clone() };
-        assert!(a.continua_gravando(&b) && !a.continua_gravando(&Ajustes { mbps: 20, ..b }));
+        assert_eq!((a.segundos, a.clipe.mbps), (1800, 0));
         let c = Ajustes::de(&json!({"camera": true, "camera_lugar": {"x": 0.1, "y": 0, "l": 0.3, "liga": true}}));
-        assert!(c.camera_dentro && c.camera_lugar == Some((0.1, 0.0, 0.3)) && a.camera_lugar.is_none());
-        assert!(c.continua_gravando(&Ajustes { camera_lugar: None, mudo_tecla: 65, ..c.clone() }) && !c.continua_gravando(&Ajustes { camera_dentro: false, ..c.clone() }));
-        assert!(!c.gravar_atalho && c.continua_gravando(&Ajustes { gravar_atalho: true, gravar_tecla: 65, gravar_modificadores: 0, ..c.clone() }));
-        assert!(c.continua_gravando(&Ajustes { sons_na_gravacao: crate::mixer::ler(&json!({"Jogo": {"m": true}})), ..c.clone() }));
-        assert!(c.continua_gravando(&Ajustes { sons_na_live: crate::mixer::ler(&json!({"Jogo": {"v": 0.4}})), ..c.clone() }));
-        let f = Ajustes::de(&json!({"camera": true, "camera_lugar": {"x": 0.1, "y": 0, "l": 0.3}, "fontes": [{"id": 1, "liga": true, "x": 0, "y": 0, "l": 0.5, "largura": 800, "altura": 600}]}));
-        assert!(f.fontes.len() == 1 && c.continua_gravando(&f));
-        assert_eq!(Ajustes::de(&json!({"mbps": 12})).mbps, 0);
-        assert_eq!(Ajustes::de(&json!({"altura": 720, "mbps": 12})).mbps, 12);
-        assert!(!a.tela && Ajustes::de(&json!({"tela": true})).tela);
-        assert!(!a.camera && Ajustes::de(&json!({"camera": true})).camera);
-        assert!(a.automatico && a.som(vec![]).mic_key.is_none());
+        assert!(c.clipe.camera_dentro && c.clipe.camera_lugar == Some((0.1, 0.0, 0.3)) && a.clipe.camera_lugar.is_none() && !c.gravar_atalho);
+        assert_eq!(Ajustes::de(&json!({"mbps": 12})).clipe.mbps, 0);
+        assert_eq!(Ajustes::de(&json!({"altura": 720, "mbps": 12})).clipe.mbps, 12);
+        assert!(!a.clipe.tela && Ajustes::de(&json!({"tela": true})).clipe.tela);
+        assert!(!a.clipe.camera && Ajustes::de(&json!({"camera": true})).clipe.camera && a.ligado);
+        assert!(a.automatico && a.som(Uso::Clipe).mic_key.is_none());
         let m = Ajustes::de(&json!({"mic_segurar": true, "mic_tecla": 5, "mic_modificadores": 2}));
-        assert_eq!(m.som(vec![]).mic_key, Some((5, 2)));
+        assert_eq!(m.som(Uso::Clipe).mic_key, Some((5, 2)));
         assert!(crate::util::combina(&a.lista_de_jogos(), "doom.exe"));
+    }
+
+    #[test]
+    fn cada_aba_com_os_ajustes_dela() {
+        // Quem já usava: uma cópia, sem pôr no ar a tela que só os clipes gravavam.
+        let mut v = json!({"tela": true, "camera": true, "discord": false, "altura": 720, "mbps": 9, "live_altura": 1080, "segundos": 60});
+        assert!(separar(&mut v) && !separar(&mut v));
+        let a = Ajustes::de(&v);
+        assert!(a.gravacao == a.clipe && a.clipe.tela && !a.live.tela && a.live.camera && !a.live.discord);
+        assert_eq!((a.live.altura, a.live.mbps, a.gravacao.altura, a.segundos), (1080, 0, 720, 60));
+        assert!(!Ajustes::de(&json!({"camera": true, "camera_dentro": false})).live.camera);
+        // Daí em diante, mexer em uma não muda as outras.
+        v["gravar"]["discord"] = true.into();
+        v["camera"] = false.into();
+        v["transmitir"]["outros"] = json!(["Spotify.exe"]);
+        let b = Ajustes::de(&v);
+        assert!(b.gravacao.discord && !b.clipe.discord && !b.live.discord && !b.clipe.camera && b.gravacao.camera && b.live.camera);
+        assert_eq!(b.som(Uso::Live).track_names(), ["Tudo", "Microfone", "Jogo", "spotify"]);
+        assert_eq!(b.som(Uso::Gravacao).track_names(), ["Tudo", "Microfone", "Jogo", "Discord"]);
+        assert!(!separar(&mut Value::Null) && Ajustes::de(&Value::Null).ligado);
     }
 }

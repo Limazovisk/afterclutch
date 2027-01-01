@@ -170,7 +170,7 @@ option { background: var(--alto); color: var(--texto); }
 .canal.calado .barra, .canal.calado .num { opacity: .45; } .canal.soma .nivel { margin: 0; }
 .bt.ouvindo { background: var(--roxo); color: #fff; }
 #pergunta { margin: auto; width: 400px; padding: 20px; border: 1px solid var(--borda); border-radius: 14px; background: #24222c; color: inherit; box-shadow: 0 24px 70px #000c; }
-#pergunta::backdrop, #galeria::backdrop, #novidades::backdrop { background: #08070bb3; }
+#pergunta::backdrop, #galeria::backdrop, #novidades::backdrop, #tutorial::backdrop { background: #08070bb3; }
 #pergunta h2 { font-size: 15px; font-weight: 650; }
 #pergunta p { color: var(--suave); margin: 6px 0 18px; }
 #pergunta .acoes { justify-content: flex-end; }
@@ -203,6 +203,23 @@ input[type=range]:disabled { opacity: .4; }
 #novidades header { display: flex; align-items: center; gap: 16px; padding: 24px 26px 20px; background: radial-gradient(120% 160% at 0 0, #8c40f04d, transparent 62%), var(--painel); border-bottom: 1px solid var(--linha); }
 #novidades header svg { width: 44px; height: 44px; stroke: none; } #novidades h2 { font-size: 19px; font-weight: 700; line-height: 25px; }
 #novidades footer { display: flex; justify-content: flex-end; padding: 14px 20px; background: var(--painel); border-top: 1px solid var(--linha); } #novidades footer .bt { height: 34px; min-width: 120px; }
+/* Tutorial: um quadro por assunto, com um desenho feito das peças da própria tela. */
+#tutorial { margin: auto; width: min(620px, 92vw); max-height: 90vh; padding: 0; overflow: hidden; border: 1px solid var(--borda); border-radius: 18px; background: var(--fundo); color: inherit; box-shadow: 0 24px 70px #000c; outline: 0; }
+#tutorial[open] { display: grid; grid-template-rows: 218px minmax(0, 1fr) auto; }
+#t-cena { position: relative; display: grid; place-items: center; overflow: hidden; background: radial-gradient(90% 130% at 50% 0, #8c40f05c, transparent 68%), var(--painel); border-bottom: 1px solid var(--linha); }
+#t-cena > * { animation: t-entra .32s cubic-bezier(.2, .8, .3, 1) both; } @keyframes t-entra { from { opacity: 0; transform: translateY(8px); } }
+#t-corpo { min-height: 232px; padding: 22px 30px 8px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3844 transparent; } #t-corpo h2 { font-size: 20px; font-weight: 700; line-height: 26px; outline: 0; } #t-corpo p { margin-top: 7px; color: var(--medio); font-size: 13.5px; line-height: 1.55; }
+#t-corpo .cartao { margin-top: 14px; } #t-corpo p b { color: var(--texto); font-weight: 600; }
+#tutorial footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 14px 20px; background: var(--painel); border-top: 1px solid var(--linha); } #tutorial footer .bt { height: 34px; } #t-vai { justify-self: end; min-width: 116px; } #t-volta { justify-self: start; }
+#t-pontos { display: flex; gap: 7px; } #t-pontos i { width: 7px; height: 7px; border-radius: 4px; background: #474653; transition: width .2s, background .2s; } #t-pontos i.aqui { width: 20px; background: var(--roxo); }
+.t-tres { display: flex; gap: 12px; } .t-tres > div { display: grid; justify-items: center; gap: 10px; width: 142px; padding: 20px 10px 16px; border-radius: 14px; background: #17161dcc; box-shadow: inset 0 0 0 1px var(--borda); font-weight: 600; } .t-tres svg { width: 30px; height: 30px; color: #c39bff; stroke-width: 1.5; }
+.t-marca { width: 84px; height: 84px; stroke: none; filter: drop-shadow(0 10px 30px #8c40f080); }
+.t-linha { display: grid; gap: 14px; width: 430px; justify-items: center; } .t-linha kbd { padding: 12px 20px; border-radius: 10px; font-size: 19px; color: #fff; background: #302e39; box-shadow: 0 4px 0 #1b1a21, 0 0 0 1px var(--borda); }
+.t-fita { position: relative; width: 100%; height: 44px; border-radius: 9px; background: repeating-linear-gradient(90deg, #2a2833 0 34px, #201f27 34px 36px); overflow: hidden; } .t-fita i { position: absolute; inset: 0 0 0 52%; border-radius: 9px; background: #8c40f05e; box-shadow: inset 0 0 0 2px #b98bff; } .t-fita span { position: absolute; left: 76%; top: 50%; transform: translate(-50%, -50%); font-weight: 650; white-space: nowrap; }
+.t-sons { display: grid; gap: 13px; width: 330px; } .t-sons div { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 14px; } .t-sons svg { width: 20px; height: 20px; color: #c39bff; } .t-sons i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--roxo), #c39bff); } .t-sons .nao { opacity: .35; } .t-sons .nao i { background: #474653; }
+.t-rec { display: flex; align-items: center; gap: 18px; padding: 20px 26px; border-radius: 16px; background: #17161dcc; box-shadow: inset 0 0 0 1px var(--borda); font-size: 30px; font-weight: 650; } .t-rec i { width: 20px; height: 20px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 7px #ff6b6b2e; }
+.t-canais { display: grid; justify-items: center; gap: 16px; } .t-canais > b { padding: 8px 18px; border-radius: 9px; background: #b3323f; font-size: 16px; } .t-canais div { display: flex; gap: 10px; } .t-canais span { padding: 9px 20px; border-radius: 10px; background: #17161dcc; box-shadow: inset 0 0 0 1px var(--borda); font-weight: 600; }
+.t-corte { display: grid; gap: 16px; justify-items: center; width: 430px; } .t-corte .t-fita i { inset: 0 24% 0 22%; } .t-corte .t-fita span { left: 49%; } .t-corte .t-fita { background: repeating-linear-gradient(90deg, #24222c 0 34px, #1b1a21 34px 36px); } .t-corte > div:last-child { display: flex; align-items: center; gap: 12px; color: var(--medio); font-weight: 600; } .t-corte svg { width: 24px; height: 24px; color: #c39bff; }
 .no-lista { overflow-y: auto; padding: 6px 26px 22px; scrollbar-color: #3a3844 transparent; scrollbar-width: thin; outline: 0; }
 .no-lista h3 { margin: 18px 0 4px; font-size: 12.5px; font-weight: 650; color: #c39bff; } .no-lista.antigas h3 { color: var(--suave); }
 .no-item { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; padding: 10px 0; }
@@ -364,8 +381,8 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
     </nav>
     <nav id="menu-ajustes" aria-label="Configurações" hidden>
       <button class="ir" data-ir="clipes"><svg><use href="#i-voltar"/></svg>Voltar ao app</button>
-      <div class="grupo">Gravação</div>
-      <button class="ir" data-ir="aj-gravacao"><svg><use href="#i-gravar"/></svg>Gravação</button>
+      <div class="grupo">Configurações</div>
+      <button class="ir" data-ir="aj-gravacao"><svg><use href="#i-clipes"/></svg>Clipes</button>
       <button class="ir" data-ir="aj-audio"><svg><use href="#i-som"/></svg>Áudio</button>
       <button class="ir" data-ir="aj-atalhos"><svg><use href="#i-teclado"/></svg>Atalhos</button>
       <button class="ir" data-ir="aj-jogos"><svg><use href="#i-jogo"/></svg>Jogos</button>
@@ -378,7 +395,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
 
   <div class="dentro" data-arrasta>
     <div class="faixa" data-arrasta>
-      <button class="chip" id="estado" aria-haspopup="menu"><i class="luz" id="luz"></i><span id="g-estado">Gravação</span><svg><use href="#i-seta"/></svg></button>
+      <button class="chip" id="estado" aria-haspopup="menu"><i class="luz" id="luz"></i><span id="g-estado">Clipes</span><svg><use href="#i-seta"/></svg></button>
       <button class="chip" data-ir="aj-atalhos" title="Salvar os últimos segundos"><kbd class="g-tecla"></kbd><span id="g-dura"></span></button>
       <button class="chip rec" id="r-chip" data-ir="aj-gravar" hidden><i></i><span class="num"></span></button>
       <button class="chip ar" id="l-chip" data-ir="aj-live" hidden><i></i><span class="num"></span></button>
@@ -415,53 +432,38 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
       <section id="ajustes" hidden>
         <div class="coluna">
           <div id="aj-gravacao" data-aj>
-            <h1>Gravação</h1><p class="sub">Guarda os últimos segundos e salva quando você aperta a tecla.</p>
+            <h1>Clipes</h1><p class="sub">Guarda os últimos segundos do jogo e salva quando você aperta a tecla.</p>
             <p class="erro" id="g-erro" role="alert" hidden></p>
             <div class="cartao">
-              <div class="linha-aj"><svg><use href="#i-gravar"/></svg><div><b id="g-ligar-t">Gravar os jogos</b><span class="sub" id="g-detalhe"></span></div><button class="chave" role="switch" id="g-ligar" aria-label="Gravar os jogos"></button></div>
-              <div class="linha-aj"><div><b>O que gravar</b><span class="sub" id="g-tela-d"></span></div><select id="g-oque" aria-label="O que gravar"><option value="">Só os jogos</option><option value="1">Tela inteira</option></select></div>
+              <div class="linha-aj"><svg><use href="#i-clipes"/></svg><div><b id="g-ligar-t">Clipar os jogos</b><span class="sub" id="g-detalhe"></span></div><button class="chave" role="switch" id="g-ligar" aria-label="Clipar os jogos"></button></div>
+              <div class="linha-aj"><div><b>O que clipar</b><span class="sub" id="g-tela-d"></span></div><select id="g-oque" aria-label="O que clipar"><option value="">Só os jogos</option><option value="1">Tela inteira</option></select></div>
               <div class="linha-aj"><div><b>Duração do clipe</b><span class="sub">Quanto tempo para trás é salvo</span></div><select id="g-tempo" aria-label="Duração do clipe"><option value="30">30 segundos</option><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="180">3 minutos</option><option value="300">5 minutos</option><option value="600">10 minutos</option><option value="1200">20 minutos</option><option value="1800">30 minutos</option><option value="">Personalizada</option></select></div>
               <div class="linha-aj" id="g-linha-tempo" hidden><div><b>Tempo personalizado</b><span class="sub">De 10 segundos a 30 minutos</span></div><label class="tempo"><input type="number" id="g-min" min="0" max="30" aria-label="Minutos">min</label><label class="tempo"><input type="number" id="g-seg" min="0" max="59" aria-label="Segundos">s</label></div>
             </div>
-            <div class="cartao"><h2>Webcam</h2>
-              <div class="linha-aj"><svg><use href="#i-camera"/></svg><div><b>Gravar a webcam junto</b><span class="sub" id="g-camera-d"></span></div><button class="chave" role="switch" id="g-camera" aria-label="Gravar a webcam junto"></button></div>
-              <div class="linha-aj" id="g-linha-camera" hidden><div><b>Câmera</b></div><select id="g-camera-id" aria-label="Câmera"></select></div>
-              <div class="linha-aj" id="g-linha-dentro" hidden><div><b>Como gravar</b><span class="sub" id="g-dentro-d"></span></div><select id="g-dentro" aria-label="Como gravar a webcam"><option value="1">Dentro do clipe</option><option value="">Separada</option></select></div>
-              <div id="g-previa" hidden>
-                <div class="previa" id="p-tela"><p id="p-aviso"></p><div class="cam" id="p-cam" hidden><canvas></canvas><i></i></div></div>
-                <div class="linha-aj"><div><b>Tamanho</b></div><input type="range" id="p-tamanho" aria-label="Tamanho da webcam nos próximos clipes" min="8" max="60" step="0.5"></div>
-                <div class="linha-aj"><div><b>Canto da tela</b></div><div class="quatro fila" style="flex:none"><button data-p="00" aria-label="Webcam no canto de cima, à esquerda"></button><button data-p="10" aria-label="Webcam no canto de cima, à direita"></button><button data-p="01" aria-label="Webcam no canto de baixo, à esquerda"></button><button data-p="11" aria-label="Webcam no canto de baixo, à direita"></button></div></div>
-                <p class="nota" id="p-nota"></p>
-              </div>
-            </div>
+            <div data-casa="c-cartao"></div>
             <div class="cartao"><h2>Onde salvar</h2>
               <div class="linha-aj"><svg><use href="#i-pasta"/></svg><div><b id="g-pasta"></b><span class="sub" id="g-livre"></span></div><button class="bt" id="g-abrir-pasta">Abrir</button><button class="bt" id="g-mudar-pasta">Mudar pasta</button></div>
               <div class="linha-aj" id="g-linha-padrao" hidden><div><b>Voltar para a pasta de fábrica</b><span class="sub">Vídeos\Clipes</span></div><button class="bt" id="g-pasta-padrao">Usar</button></div>
               <p class="nota" id="g-pasta-nota"></p>
             </div>
-            <div class="cartao"><h2>Qualidade</h2>
-              <div class="linha-aj"><div><b>Recomendado para este PC</b><span class="sub" id="g-pc"></span></div><button class="bt" id="g-recomendado">Usar o recomendado</button></div>
-              <div class="linha-aj"><div><b>Resolução</b><span class="sub" id="g-tela"></span></div><select id="g-altura" aria-label="Resolução"></select></div>
-              <div class="linha-aj"><div><b>Quadros por segundo</b><span class="sub">60 fica mais fluido; 30 pesa menos</span></div><select id="g-fps" aria-label="Quadros por segundo"></select></div>
-              <div class="linha-aj"><div><b>Taxa de bits</b><span class="sub">Mais alta, imagem mais nítida e arquivo maior</span></div><select id="g-mbps" aria-label="Taxa de bits"></select></div>
-            </div>
+            <div data-casa="q-cartao"></div>
             <p class="nota" id="g-memoria"></p>
           </div>
           <div id="aj-audio" data-aj>
-            <h1>Áudio</h1><p class="sub">O que entra no clipe. Cada som também fica guardado em uma faixa própria.</p>
-            <div class="cartao"><h2>Sons do clipe</h2><div id="g-sons"></div></div>
-            <div class="cartao"><h2>Microfone</h2>
+            <h1>Áudio</h1><p class="sub">O que entra nos clipes. Cada som também fica guardado em uma faixa própria. Os sons da gravação e da live são escolhidos no Mixer de cada uma.</p>
+            <div class="cartao"><h2>Sons dos clipes</h2><div id="g-sons"></div></div>
+            <div class="cartao"><h2>Microfone, para clipes, gravação e live</h2>
               <div class="linha-aj"><div><b>Dispositivo</b></div><select id="g-mic" aria-label="Microfone"></select></div>
               <div class="linha-aj"><div><b>Volume</b></div><input type="range" id="g-volume" aria-label="Volume do microfone" min="0" max="200" step="5"><span class="valor num" id="g-volume-v"></span></div>
               <div class="linha-aj"><div><b>Quando gravar a minha voz</b><span class="sub" id="g-modo-d"></span></div><select id="g-modo" aria-label="Quando gravar a minha voz"><option value="">O tempo todo</option><option value="1">Só enquanto eu segurar</option></select></div>
               <div class="linha-aj" id="g-linha-falar"><div><b>Segurar para falar</b><span class="sub">Clique e aperte uma tecla, um atalho ou um botão do mouse</span></div><button class="bt" data-ouvir="falar"></button></div>
             </div>
-            <div class="cartao"><h2>Outros programas</h2><div id="g-outros"></div></div>
+            <div class="cartao"><h2>Outros programas nos clipes</h2><div id="g-outros"></div></div>
           </div>
           <div id="aj-atalhos" data-aj>
             <h1>Atalhos</h1><p class="sub">Clique em um atalho e aperte a tecla nova. Esc cancela.</p>
             <div class="cartao"><h2>Durante o jogo</h2>
-              <div class="linha-aj"><div><b>Salvar clipe</b><span class="sub">Guarda os últimos segundos. A tecla deixa de funcionar nos outros programas enquanto a gravação está ligada.</span></div><button class="bt" data-ouvir="salvar"></button></div>
+              <div class="linha-aj"><div><b>Salvar clipe</b><span class="sub">Guarda os últimos segundos. A tecla deixa de funcionar nos outros programas enquanto os clipes estão ligados.</span></div><button class="bt" data-ouvir="salvar"></button></div>
               <div class="linha-aj"><div><b>Segurar para falar</b><span class="sub" id="g-falar-d"></span></div><button class="bt" data-ouvir="falar"></button></div>
               <div class="linha-aj"><div><b>Silenciar o microfone na live</b><span class="sub">Aperte de novo para voltar a falar. O clipe continua com a sua voz.</span></div><button class="bt" data-ouvir="mudo"></button></div>
             </div>
@@ -483,20 +485,23 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             <div class="cartao"><h2>Sua lista</h2><div id="g-jogos"></div></div>
           </div>
           <div id="aj-gravar" data-aj>
-            <h1>Gravar vídeo</h1><p class="sub">Um vídeo normal, do começo ao fim e sem limite de tempo. Os clipes e a live continuam funcionando junto.</p>
+            <h1>Gravar vídeo</h1><p class="sub">Um vídeo normal, do começo ao fim e sem limite de tempo. Tem ajustes próprios: mexer nos clipes ou na live não muda nada aqui.</p>
             <p class="erro" id="r-erro" role="alert" hidden></p>
             <div class="duas"><div>
             <div class="cartao" id="r-cartao">
               <div class="previa" id="r-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da gravação" role="img"></canvas><p id="r-tela-d"></p><span id="r-selo" hidden></span></div>
               <div class="linha-aj"><div><b id="r-t" class="num"></b><span class="sub" id="r-d" role="status"></span></div><button class="bt" id="r-botao"></button></div>
             </div>
-            <div class="cartao" id="r-mixer"><h2 class="com">Mixer<button class="bt" data-ir="aj-audio">Escolher os sons</button></h2>
+            <div class="cartao" id="r-mixer"><h2 class="com">Mixer<button class="bt" data-sons="gravacao" aria-expanded="false">Escolher os sons</button></h2>
+              <div class="caixa-aj" id="r-sons" hidden></div>
               <div id="r-canais"></div>
               <div class="canal soma"><svg><use href="#i-camera"/></svg><div><b>Na gravação</b><span class="sub">Tudo junto</span></div><div class="nivel" data-nivel=""><i></i></div><span></span><span></span></div>
               <p class="nota" id="r-mixer-d" role="status"></p>
             </div>
             </div><div>
-            <div data-ap></div>
+            <div data-casa="ap-cartao"></div>
+            <div data-casa="c-cartao"></div>
+            <div data-casa="q-cartao"></div>
             <div class="cartao">
               <div class="linha-aj"><div><b>Usar um atalho</b><span class="sub">Começa e para sem sair do jogo</span></div><button class="bt" data-ouvir="gravar" data-linha-gravar></button><button class="chave" role="switch" data-atalho-gravar aria-label="Usar um atalho para gravar"></button></div>
               <div class="linha-aj"><svg><use href="#i-pasta"/></svg><div><b id="r-pasta" style="overflow-wrap:anywhere"></b><span class="sub" id="r-cabe"></span></div><button class="bt" id="r-abrir">Abrir</button></div>
@@ -505,7 +510,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             </div></div>
           </div>
           <div id="aj-live" data-aj>
-            <h1>Transmitir</h1><p class="sub">Mostra o jogo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, enquanto os clipes continuam funcionando.</p>
+            <h1>Transmitir</h1><p class="sub">Mostra o jogo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, com as escolhas desta página. Os clipes e a gravação seguem com as deles.</p>
             <div class="duas"><div>
             <div class="cartao" id="l-cartao"><h2>Ao vivo</h2>
               <div class="previa" id="l-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da live" role="img"></canvas><p id="l-tela-d"></p><span id="l-selo" hidden></span><div id="f-caixas"></div></div>
@@ -521,13 +526,15 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               </div>
               <div id="f-lista"></div>
             </div>
-            <div class="cartao"><h2 class="com">Mixer<button class="bt" data-ir="aj-audio">Escolher os sons</button></h2>
+            <div class="cartao"><h2 class="com">Mixer<button class="bt" data-sons="live" aria-expanded="false">Escolher os sons</button></h2>
+              <div class="caixa-aj" id="l-sons" hidden></div>
               <div id="l-canais"></div>
               <div class="canal soma"><svg><use href="#i-live"/></svg><div><b>Na live</b><span class="sub">Tudo junto</span></div><div class="nivel" data-nivel=""><i></i></div><span></span><span></span></div>
               <p class="nota" id="l-mixer-d" role="status"></p>
             </div>
             </div><div>
-            <div data-ap></div>
+            <div data-casa="ap-cartao"></div>
+            <div data-casa="c-cartao"></div>
             <div class="cartao"><h2>Canais</h2>
               <p class="nota" id="l-canais-d"></p>
               <div id="l-plataformas"></div>
@@ -539,7 +546,8 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               </div>
             </div>
             <div class="cartao"><h2>Imagem</h2>
-              <div class="linha-aj"><div><b>Qualidade</b><span class="sub" id="l-altura-d"></span></div><select id="l-altura" aria-label="Qualidade da live"><option value="1080">1080p, 60 quadros</option><option value="720">720p, 60 quadros</option></select></div>
+              <div class="linha-aj"><div><b>Qualidade</b><span class="sub" id="l-altura-d"></span></div><select id="l-altura" aria-label="Qualidade da live"><option value="1080">1080p</option><option value="720">720p</option></select></div>
+              <div class="linha-aj"><div><b>Quadros por segundo</b><span class="sub">60 fica mais fluido; 30 pesa menos</span></div><select id="l-fps" aria-label="Quadros por segundo da live"></select></div>
               <div class="linha-aj"><div><b>Taxa de bits (bitrate)</b><span class="sub" id="l-taxa-d"></span></div><select id="l-taxa" aria-label="Taxa de bits da live"></select></div>
             </div>
             <div class="cartao"><h2>Como a live funciona</h2>
@@ -553,8 +561,9 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             </div></div>
           </div>
           <div id="aj-inicio" data-aj>
-            <h1>Inicialização</h1><p class="sub">Fechar no X não para a gravação: o AfterClutch continua perto do relógio. Para fechar de vez, clique com o botão direito no ícone.</p>
-            <div class="cartao"><div class="linha-aj"><div><b>Abrir com o Windows</b><span class="sub">Começa escondido, pronto para quando você abrir um jogo</span></div><button class="chave" role="switch" id="g-windows" aria-label="Abrir o gravador com o Windows"></button></div></div>
+            <h1>Inicialização</h1><p class="sub">Fechar no X não desliga os clipes: o AfterClutch continua perto do relógio. Para fechar de vez, clique com o botão direito no ícone.</p>
+            <div class="cartao"><div class="linha-aj"><div><b>Abrir com o Windows</b><span class="sub">Começa escondido, pronto para quando você abrir um jogo</span></div><button class="chave" role="switch" id="g-windows" aria-label="Abrir o AfterClutch com o Windows"></button></div>
+              <div class="linha-aj"><div><b>Tutorial</b><span class="sub">O que o AfterClutch faz e por onde começar, em seis passos</span></div><button class="bt" id="t-ver">Ver o tutorial</button></div></div>
             <div class="cartao"><h2>Versão</h2>
               <div class="linha-aj"><div><b id="v-atual">AfterClutch</b><span class="sub" id="v-estado"></span></div><button class="bt" id="v-botao">Procurar atualização</button></div>
               <div class="linha-aj"><div><b>O que há de novo</b><span class="sub">As mudanças desta versão e das anteriores</span></div><button class="bt" id="v-novidades">Ver novidades</button></div>
@@ -622,7 +631,24 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   </footer>
 </div>
 
-<!-- Uma só: fica na página Gravar ou na Transmitir, na que estiver aberta. -->
+<!-- Cada um destes cartões é um só e anda para a página aberta. O que ele mostra e muda é só dela. -->
+<div class="cartao" id="c-cartao" hidden><h2>Webcam</h2>
+  <div class="linha-aj"><svg><use href="#i-camera"/></svg><div><b>Mostrar a webcam</b><span class="sub" id="g-camera-d"></span></div><button class="chave" role="switch" id="g-camera" aria-label="Mostrar a webcam"></button></div>
+  <div class="linha-aj" id="g-linha-camera" hidden><div><b>Câmera</b></div><select id="g-camera-id" aria-label="Câmera"></select></div>
+  <div class="linha-aj" id="g-linha-dentro" hidden><div><b>Como guardar</b><span class="sub" id="g-dentro-d"></span></div><select id="g-dentro" aria-label="Como guardar a webcam"><option value="1">Dentro da imagem</option><option value="">Separada</option></select></div>
+  <div id="g-previa" hidden>
+    <div class="previa" id="p-tela"><p id="p-aviso"></p><div class="cam" id="p-cam" hidden><canvas></canvas><i></i></div></div>
+    <div class="linha-aj"><div><b>Tamanho</b></div><input type="range" id="p-tamanho" aria-label="Tamanho da webcam" min="8" max="60" step="0.5"></div>
+    <div class="linha-aj"><div><b>Canto da tela</b></div><div class="quatro fila" style="flex:none"><button data-p="00" aria-label="Webcam no canto de cima, à esquerda"></button><button data-p="10" aria-label="Webcam no canto de cima, à direita"></button><button data-p="01" aria-label="Webcam no canto de baixo, à esquerda"></button><button data-p="11" aria-label="Webcam no canto de baixo, à direita"></button></div></div>
+    <p class="nota" id="p-nota"></p>
+  </div>
+</div>
+<div class="cartao" id="q-cartao" hidden><h2>Qualidade</h2>
+  <div class="linha-aj"><div><b>Recomendado para este PC</b><span class="sub" id="g-pc"></span></div><button class="bt" id="g-recomendado">Usar o recomendado</button></div>
+  <div class="linha-aj"><div><b>Resolução</b><span class="sub" id="g-tela"></span></div><select id="g-altura" aria-label="Resolução"></select></div>
+  <div class="linha-aj"><div><b>Quadros por segundo</b><span class="sub">60 fica mais fluido; 30 pesa menos</span></div><select id="g-fps" aria-label="Quadros por segundo"></select></div>
+  <div class="linha-aj"><div><b>Taxa de bits</b><span class="sub">Mais alta, imagem mais nítida e arquivo maior</span></div><select id="g-mbps" aria-label="Taxa de bits"></select></div>
+</div>
 <div class="cartao" id="ap-cartao" hidden><h2>O que aparece</h2>
   <div class="tres" role="radiogroup" aria-label="O que aparece">
     <button role="radio" data-aparece="jogo"><svg><use href="#i-jogo"/></svg><b>Jogo</b><span></span></button>
@@ -645,6 +671,11 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   <header><svg><use href="#i-marca"/></svg><div><h2 id="no-titulo">O que há de novo</h2><span class="sub" id="no-versao"></span></div></header>
   <div class="no-lista" id="no-lista" tabindex="0"></div>
   <footer><button class="bt forte" id="no-fim">Entendi</button></footer>
+</dialog>
+<dialog id="tutorial" aria-labelledby="t-titulo">
+  <div id="t-cena" aria-hidden="true"></div>
+  <div id="t-corpo"><h2 id="t-titulo" tabindex="-1"></h2><p id="t-texto"></p><div id="t-extra"></div></div>
+  <footer><button class="bt linha" id="t-volta"></button><div id="t-pontos" role="img"></div><button class="bt forte" id="t-vai"></button></footer>
 </dialog>
 <dialog id="pergunta" aria-labelledby="p-titulo"><h2 id="p-titulo"></h2><p id="p-texto"></p><div class="acoes"><button class="bt" id="p-nao"></button><button class="bt perigo" id="p-sim"></button></div></dialog>
 
@@ -1077,18 +1108,19 @@ const naPrevia = posicao({
   lugar: () => lugarPrevia, tela: () => pc.largura / pc.altura || 16 / 9, cam: () => formaPrevia,
   mostrar: () => telaPrevia(), antes: () => 0, guardar: () => guardarPrevia(),
 });
-function guardarPrevia() { localStorage.camera = JSON.stringify(lugarPrevia); salvarGravador({ camera_lugar: soLugar(lugarPrevia) }); }
-const querPrevia = () => tela === 'aj-gravacao' && grav.camera && previaAVista && document.hasFocus();
+function guardarPrevia() { if (!CHAVE[uso()]) localStorage.camera = JSON.stringify(lugarPrevia); mudarEm(uso(), { camera_lugar: soLugar(lugarPrevia) }); }
+const querPrevia = () => !$('c-cartao').hidden && escolhas().camera && previaAVista && document.hasFocus();
 function telaPrevia() {
-  $('g-previa').hidden = !grav.camera;
-  if (!grav.camera) { formaPrevia = 0; lugarPrevia = null; }
+  const e = escolhas();
+  $('g-previa').hidden = !e.camera;
+  if (!e.camera) { formaPrevia = 0; lugarPrevia = null; }
   const pronta = !!lugarPrevia, capa = [...itens].filter(c => c.origem === 'AfterClutch').sort((a, b) => b.quando - a.quando)[0];
   $('p-tela').style.aspectRatio = pc.largura && pc.altura ? `${pc.largura}/${pc.altura}` : '16/9';
   $('p-tela').style.backgroundImage = capa ? `url(/capa/${capa.id})` : '';
   $('p-tela').classList.toggle('parada', !querPrevia());
   $('p-cam').hidden = !pronta; $('p-tamanho').disabled = !pronta; document.querySelectorAll('[data-p]').forEach(b => { b.disabled = !pronta; });
   $('p-nota').textContent = (pronta && !document.hasFocus() ? 'Prévia pausada: clique nesta janela para voltar. ' : '')
-    + `${grav.camera_dentro ? 'Arraste a webcam para escolher onde ela aparece. A mudança vale na hora, até durante a gravação.' : 'Arraste a webcam para escolher onde ela começa nos próximos clipes. Depois de gravar, ainda dá para mudar na tela de corte.'}${capa ? ' O fundo é o seu clipe mais recente.' : ''}`;
+    + `${e.camera_dentro ? 'Arraste a webcam para escolher onde ela aparece. A mudança vale na hora, sem parar nada.' : 'Arraste a webcam para escolher onde ela começa nos próximos vídeos. Depois de gravar, ainda dá para mudar na tela de corte.'}${capa ? ' O fundo é o seu clipe mais recente.' : ''}`;
   if (!pronta) return;
   $('p-tamanho').max = naPrevia.maior() * 100; $('p-tamanho').value = lugarPrevia.l * 100;
   $('p-cam').style.cssText = `left:${lugarPrevia.x * 100}%;top:${lugarPrevia.y * 100}%;width:${lugarPrevia.l * 100}%;height:${naPrevia.altura(lugarPrevia.l) * 100}%`;
@@ -1102,7 +1134,7 @@ function pintarPrevia(b) {
   avisoPrevia('');
   if (lugarPrevia && formaPrevia === l / a) return;
   formaPrevia = l / a;
-  const i = lugarInicial(grav.camera_lugar); lugarPrevia = i.lugar;
+  const i = lugarInicial(escolhas().camera_lugar); lugarPrevia = i.lugar;
   i.novo ? naPrevia.canto('11') : naPrevia.por(lugarPrevia.x, lugarPrevia.y, lugarPrevia.l);
 }
 async function verPrevia() {
@@ -1244,8 +1276,11 @@ function ir(nova) {
   document.querySelectorAll('.ir[data-ir]').forEach(b => b.setAttribute('aria-current', b.dataset.ir === nova && !(nova === 'clipes' && b.closest('#menu-ajustes'))));
   document.querySelectorAll('[data-aj]').forEach(d => { d.hidden = d.id !== nova; });
   $('painel').scrollTop = 0;
-  const casa = aj && $(nova).querySelector('[data-ap]');
-  $('ap-cartao').hidden = !casa; if (casa) { casa.append($('ap-cartao')); listando = false; telaAparece(); }
+  for (const id of ['ap-cartao', 'c-cartao', 'q-cartao']) {
+    const casa = aj && $(nova).querySelector(`[data-casa=${id}]`);
+    $(id).hidden = !casa; if (casa) casa.append($(id));
+  }
+  listando = false; sonsAbertos = false; telaAparece();
   if (nova === 'aj-live') { live.fim = null; telaLive(); mandar('live'); } else $('l-chave').value = '';
   if (aj) { cameras = null; pediu = false; lugarPrevia = null; mandar('gravador_listar'); telaGravador(); } else lista();
 }
@@ -1346,18 +1381,17 @@ function telaAr() {
   const s = a?.saidas || [], vivos = s.filter(x => x.fase === 'no_ar').map(x => x.plataforma), fora = s.filter(x => x.fase === 'fim' && x.motivo || x.fase === 'religando').map(x => x.plataforma);
   const oQue = { conectando: 'Conectando…', religando: 'A conexão caiu. Tentando voltar…', no_ar: ensaio ? 'Ensaio em andamento' : `Você está ao vivo ${lista_de(vivos, 'na')}` }[fase];
   $('l-ar-t').textContent = on ? oQue : fase === 'fim' && a.motivo ? 'A live não continuou' : ensaia() ? 'Pronto para ensaiar' : ps.length ? `Pronto para entrar ao vivo ${lista_de(ps, 'na')}` : 'Escolha onde transmitir';
-  $('l-ar-d').textContent = fase === 'no_ar' ? `${relogio(a.segundos)} · mostrando ${a.volto ? 'a tela “Já volto”' : 'o jogo'}${a.kbps ? ` · ${megabits(a.kbps)} megabits por segundo` : ''}${a.mudo ? ' · microfone silenciado' : ''}${fora.length ? ` · sem sinal ${lista_de(fora, 'na')}` : ''}`
-    : on ? (fase === 'religando' ? 'O jogo e os clipes continuam gravando.' : '')
+  $('l-ar-d').textContent = fase === 'no_ar' ? `${relogio(a.segundos)} · mostrando ${a.volto ? 'a tela “Já volto”' : { jogo: 'o jogo', tela: 'a tela inteira', janela: 'a janela' }[mostra('live')]}${a.kbps ? ` · ${megabits(a.kbps)} megabits por segundo` : ''}${a.mudo ? ' · microfone silenciado' : ''}${fora.length ? ` · sem sinal ${lista_de(fora, 'na')}` : ''}`
+    : on ? (fase === 'religando' ? 'Os clipes e a gravação não param.' : '')
     : fase === 'fim' && a.motivo ? (s.length > 1 ? 'Veja em Canais o que houve em cada um.' : porque(a.plataforma || s[0]?.plataforma, a.motivo))
     : !ps.length ? 'Ligue pelo menos um em Canais.'
     : falta.length ? `Guarde a chave ${lista_de(falta, 'da')} em Canais para começar.`
-    : !grav.ligado ? 'Ligue a gravação lá em cima: é dela que vem a imagem do jogo.'
     : 'Pode começar antes de abrir o jogo: até lá aparece a tela “Já volto”.';
-  $('l-oque').textContent = aparece && aparece.qual !== 'jogo' ? 'As fontes ficam por cima da imagem escolhida acima. Só vão para a live: os clipes e a gravação saem sem elas.' : grav.tela ? 'O jogo, as fontes e os sons ligados em Áudio. Com “Gravar a tela inteira” ligado, ao sair do jogo entra a tela “Já volto”, sem som.'
-    : 'Só o jogo, as fontes e os sons ligados em Áudio. Ele continua no ar quando você troca de janela, com o microfone aberto. Com o jogo minimizado ou fechado, entra a tela “Já volto”, sem som.';
+  $('l-oque').textContent = mostra('live') !== 'jogo' ? 'A imagem escolhida acima, as fontes por cima dela e os sons do Mixer. As fontes só vão para a live: os clipes e a gravação saem sem elas.'
+    : 'Só o jogo, as fontes e os sons do Mixer. Ele continua no ar quando você troca de janela, com o microfone aberto. Com o jogo minimizado ou fechado, entra a tela “Já volto”, sem som.';
   $('l-entrar').textContent = on ? (ensaio ? 'Encerrar ensaio' : 'Encerrar live') : ensaia() ? 'Começar ensaio' : 'Entrar ao vivo';
-  $('l-entrar').className = `bt ${on ? 'sai' : 'ao'}`; $('l-entrar').disabled = !on && (!ps.length || !!falta.length || !grav.ligado || live.testando);
-  $('l-mudo').hidden = !on || !grav.microfone; $('l-mudo').textContent = a?.mudo ? 'Abrir microfone' : 'Silenciar microfone';
+  $('l-entrar').className = `bt ${on ? 'sai' : 'ao'}`; $('l-entrar').disabled = !on && (!ps.length || !!falta.length || live.testando);
+  $('l-mudo').hidden = !on || !escolhas('live').microfone; $('l-mudo').textContent = a?.mudo ? 'Abrir microfone' : 'Silenciar microfone';
   $('l-mudo').title = a && !a.mudo_ok ? `${grav.nome_mudo_tecla} já é usada por outro programa. Troque em Atalhos.` : `Durante o jogo: ${grav.nome_mudo_tecla}`;
   $('l-ensaio').setAttribute('aria-checked', ensaia()); $('l-ensaio').hidden = ps.join() !== 'twitch'; $('l-linha-ensaio').hidden = on || !ps.length;
   $('l-ensaio-d').textContent = ps.length === 1 ? PLATAFORMAS[ps[0]].ensaio : ps.includes('twitch') ? 'Só funciona com a Twitch sozinha. Com mais de um canal, todos aparecem ao vivo assim que a live começa.' : 'Estes canais não têm ensaio: eles aparecem ao vivo assim que a live começa.';
@@ -1372,7 +1406,7 @@ $('l-entrar').onclick = () => {
   const ps = plats(), varios = ps.length > 1;
   if (noAr()) return live.ensaiando ? mandar('live_sair') : perguntar('Encerrar a live?', `${live.ar.saidas?.filter(s => s.fase !== 'fim').length > 1 ? 'Todos os canais saem' : 'O canal sai'} do ar para quem está assistindo. Os clipes continuam.`, 'Continuar ao vivo', 'Encerrar', () => mandar('live_sair'));
   if (ensaia()) return comecarLive();
-  const oque = aparece?.qual === 'tela' ? 'A sua tela inteira vai aparecer, com conversas e notificações. ' : aparece?.qual === 'janela' ? `Vai aparecer a janela ${semExe(aparece.exe)}, e não o jogo. ` : '';
+  const q = mostra('live'), oque = q === 'tela' ? 'A sua tela inteira vai aparecer, com conversas e notificações. ' : q === 'janela' ? `Vai aparecer a janela ${semExe(aparece.live.exe)}, e não o jogo. ` : '';
   perguntar(`Entrar ao vivo ${lista_de(ps, 'na')} agora?`, oque + (varios ? `Os seus ${ps.length} canais aparecem ao vivo ao mesmo tempo. O título e a categoria são os que estão em cada um.${ps.includes('youtube') ? ' No YouTube, vale a visibilidade do YouTube Studio: confira lá antes.' : ''}` : PLATAFORMAS[ps[0]].entrar), 'Agora não', 'Entrar ao vivo', comecarLive, 'ao');
 };
 $('l-mudo').onclick = () => { live.ar.mudo = !live.ar.mudo; mandar('live_mudo', { mudo: live.ar.mudo }); telaAr(); };
@@ -1430,6 +1464,7 @@ function telaLive() {
   $('l-cartao-teste').hidden = !plats().includes('twitch');
   $('l-altura').value = grav.live_altura; $('l-altura').disabled = testando || noAr();
   $('l-altura-d').textContent = grav.live_altura > 720 ? 'Mais nítida. Pede uma taxa maior.' : 'Mais leve para a internet e para quem assiste.';
+  $('l-fps').replaceChildren(new Option(`Recomendado (${pc.rec_fps})`, 0), new Option('30 fps', 30), new Option('60 fps', 60)); $('l-fps').value = escolhas('live').fps; $('l-fps').disabled = $('l-altura').disabled;
   $('l-taxa').replaceChildren(new Option(`Recomendada (${curto(recomendada())} Mbps)`, 0), ...TAXAS.map(k => new Option(`${curto(k)} Mbps`, k)));
   $('l-taxa').value = escolhida(); $('l-taxa').disabled = $('l-altura').disabled;
   $('l-taxa-d').textContent = `${n > 1 ? `São ${curto(taxaLive())} Mbps para cada canal, ${curto(taxaLive() * n)} no total. ` : ''}Pede uma internet com pelo menos ${Math.ceil(taxaLive() * Math.max(n, 1) / 750)} megabits de envio.${passou ? ' ' + passou.passou : ''}`;
@@ -1441,12 +1476,11 @@ function telaLive() {
 }
 // A imagem que vai para a live. Só é pedida com esta página aberta e o quadro à vista: fora daqui, ela não existe.
 let telaAVista = false, vendoTela = false, temImagem = false;
-const querTela = () => ['aj-live', 'aj-gravar'].includes(tela) && telaAVista && !document.hidden && (aberto || gravandoVideo());
+const querTela = () => ['aj-live', 'aj-gravar'].includes(tela) && telaAVista && !document.hidden;
 function telaPreviaLive() {
   const on = noAr(), no_ar = live.ar?.fase === 'no_ar' && !live.ensaiando;
   $('l-tela-d').hidden = temImagem;
-  $('l-tela-d').textContent = !aberto ? 'Ligue a gravação lá em cima para ver a imagem aqui.' : on ? 'Preparando a imagem…'
-    : aparece?.qual === 'janela' ? 'Esperando a imagem da janela…' : grav.tela && !aparece ? 'Com “Gravar a tela inteira”, a imagem só aparece aqui com o jogo na frente.'
+  $('l-tela-d').textContent = on || mostra('live') === 'tela' ? 'Preparando a imagem…' : mostra('live') === 'janela' ? 'Esperando a imagem da janela…'
     : jogoAgora.exe ? 'O jogo está minimizado ou fora da tela. Volte para ele para ver a imagem aqui.' : 'Abra um jogo para ver aqui como a live vai ficar.';
   $('l-selo').hidden = !temImagem; $('l-selo').className = no_ar ? 'ar' : '';
   $('l-selo').textContent = no_ar ? 'No ar' : on ? live.ensaiando ? 'Ensaio' : 'Conectando' : 'Prévia, fora do ar';
@@ -1459,7 +1493,7 @@ async function verTela() {
   while (querTela() && tela === naPagina) {
     let espera = 300;
     try {
-      const r = await fetch(naPagina === 'aj-gravar' ? '/aovivo/gravacao' : '/aovivo');
+      const r = await fetch(`/aovivo/${uso()}`);
       if (r.headers.get('content-type').startsWith('application/')) {
         const b = await r.arrayBuffer(), v = new DataView(b), l = v.getUint16(0, true), a = v.getUint16(2, true);
         if (c.width !== l || c.height !== a) { c.width = l; c.height = a; }
@@ -1590,6 +1624,7 @@ $('l-chave').onkeydown = e => { if (e.key === 'Enter') guardarChave(); };
 $('l-onde').onclick = () => mandar('live_onde', { plataforma: live.aberta });
 $('l-apagar').onclick = () => { const plataforma = live.aberta, p = PLATAFORMAS[plataforma]; perguntar(`Remover a chave ${p.da}?`, `Para transmitir ${p.na}, você vai precisar colar a chave de novo.`, 'Manter', 'Remover', () => { live.fim = null; mandar('live_apagar', { plataforma }); }); };
 $('l-altura').onchange = e => { live.fim = null; salvarGravador({ live_altura: +e.target.value }); telaLive(); };
+$('l-fps').onchange = e => { mudarEm('live', { fps: +e.target.value }); telaLive(); };
 $('l-taxa').onchange = e => { live.fim = null; salvarGravador({ live_taxas: { ...grav.live_taxas, [qualTaxa()]: +e.target.value } }); telaLive(); };
 $('l-testar').onclick = () => {
   if (live.testando) return mandar('live_parar');
@@ -1597,27 +1632,34 @@ $('l-testar').onclick = () => {
 };
 const TAXAS = [2500, 3500, 4500, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 17000, 20000];
 
-// ---------- mixer da live ----------
-// Cada canal tem o nome da faixa do clipe. São duas mesas com volumes separados, uma em cada página; o clipe não muda.
+// ---------- mixer da gravação e da live ----------
+// Duas mesas separadas, cada uma com os sons e os volumes da sua página. O clipe não muda com nenhuma.
 const MESAS = {
-  'aj-live': { caixa: 'l-canais', nota: 'l-mixer-d', guarda: 'live_sons', gravacao: false, na: 'na live', muda: 'Só muda a live, na hora. O clipe e a gravação ficam com o volume de sempre.', parada: 'Só muda a live. As barras se mexem quando a gravação está ligada, com um jogo aberto.' },
-  'aj-gravar': { caixa: 'r-canais', nota: 'r-mixer-d', guarda: 'gravar_sons', gravacao: true, na: 'na gravação', muda: 'Só muda a gravação, na hora. Os clipes e a live ficam com o volume de sempre.', parada: 'Só muda a gravação. As barras se mexem com um jogo aberto.' },
+  'aj-live': { caixa: 'l-canais', nota: 'l-mixer-d', sons: 'l-sons', guarda: 'live_sons', uso: 'live', na: 'na live', muda: 'Só muda a live, na hora. Os clipes e a gravação ficam como estão.', parada: 'Só muda a live. As barras se mexem com um jogo aberto.' },
+  'aj-gravar': { caixa: 'r-canais', nota: 'r-mixer-d', sons: 'r-sons', guarda: 'gravar_sons', uso: 'gravacao', na: 'na gravação', muda: 'Só muda a gravação, na hora. Os clipes e a live ficam como estão.', parada: 'Só muda a gravação. As barras se mexem com um jogo aberto.' },
 };
-const canais = m => [...SONS.filter(([k]) => grav[k]).map(([k, nome]) => ({ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] })), ...grav.outros.map(p => ({ nome: p.replace(/\.[^.]*$/, ''), rotulo: semExe(p), icone: 'som' })), ...(!m.gravacao && grav.fontes.some(f => f.liga) ? [{ nome: 'Alertas', icone: 'alerta' }] : [])];
+const canais = m => [...SONS.filter(([k]) => escolhas(m.uso)[k]).map(([k, nome]) => ({ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] })), ...escolhas(m.uso).outros.map(p => ({ nome: p.replace(/\.[^.]*$/, ''), rotulo: semExe(p), icone: 'som' })), ...(m.uso === 'live' && grav.fontes.some(f => f.liga) ? [{ nome: 'Alertas', icone: 'alerta' }] : [])];
 const canal = (m, n) => ({ v: 1, m: false, ...grav[m.guarda]?.[n] });
 // Na live, o microfone tem um mudo próprio, com tecla, que não fica guardado.
-const micDaLive = (m, n) => !m.gravacao && n === 'Microfone';
+const micDaLive = (m, n) => m.uso === 'live' && n === 'Microfone';
 const mudoDe = (m, n) => micDaLive(m, n) ? noAr() && !!live.ar.mudo : canal(m, n).m;
 const decibeis = v => v ? `${v > 1 ? '+' : v < 1 ? '−' : ''}${Math.abs(20 * Math.log10(v)).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dB` : 'Sem som';
 let barras = {}, estouro = 0, guardaVolume = 0;
 function mudarCanal(m, n, muda) {
   const c = { ...canal(m, n), ...muda };
   grav[m.guarda] = { ...grav[m.guarda], [n]: c };
-  mandar('volume', { gravacao: m.gravacao, nome: n, canal: c }); telaMixer(m);
+  mandar('volume', { uso: m.uso, nome: n, canal: c }); telaMixer(m);
   // Já está valendo. O arquivo espera a pessoa parar de mexer: gravações seguidas poderiam terminar fora de ordem.
   clearTimeout(guardaVolume); guardaVolume = setTimeout(() => salvarGravador({}), 250);
 }
+let sonsAbertos = false;
+document.querySelectorAll('[data-sons]').forEach(b => { b.onclick = () => { sonsAbertos = !sonsAbertos; telaMixer(MESAS[tela]); }; });
 function telaMixer(m = MESAS['aj-live']) {
+  // As faixas do arquivo são decididas no começo dele. Na live, os sons podem mudar no ar.
+  const preso = m.uso === 'gravacao' && gravandoVideo(), abre = document.querySelector(`[data-sons=${m.uso}]`), lista = $(m.sons), vendo = sonsAbertos && !preso && MESAS[tela] === m;
+  abre.disabled = preso; abre.title = preso ? 'Os sons são escolhidos antes de começar. Durante a gravação, use os volumes.' : '';
+  abre.textContent = vendo ? 'Pronto' : 'Escolher os sons'; abre.setAttribute('aria-expanded', vendo);
+  lista.hidden = !vendo; if (vendo) lista.replaceChildren(...listaDeSons(m.uso), ...listaDeOutros(m.uso));
   const cs = canais(m), marca = JSON.stringify(cs), caixa = $(m.caixa);
   if (caixa.dataset.marca !== marca) {
     caixa.dataset.marca = marca;
@@ -1643,9 +1685,9 @@ function telaMixer(m = MESAS['aj-live']) {
   });
 }
 let mesaDasBarras = '';
-function chegouNivel({ n, gravacao }) {
+function chegouNivel({ n, uso: de }) {
   const m = MESAS[tela];
-  if (!m || m.gravacao !== !!gravacao) return;      // resposta da página de antes
+  if (!m || m.uso !== de) return;      // resposta da página de antes
   if (mesaDasBarras !== tela) { mesaDasBarras = tela; barras = {}; estouro = 0; }
   $(tela).querySelectorAll('[data-nivel]').forEach(d => {
     const c = d.dataset.nivel, db = 20 * Math.log10(Math.max(n[c] || 0, 1e-4));
@@ -1653,11 +1695,11 @@ function chegouNivel({ n, gravacao }) {
     d.firstChild.style.clipPath = `inset(0 ${100 - Math.min(1, Math.max(0, (barras[c] + 60) / 60)) * 100}% 0 0)`;
   });
   if (n[''] > 1) estouro = Date.now();
-  const alto = Date.now() - estouro < 3000, d = $(m.nota), t = alto ? `Alto demais: o som está distorcendo ${m.na}. Baixe o canal mais forte.` : aberto && jogoAgora.exe || grav.tela || gravandoVideo() ? m.muda : m.parada;
+  const alto = Date.now() - estouro < 3000, d = $(m.nota), t = alto ? `Alto demais: o som está distorcendo ${m.na}. Baixe o canal mais forte.` : jogoAgora.exe || mostra(m.uso) !== 'jogo' ? m.muda : m.parada;
   if (d.textContent !== t) d.textContent = t;
   d.style.color = alto ? '#ffb0b0' : '';
 }
-setInterval(() => { const m = MESAS[tela]; if (m && !document.hidden) mandar('niveis', { gravacao: m.gravacao }); }, 80);
+setInterval(() => { const m = MESAS[tela]; if (m && !document.hidden) mandar('niveis', { uso: m.uso }); }, 80);
 function erroDaChave(e) {
   const p = PLATAFORMAS[live.aberta] || PLATAFORMAS.twitch;
   $('l-erro').textContent = { formato: `Isso não parece uma chave ${p.da}. ${p.formato}`, servidor: 'Esse endereço não parece do Kick. Copie o “Stream URL” do painel, que começa com rtmps://.', windows: 'O Windows não conseguiu proteger a chave.', disco: 'Não consegui guardar a chave.' }[e] || 'Cole com Ctrl+V. Ela não aparece na tela.';
@@ -1760,6 +1802,53 @@ function abrirNovidades(desde) {
 $('no-fim').onclick = () => $('novidades').close();
 $('novidades').addEventListener('close', () => mandar('novidades_vistas'));
 $('v-novidades').onclick = () => abrirNovidades();
+
+// ---------- tutorial ----------
+// Abre sozinho só quando ainda não existe nenhum ajuste salvo. Ao fechar, os ajustes são gravados e ele não volta.
+const fitaTempo = () => `<div class="t-fita"><i></i><span>${porExtenso(grav.segundos)}</span></div>`;
+const chaveTutorial = (icone, nome, desc, k) => linhaAj(icone, nome, desc, interruptor(grav[k], nome, () => { salvarGravador({ [k]: !grav[k] }); telaTutorial(); }));
+const PASSOS = [
+  { cena: () => '<div class="t-tres"><div><svg><use href="#i-clipes"/></svg>Clipes</div><div><svg><use href="#i-camera"/></svg>Gravar vídeo</div><div><svg><use href="#i-live"/></svg>Transmitir</div></div>',
+    t: 'Conheça o AfterClutch', x: 'Ele faz três coisas: guarda clipes dos seus jogos, grava vídeos longos e transmite ao vivo. Cada uma tem a página dela, com ajustes separados. Os vídeos ficam no seu PC.' },
+  { cena: () => `<div class="t-linha">${fitaTempo()}<kbd></kbd></div>`, pronto: () => { $('t-cena').querySelector('kbd').textContent = grav.nome_tecla; },
+    t: 'Jogou bem? Aperte a tecla', x: () => aberto || grav.ligado ? `Os clipes já estão ligados, esperando um jogo. Quando acontecer algo bom, aperte ${grav.nome_tecla}: os últimos ${porExtenso(grav.segundos)} viram um clipe. O que você não salva é apagado sozinho.` : `Os clipes estão desligados agora. Com eles ligados, aperte ${grav.nome_tecla} e os últimos ${porExtenso(grav.segundos)} viram um clipe.`,
+    extra: () => [linhaAj('teclado', 'Quer outra tecla ou outro tempo?', 'A tecla muda em Atalhos; o tempo, em Clipes', botao('Trocar a tecla', () => { fecharTutorial(); ir('aj-atalhos'); }))] },
+  { cena: () => `<div class="t-sons">${[['jogo', 'jogo', 92], ['discord', 'discord', 64], ['microfone', 'mic', 78]].map(([k, i, l]) => `<div class="${grav[k] ? '' : 'nao'}"><svg><use href="#i-${i}"/></svg><i style="width:${l}%"></i></div>`).join('')}</div>`,
+    t: 'Escolha o que se ouve no clipe', x: 'O som do jogo entra sempre que ele está aberto. Cada som fica em uma faixa própria, então dá para tirar um deles depois, na hora de editar.',
+    extra: () => [chaveTutorial('mic', 'Meu microfone', 'A sua voz. Em Áudio, dá para abrir só enquanto segura uma tecla', 'microfone'), chaveTutorial('discord', 'Discord', 'A voz dos seus amigos', 'discord')] },
+  { cena: () => '<div class="t-rec"><i></i><span class="num">01:24:08</span></div>',
+    t: 'Para a partida inteira, grave um vídeo', x: 'Em “Gravar vídeo”, você começa e para quando quiser, sem limite de tempo. Dá para mostrar o jogo, a tela inteira ou uma janela só. O vídeo começa no seu clique, e mexer nos clipes ou na live não interrompe a gravação.' },
+  { cena: () => '<div class="t-canais"><b>Ao vivo</b><div><span>Twitch</span><span>Kick</span><span>YouTube</span></div></div>',
+    t: 'Transmita sem outro programa', x: 'Em “Transmitir”, cole a chave do seu canal e entre ao vivo, em um ou em vários ao mesmo tempo. A chave fica protegida neste PC e nunca aparece na tela. Nada vai ao ar sem você confirmar.' },
+  { cena: () => '<div class="t-corte"><div class="t-fita"><i></i><span>A melhor parte</span></div><div><svg><use href="#i-tesoura"/></svg>Corte<svg><use href="#i-discord"/></svg>Mande no Discord</div></div>',
+    t: 'Corte e mande para os amigos', x: 'Clique em um clipe para abrir o editor. Corte, junte com outros e exporte no tamanho que o Discord aceita. Depois é só colar na conversa.',
+    extra: () => [chaveTutorial('janela', 'Abrir junto com o Windows', 'Ele começa quieto, perto do relógio, já pronto para clipar', 'com_windows')] },
+];
+let passo = 0;
+function abrirTutorial() {
+  if ($('tutorial').open) return;
+  if ($('novidades').open) $('novidades').close();      // quem vê o tutorial já vê tudo de uma vez
+  passo = 0; $('tutorial').showModal(); telaTutorial(true);
+}
+function telaTutorial(mudou) {
+  const p = PASSOS[passo], fim = passo === PASSOS.length - 1;
+  if (mudou || passo === 2) $('t-cena').innerHTML = p.cena();
+  p.pronto?.();
+  $('t-titulo').textContent = p.t; $('t-texto').textContent = typeof p.x === 'function' ? p.x() : p.x;
+  const foco = document.activeElement?.getAttribute('aria-label'), c = document.createElement('div');
+  c.className = 'cartao'; if (p.extra) c.append(...p.extra());
+  $('t-extra').replaceChildren(...(p.extra ? [c] : []));
+  if (!mudou && foco) [...c.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === foco)?.focus();
+  $('t-volta').textContent = passo ? 'Voltar' : 'Pular'; $('t-vai').textContent = fim ? 'Começar a usar' : 'Continuar';
+  $('t-pontos').setAttribute('aria-label', `Passo ${passo + 1} de ${PASSOS.length}`);
+  $('t-pontos').replaceChildren(...PASSOS.map((_, i) => { const b = document.createElement('i'); b.classList.toggle('aqui', i === passo); return b; }));
+  if (mudou) { $('t-corpo').scrollTop = 0; $('t-vai').focus(); }
+}
+function fecharTutorial() { $('tutorial').close(); }
+$('t-vai').onclick = () => { if (passo === PASSOS.length - 1) return fecharTutorial(); passo++; telaTutorial(true); };
+$('t-volta').onclick = () => { if (!passo) return fecharTutorial(); passo--; telaTutorial(true); };
+$('tutorial').addEventListener('close', () => salvarGravador({}));
+$('t-ver').onclick = () => abrirTutorial();
 
 // Menu que abre em um botão: [ícone, texto, ação, perigo]
 // Com `ponto`, abre onde o mouse clicou (botão direito).
@@ -1949,12 +2038,12 @@ function lista() {
   }));
   if (v.length) el.insertAdjacentHTML('beforeend', '<p class="fim-lista">' + (rec ? 'As gravações são mantidas até você excluí-las' : 'Os clipes são mantidos até você excluí-los') + '</p>');
   else {
-    const [t, x] = meus.length ? ['Nada encontrado', 'Mude a busca ou os filtros.'] : exp ? ['Nada exportado ainda', 'Abra um clipe, corte e exporte. O resultado aparece aqui.'] : rec ? ['Nenhuma gravação ainda', 'Quando você parar uma gravação, ela aparece aqui.'] : ['Nenhum clipe ainda', `Ligue a gravação, abra o jogo e aperte ${grav.nome_tecla} no momento que quiser guardar.`];
+    const [t, x] = meus.length ? ['Nada encontrado', 'Mude a busca ou os filtros.'] : exp ? ['Nada exportado ainda', 'Abra um clipe, corte e exporte. O resultado aparece aqui.'] : rec ? ['Nenhuma gravação ainda', 'Quando você parar uma gravação, ela aparece aqui.'] : ['Nenhum clipe ainda', `${aberto ? 'Abra' : 'Ligue os clipes, abra'} o jogo e aperte ${grav.nome_tecla} no momento que quiser guardar.`];
     el.innerHTML = '<div class="vazio"><b></b><span></span></div>';
     el.querySelector('b').textContent = t; el.querySelector('span').textContent = x;
     if (!meus.length && rec) { const b = botao('Gravar vídeo', () => ir('aj-gravar')); b.classList.add('forte'); el.firstChild.append(b); }
     else if (!meus.length && !exp && !aberto) {
-      const b = document.createElement('button'); b.className = 'bt forte'; b.textContent = 'Ligar a gravação'; b.onclick = ligar; el.firstChild.append(b);
+      const b = document.createElement('button'); b.className = 'bt forte'; b.textContent = 'Ligar os clipes'; b.onclick = ligar; el.firstChild.append(b);
     }
   }
   pintarSelecao();
@@ -2174,17 +2263,25 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, fontes: [], mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9', gravar_atalho: false, gravar_tecla: 121, gravar_modificadores: 2, nome_gravar_tecla: 'Ctrl + F10' };
+// O que cada aba escolhe sozinha. As dos clipes ficam soltas em `grav`; as da gravação e as da live, em `gravar` e `transmitir`.
+const ESCOLHAS = { altura: 0, fps: 0, mbps: 0, jogo: true, discord: true, microfone: true, navegador: false, outros: [], tela: false, camera: false, camera_dentro: true, camera_lugar: null };
+const PADRAO = { ...ESCOLHAS, gravar: { ...ESCOLHAS }, transmitir: { ...ESCOLHAS }, ligado: true, segundos: 120, pasta: '', pastas_antigas: [], tecla: 121, modificadores: 0, nome_tecla: 'F10', mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, camera_id: '', live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, fontes: [], mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9', gravar_atalho: false, gravar_tecla: 121, gravar_modificadores: 2, nome_gravar_tecla: 'Ctrl + F10' };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
 let grav = { ...PADRAO }, programas = [], pc = { altura: 1080, rec_altura: 1080, rec_fps: 60 }, jogoAgora = {}, ouvindo = '', lidos = false, aberto = false;
 // Mesma conta do gravador (qualidade.rs).
 const taxa = (h, fps) => (h <= 720 ? [5, 8] : h <= 1200 ? [8, 12] : h <= 1600 ? [14, 20] : [25, 40])[+(fps > 30)];
-function qualidade() {
-  const h = Math.min(grav.altura || pc.rec_altura, pc.altura || 9999), fps = grav.fps || pc.rec_fps;
-  return { h, fps, mbps: grav.mbps || taxa(h, fps) };
+function qualidade(u) {
+  const e = escolhas(u), h = Math.min(e.altura || pc.rec_altura, pc.altura || 9999), fps = e.fps || pc.rec_fps;
+  return { h, fps, mbps: e.mbps || taxa(h, fps) };
 }
+const CHAVE = { gravacao: 'gravar', live: 'transmitir' };
+const uso = () => ({ 'aj-gravar': 'gravacao', 'aj-live': 'live' })[tela] || 'clipe';
+const escolhas = (u = uso()) => CHAVE[u] ? grav[CHAVE[u]] : grav;
+function mudarEm(u, muda) { salvarGravador(CHAVE[u] ? { [CHAVE[u]]: { ...escolhas(u), ...muda } } : muda); }
+// O que aparece na gravação ou na live: a janela escolhida agora ou o ajuste dela.
+const mostra = u => aparece[u]?.qual || (escolhas(u).tela ? 'tela' : 'jogo');
 const semExe = p => { const n = p.replace(/\.exe$/i, ''); return n[0].toUpperCase() + n.slice(1); };
 const porExtenso = s => [s >= 60 && `${Math.floor(s / 60)} min`, s % 60 && `${s % 60} s`].filter(Boolean).join(' ');
 let livreTempo = false, cameras = null, estadoCam = '';
@@ -2217,17 +2314,49 @@ function linhaAj(icone, nome, desc, fim) {
 }
 function botao(texto, clique) { const b = document.createElement('button'); b.className = 'bt'; b.textContent = texto; b.onclick = clique; return b; }
 const vazioAj = t => { const p = document.createElement('p'); p.className = 'sub'; p.style.padding = '2px 0 16px'; p.textContent = t; return p; };
+const livres = () => [...new Set(programas.map(p => p.toLowerCase()))].filter(p => !CONHECIDOS.test(p) && !grav.jogos.includes(p));
+const listaDeSons = u => SONS.map(([k, nome, desc]) => linhaAj(ICONES[k], nome, k === 'microfone' && grav.mic_segurar ? `Só enquanto você segura ${grav.nome_mic_tecla}` : desc, interruptor(escolhas(u)[k], nome, () => mudarEm(u, { [k]: !escolhas(u)[k] }))));
+function listaDeOutros(u) {
+  const ja = escolhas(u).outros, abertos = livres();
+  return [...new Set([...ja, ...abertos])].map(p => {
+    const tem = ja.includes(p);
+    return linhaAj('som', semExe(p), abertos.includes(p) ? 'Aberto agora' : 'Fechado agora', interruptor(tem, semExe(p), () => mudarEm(u, { outros: tem ? escolhas(u).outros.filter(x => x !== p) : [...escolhas(u).outros, p] })));
+  });
+}
+// Um arquivo tem uma qualidade só: durante a gravação, a dela fica como começou.
+function telaQualidade() {
+  const e = escolhas(), q = qualidade(), recBits = taxa(q.h, q.fps), nativa = pc.altura || 1080, preso = uso() === 'gravacao' && gravandoVideo();
+  const alturas = [...new Set([720, 1080, 1440, 2160, nativa])].sort((a, b) => a - b), nomeAlt = h => h === 2160 ? '4K (2160p)' : `${h}p`;
+  $('g-altura').replaceChildren(new Option(`Recomendada (${nomeAlt(pc.rec_altura)})`, 0), ...alturas.map(h => { const o = new Option(nomeAlt(h) + (h > nativa ? ', maior que a tela' : ''), h); o.disabled = h > nativa; return o; }));
+  $('g-fps').replaceChildren(new Option(`Recomendado (${pc.rec_fps})`, 0), new Option('30 fps', 30), new Option('60 fps', 60));
+  $('g-mbps').replaceChildren(new Option(`Recomendada (${recBits} Mbps)`, 0), ...[4, 6, 8, 10, 12, 16, 20, 30, 40, 50, 80].map(x => new Option(`${x} Mbps`, x)));
+  for (const k of ['altura', 'fps', 'mbps']) { $('g-' + k).value = e[k]; $('g-' + k).disabled = preso; }
+  $('g-tela').textContent = preso ? 'Dá para mudar quando a gravação parar' : `A sua tela tem ${nativa}p; acima disso a imagem não melhora`;
+  $('g-pc').textContent = `${pc.placa || 'Placa de vídeo não identificada'}: ${nomeAlt(pc.rec_altura)}, ${pc.rec_fps} fps e ${taxa(pc.rec_altura, pc.rec_fps)} Mbps`;
+  const igual = !e.altura && !e.fps && !e.mbps;
+  $('g-recomendado').disabled = igual || preso; $('g-recomendado').textContent = igual ? 'Em uso' : 'Usar o recomendado';
+}
+function telaCamera() {
+  const u = uso(), e = escolhas(), live = u === 'live', ruim = estadoCam && estadoCam !== 'ok';
+  // Em faixa separada, a webcam é decidida no começo do arquivo.
+  const preso = u === 'gravacao' && gravandoVideo();
+  $('g-camera').setAttribute('aria-checked', e.camera); $('g-camera').disabled = preso && !e.camera_dentro;
+  $('g-linha-camera').hidden = !e.camera; $('g-linha-dentro').hidden = !e.camera || live; $('g-dentro').disabled = preso;
+  $('g-dentro').value = e.camera_dentro ? '1' : '';
+  $('g-dentro-d').textContent = e.camera_dentro ? 'O vídeo salvo já sai com a webcam. Depois não dá para tirar nem mudar de lugar.' : 'O vídeo salvo mostra só o jogo. A webcam aparece ao exportar pelo AfterClutch, onde ainda dá para mudar o lugar.';
+  $('g-camera-d').textContent = !e.camera ? `Desligada ${{ clipe: 'nos clipes', gravacao: 'na gravação', live: 'na live' }[u]}: aqui ela não pesa nada` : cameras && !cameras.length ? 'Nenhuma câmera ligada a este PC' : ruim ? estadoCam : 'Ligada. Escolha abaixo onde ela aparece';
+  $('g-camera-d').style.color = e.camera && (cameras?.length === 0 || ruim) ? 'var(--coral)' : '';
+  if (e.camera && !cameras) pedirCameras();
+  telaPrevia(); verPrevia();
+  $('g-camera-id').replaceChildren(new Option('A primeira que estiver ligada', ''), ...(cameras || []).map(c => new Option(c.nome, c.id)));
+  if (grav.camera_id && !(cameras || []).some(c => c.id === grav.camera_id)) $('g-camera-id').append(new Option('Câmera escolhida (desligada agora)', grav.camera_id));
+  $('g-camera-id').value = grav.camera_id;
+}
 function telaGravador() {
   telaAr();
-  $('g-sons').replaceChildren(...SONS.map(([k, nome, desc]) => linhaAj(ICONES[k], nome, k === 'microfone' && grav.mic_segurar ? `Só enquanto você segura ${grav.nome_mic_tecla}` : desc, interruptor(grav[k], nome, () => salvarGravador({ [k]: !grav[k] })))));
-  const livres = [...new Set(programas.map(p => p.toLowerCase()))].filter(p => !CONHECIDOS.test(p) && !grav.jogos.includes(p));
-  const outros = [...new Set([...grav.outros, ...livres])];
-  $('g-outros').replaceChildren(...outros.map(p => {
-    const tem = grav.outros.includes(p);
-    return linhaAj('som', semExe(p), livres.includes(p) ? 'Aberto agora' : 'Fechado agora', interruptor(tem, semExe(p), () => salvarGravador({ outros: tem ? grav.outros.filter(x => x !== p) : [...grav.outros, p] })));
-  }));
-  if (!outros.length) $('g-outros').append(vazioAj('Abra um programa que toque som, como o Spotify, e ele aparece aqui.'));
-  const talvez = livres.filter(p => !/^(claude|steam|spotify)\.exe$/.test(p));
+  $('g-sons').replaceChildren(...listaDeSons('clipe')); $('g-outros').replaceChildren(...listaDeOutros('clipe'));
+  if (!$('g-outros').children.length) $('g-outros').append(vazioAj('Abra um programa que toque som, como o Spotify, e ele aparece aqui.'));
+  const talvez = livres().filter(p => !/^(claude|steam|spotify)\.exe$/.test(p));
   $('g-abertos').replaceChildren(...talvez.map(p => linhaAj('jogo', semExe(p), p, botao('Adicionar', () => salvarGravador({ jogos: [...grav.jogos, p], ignorados: grav.ignorados.filter(x => x !== p), outros: grav.outros.filter(x => x !== p) })))));
   if (!talvez.length) $('g-abertos').append(vazioAj('Abra o jogo e volte aqui: ele aparece nesta lista assim que tocar algum som.'));
   $('g-jogos').replaceChildren(...grav.jogos.map(p => linhaAj('jogo', semExe(p), 'Adicionado por você', botao('Remover', () => salvarGravador({ jogos: grav.jogos.filter(x => x !== p) })))), linhaAj('jogo', DE_FABRICA.join(', '), 'Já vêm no gravador'),
@@ -2246,41 +2375,22 @@ function telaGravador() {
   telaGravar(); telaAparece();
   $('dividir').title = `Cortar na agulha (${corte.nome})`;
   $('g-modo').value = grav.mic_segurar ? '1' : ''; $('g-linha-falar').hidden = !grav.mic_segurar;
-  $('g-modo-d').textContent = grav.mic_segurar ? 'Fora disso, o microfone fica mudo no clipe' : 'O microfone fica aberto durante o clipe todo';
+  $('g-modo-d').textContent = grav.mic_segurar ? 'Fora disso, o microfone fica mudo' : 'O microfone fica aberto o tempo todo';
   $('g-falar-d').textContent = grav.mic_segurar ? 'A sua voz só entra no clipe enquanto você segura. Aceita botão do mouse.' : 'Desligado: o microfone grava o tempo todo. Escolher uma tecla aqui liga.';
   const fixo = !livreTempo && [...$('g-tempo').options].some(o => +o.value === grav.segundos);
   $('g-tempo').value = fixo ? grav.segundos : ''; $('g-linha-tempo').hidden = fixo;
   if (!$('g-linha-tempo').contains(document.activeElement)) { $('g-min').value = Math.floor(grav.segundos / 60); $('g-seg').value = grav.segundos % 60; }
   $('g-linha-padrao').hidden = !grav.pasta;
   $('g-pasta-nota').textContent = `Os exportados ficam em ${grav.pasta ? 'uma pasta Editados, dentro dessa' : 'Vídeos\\Clipes editados'}. Mudar a pasta não move os clipes que já existem: eles continuam onde estão e aparecem aqui do mesmo jeito.`;
-  const q = qualidade(), recBits = taxa(q.h, q.fps), nativa = pc.altura || 1080;
-  const alturas = [...new Set([720, 1080, 1440, 2160, nativa])].sort((a, b) => a - b), nomeAlt = h => h === 2160 ? '4K (2160p)' : `${h}p`;
-  $('g-altura').replaceChildren(new Option(`Recomendada (${nomeAlt(pc.rec_altura)})`, 0), ...alturas.map(h => { const o = new Option(nomeAlt(h) + (h > nativa ? ', maior que a tela' : ''), h); o.disabled = h > nativa; return o; }));
-  $('g-fps').replaceChildren(new Option(`Recomendado (${pc.rec_fps})`, 0), new Option('30 fps', 30), new Option('60 fps', 60));
-  $('g-mbps').replaceChildren(new Option(`Recomendada (${recBits} Mbps)`, 0), ...[4, 6, 8, 10, 12, 16, 20, 30, 40, 50, 80].map(x => new Option(`${x} Mbps`, x)));
-  $('g-altura').value = grav.altura; $('g-fps').value = grav.fps; $('g-mbps').value = grav.mbps;
-  $('g-tela').textContent = `A sua tela tem ${nativa}p; gravar acima disso não melhora a imagem`;
-  $('g-pc').textContent = `${pc.placa || 'Placa de vídeo não identificada'}: ${nomeAlt(pc.rec_altura)}, ${pc.rec_fps} fps e ${taxa(pc.rec_altura, pc.rec_fps)} Mbps`;
-  $('g-recomendado').disabled = !grav.altura && !grav.fps && !grav.mbps;
-  $('g-recomendado').textContent = $('g-recomendado').disabled ? 'Em uso' : 'Usar o recomendado';
+  telaQualidade(); telaCamera();
   $('g-windows').setAttribute('aria-checked', grav.com_windows);
-  $('g-oque').value = grav.tela ? '1' : ''; $('g-ligar-t').textContent = grav.tela ? 'Gravar a tela inteira' : 'Gravar os jogos'; $('g-ligar').setAttribute('aria-label', $('g-ligar-t').textContent);
-  $('g-tela-d').textContent = grav.tela ? 'O monitor principal, com a área de trabalho, conversas e notificações. Grava o tempo todo enquanto estiver ligado.' : 'Só com um jogo aberto. Ele continua no clipe quando você troca de janela, e a área de trabalho não aparece.';
-  $('g-jogos-d').textContent = grav.tela ? 'Você está gravando a tela inteira, então a gravação não espera um jogo. Esta lista serve para separar o som do jogo e dar nome ao clipe.' : 'A gravação só acontece com um jogo aberto.';
-  $('g-camera').setAttribute('aria-checked', grav.camera); $('g-linha-camera').hidden = $('g-linha-dentro').hidden = !grav.camera;
-  $('g-dentro').value = grav.camera_dentro ? '1' : '';
-  $('g-dentro-d').textContent = grav.camera_dentro ? 'O vídeo salvo já sai com a webcam. Depois não dá para tirar nem mudar de lugar.' : 'O vídeo salvo mostra só o jogo. A webcam aparece ao exportar pelo AfterClutch, onde ainda dá para mudar o lugar.';
-  $('g-camera-d').textContent = !grav.camera ? 'Desligada: a câmera nem é aberta e não pesa nada' : cameras && !cameras.length ? 'Nenhuma câmera ligada a este PC' : estadoCam && estadoCam !== 'ok' ? estadoCam : 'Ligada. Escolha abaixo onde ela aparece';
-  $('g-camera-d').style.color = grav.camera && (cameras?.length === 0 || (estadoCam && estadoCam !== 'ok')) ? 'var(--coral)' : '';
-  if (grav.camera && !cameras) pedirCameras();
-  telaPrevia(); verPrevia();
-  $('g-camera-id').replaceChildren(new Option('A primeira que estiver ligada', ''), ...(cameras || []).map(c => new Option(c.nome, c.id)));
-  if (grav.camera_id && !(cameras || []).some(c => c.id === grav.camera_id)) $('g-camera-id').append(new Option('Câmera escolhida (desligada agora)', grav.camera_id));
-  $('g-camera-id').value = grav.camera_id;
+  $('g-oque').value = grav.tela ? '1' : ''; $('g-ligar-t').textContent = grav.tela ? 'Clipar a tela inteira' : 'Clipar os jogos'; $('g-ligar').setAttribute('aria-label', $('g-ligar-t').textContent);
+  $('g-tela-d').textContent = grav.tela ? 'O monitor principal, com a área de trabalho, conversas e notificações. Guarda o tempo todo enquanto estiver ligado.' : 'Só com um jogo aberto. Ele continua no clipe quando você troca de janela, e a área de trabalho não aparece.';
+  $('g-jogos-d').textContent = grav.tela ? 'Você está clipando a tela inteira, então os clipes não esperam um jogo. Esta lista serve para separar o som do jogo e dar nome ao clipe.' : 'Os clipes só funcionam com um jogo aberto.';
   $('g-volume').value = grav.volume_mic * 100; $('g-volume-v').textContent = Math.round(grav.volume_mic * 100) + '%'; $('g-mic').value = grav.mic;
-  $('g-mic').disabled = $('g-volume').disabled = !grav.microfone;
+  $('g-mic').disabled = $('g-volume').disabled = !['clipe', 'gravacao', 'live'].some(u => escolhas(u).microfone);
   $('g-dura').textContent = `Clipe ${porExtenso(grav.segundos)}`;
-  const cheio = grav.segundos * (q.mbps + .8 + (grav.camera && !grav.camera_dentro ? 4 : 0)) / 8 * 1e6;
+  const cheio = grav.segundos * (qualidade('clipe').mbps + .8 + (grav.camera && !grav.camera_dentro ? 4 : 0)) / 8 * 1e6;
   $('g-memoria').textContent = `${grav.tela ? 'Enquanto grava' : 'Durante o jogo'}, o trecho guardado fica em arquivos temporários no disco do Windows, apagados sozinhos: uns ${tamanho(cheio)} com o clipe cheio. O clipe salvo sai com esse mesmo tamanho.${grav.segundos > 300 ? ' Clipes longos demoram um pouco mais para salvar.' : ''} Mudar a qualidade ou os sons recomeça o trecho guardado; mudar a duração ou a pasta, não.`;
 }
 let pediu = false;
@@ -2288,7 +2398,7 @@ function pedirCameras() { if (!pediu) { pediu = true; mandar('cameras'); } }
 function mostrarGravador(m) {
   const e = m.estado || {}, on = m.aberto, mudou = on !== aberto;
   aberto = on;
-  if (m.ajustes && !lidos) { grav = { ...PADRAO, ...m.ajustes }; if (m.ajustes.altura === undefined) grav.mbps = 0; lidos = true; telaGravador();
+  if (m.ajustes && !lidos) { grav = { ...PADRAO, ...m.ajustes }; for (const k of Object.values(CHAVE)) grav[k] = { ...ESCOLHAS, ...m.ajustes[k] }; if (m.ajustes.altura === undefined) grav.mbps = 0; lidos = true; telaGravador();
     // Quem escolheu o lugar na versão anterior continua com ele.
     if (grav.camera && !grav.camera_lugar && localStorage.camera) salvarGravador({ camera_lugar: soLugar(JSON.parse(localStorage.camera)) });
   }
@@ -2299,12 +2409,12 @@ function mostrarGravador(m) {
   $('g-livre').style.color = m.livre == null ? 'var(--coral)' : '';
   chegouGravar(m);
   $('luz').className = 'luz ' + (!on ? '' : e.gravando ? 'on' : 'espera');
-  $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Pronto para clipar ${e.tela ? 'a tela' : e.jogo} · ${minutos(e.guardados)}` : e.tela ? 'Começando a gravar a tela' : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
+  $('g-estado').textContent = !on ? 'Clipes desligados' : e.gravando ? `Pronto para clipar ${e.tela ? 'a tela' : e.jogo || 'o jogo'} · ${minutos(e.guardados)}` : e.tela ? 'Começando a guardar a tela' : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
   $('g-detalhe').textContent = !on ? 'Desligado' : e.gravando ? `${minutos(e.guardados)} prontos para salvar com ${grav.nome_tecla}` : 'Ligado. Começa sozinho quando o jogo abrir.';
   $('g-ligar').setAttribute('aria-checked', on);
   if (tela === 'aj-live') telaPreviaLive();
   verTela();
-  const erro = e.erro ? 'A gravação não conseguiu capturar a tela. ' + e.erro.replace('Video error: ', '')
+  const erro = e.erro ? 'Não consegui capturar a tela para os clipes. ' + e.erro.replace('Video error: ', '')
     : on && e.tecla_ok === false ? `A tecla ${grav.nome_tecla} já está sendo usada por outro programa. Escolha outra em Atalhos.`
     : e.disco_cheio ? `O disco do Windows está quase cheio: só dá para guardar os últimos ${porExtenso(e.guardados) || 'segundos'}. Libere espaço para voltar ao tempo escolhido.` : '';
   $('g-erro').hidden = !erro; $('g-erro').textContent = erro;
@@ -2312,7 +2422,7 @@ function mostrarGravador(m) {
   if (e.ultimo && e.ultimo !== mostrarGravador.ultimo) { if (mostrarGravador.ultimo !== undefined) mandar('listar'); }
   mostrarGravador.ultimo = e.ultimo || '';
 }
-$('estado').onclick = () => abrirMenu($('estado'), [['gravar', aberto ? 'Desligar a gravação' : 'Ligar a gravação', ligar], ['ajustes', 'Configurar', () => ir('aj-gravacao')]]);
+$('estado').onclick = () => abrirMenu($('estado'), [['gravar', aberto ? 'Desligar os clipes' : 'Ligar os clipes', ligar], ['ajustes', 'Configurar', () => ir('aj-gravacao')]]);
 $('g-ligar').onclick = ligar;
 $('g-tempo').onchange = e => {
   livreTempo = !e.target.value;
@@ -2323,11 +2433,11 @@ for (const k of ['g-min', 'g-seg']) $(k).onkeydown = e => { if (e.key === 'Enter
 $('g-mudar-pasta').onclick = () => mandar('escolher_pasta');
 $('g-abrir-pasta').onclick = () => mandar('pasta');
 $('g-pasta-padrao').onclick = () => usarPasta('');
-for (const k of ['altura', 'fps', 'mbps']) $('g-' + k).onchange = e => salvarGravador({ [k]: +e.target.value });
-$('g-recomendado').onclick = () => salvarGravador({ altura: 0, fps: 0, mbps: 0 });
+for (const k of ['altura', 'fps', 'mbps']) $('g-' + k).onchange = e => mudarEm(uso(), { [k]: +e.target.value });
+$('g-recomendado').onclick = () => mudarEm(uso(), { altura: 0, fps: 0, mbps: 0 });
 $('g-oque').onchange = e => salvarGravador({ tela: !!e.target.value });
-$('g-camera').onclick = () => { cameras = null; pediu = false; salvarGravador({ camera: !grav.camera }); };
-$('g-dentro').onchange = e => salvarGravador({ camera_dentro: !!e.target.value });
+$('g-camera').onclick = () => { cameras = null; pediu = false; mudarEm(uso(), { camera: !escolhas().camera }); };
+$('g-dentro').onchange = e => mudarEm(uso(), { camera_dentro: !!e.target.value });
 $('g-camera-id').onchange = e => salvarGravador({ camera_id: e.target.value });
 $('g-automatico').onclick = () => salvarGravador({ automatico: !grav.automatico });
 $('g-modo').onchange = e => salvarGravador({ mic_segurar: !!e.target.value });
@@ -2379,10 +2489,10 @@ document.addEventListener('keydown', e => {
 setInterval(() => { if (!document.hidden) mandar('gravador'); }, 1500);
 
 // ---------- gravar um vídeo ----------
-let rec = { fase: 'parado' }, aparece = null, janelas = null, listando = false, relogioRec = 0;
+let rec = { fase: 'parado' }, aparece = {}, janelas = null, listando = false, relogioRec = 0;
 const gravandoVideo = () => rec.fase !== 'parado';
 function pedirGravar(sim) {
-  rec = { fase: sim ? 'esperando' : 'salvando', motivo: '', espera: Date.now() };
+  rec = { ...rec, fase: sim ? 'esperando' : 'salvando', motivo: '', bytes: 0, comecou: 0, espera: Date.now() };
   mandar('gravar', { sim }); telaGravar();
   for (const t of [250, 700, 1400, 2400]) setTimeout(() => mandar('gravador'), t);
 }
@@ -2396,52 +2506,52 @@ function chegouGravar(m) {
     rec = { ...r, comecou: r.segundos ? Math.abs(Date.now() - r.segundos * 1000 - rec.comecou) < 1500 ? rec.comecou : Date.now() - r.segundos * 1000 : 0 };
   }
   if (['gravando', 'salvando'].includes(antes) && ['parado', 'esperando'].includes(rec.fase)) mandar('listar');
-  const mudou = JSON.stringify(aparece) !== JSON.stringify(m.aparece ?? null);
-  aparece = m.aparece ?? null;
+  const mudou = JSON.stringify(aparece) !== JSON.stringify(m.aparece), comecouOuParou = (antes === 'parado') !== (rec.fase === 'parado');
+  aparece = m.aparece;
   if (m.nao_veio) aviso('Essa janela não deu imagem', 'Ela pode estar minimizada ou não deixar ser copiada. Continua aparecendo o que estava antes.', '', 6000);
   if (mudou) { telaAparece(); telaAr(); }
   rec.pasta = m.gravacoes; rec.livre = m.livre;
+  if (comecouOuParou && tela === 'aj-gravar') { telaQualidade(); telaCamera(); }
   telaGravar();
 }
 function telaGravar() {
   const f = rec.fase, on = f === 'gravando', s = on && rec.comecou ? Math.max(0, Math.floor((Date.now() - rec.comecou) / 1000)) : 0;
   clearTimeout(relogioRec); if (on) relogioRec = setTimeout(telaGravar, 1000 - (Date.now() - rec.comecou) % 1000 + 5);
-  const nada = !gravandoVideo() && aberto && !jogoAgora.exe && !grav.tela && !aparece;
+  const q = mostra('gravacao'), nada = !gravandoVideo() && !jogoAgora.exe && q === 'jogo';
   $('r-t').textContent = on ? relogio(s).padStart(5, '0') : { parado: 'Pronto para gravar', esperando: 'Começando…', salvando: 'Terminando o arquivo…' }[f];
   $('r-t').classList.toggle('corre', on);
-  $('r-d').textContent = on ? `Gravando · ${tamanho(rec.bytes || 0)}` : f === 'esperando' ? 'Se o jogo está atrás de outra janela, volte para ele: a gravação começa sozinha.'
+  $('r-d').textContent = on ? `Gravando · ${tamanho(rec.bytes || 0)}` : f === 'esperando' ? q !== 'jogo' ? 'Preparando a imagem.' : 'Se o jogo está minimizado, volte para ele: a gravação começa sozinha.'
     : f === 'salvando' ? '' : nada ? 'Abra um jogo ou escolha o que aparece.' : 'O tempo todo que você quiser, com cada som em uma faixa.';
   $('r-botao').textContent = f === 'salvando' ? 'Terminando…' : gravandoVideo() ? 'Parar' : 'Começar a gravar'; $('r-botao').className = `bt ${gravandoVideo() ? 'sai' : 'ao'}`;
-  $('r-botao').disabled = f === 'salvando' || nada;
+  $('r-botao').disabled = f === 'salvando';
   const erro = rec.motivo || (grav.gravar_atalho && rec.tecla_ok === false ? `${grav.nome_gravar_tecla} já está sendo usada por outro programa. Escolha outra.` : '');
   $('r-erro').hidden = !erro; $('r-erro').textContent = erro;
   $('r-chip').hidden = !gravandoVideo(); $('r-chip').classList.toggle('calmo', !on);
-  $('r-chip').lastChild.textContent = on ? `Gravando ${relogio(s)}` : f === 'salvando' ? 'Terminando' : 'Esperando o jogo';
+  $('r-chip').lastChild.textContent = on ? `Gravando ${relogio(s)}` : f === 'salvando' ? 'Terminando' : q === 'jogo' ? 'Esperando o jogo' : 'Começando';
   $('r-tela-d').hidden = temImagem;
-  $('r-tela-d').textContent = aparece?.qual === 'janela' ? 'Esperando a imagem da janela…' : !aberto && !gravandoVideo() ? 'A imagem aparece aqui quando a gravação começar.' : jogoAgora.exe ? 'O jogo está minimizado ou fora da tela. Volte para ele para ver a imagem aqui.' : 'Abra um jogo, ou escolha a tela ou uma janela.';
+  $('r-tela-d').textContent = q === 'janela' ? 'Esperando a imagem da janela…' : q === 'tela' ? 'Preparando a imagem…' : jogoAgora.exe ? 'O jogo está minimizado ou fora da tela. Volte para ele para ver a imagem aqui.' : 'Abra um jogo, ou escolha a tela ou uma janela.';
   $('r-selo').hidden = !temImagem; $('r-selo').className = on ? 'ar' : ''; $('r-selo').textContent = on ? 'Gravando' : 'Prévia';
-  const q = qualidade(), porHora = (q.mbps + .8 + (grav.camera && !grav.camera_dentro ? 4 : 0)) / 8 * 3600e6;
+  const e = escolhas('gravacao'), k = qualidade('gravacao'), porHora = (k.mbps + .8 + (e.camera && !e.camera_dentro ? 4 : 0)) / 8 * 3600e6;
   $('r-pasta').textContent = rec.pasta || ''; $('r-cabe').textContent = rec.livre == null ? 'O disco dessa pasta não está ligado' : `Cabem umas ${Math.max(0, Math.floor((rec.livre - 1e9) / porHora))} horas neste disco`;
   telaMixer(MESAS['aj-gravar']);
-  $('r-nota').textContent = `Na qualidade de agora, ${q.h}p a ${q.fps} quadros, cada hora ocupa uns ${tamanho(porHora)}. O vídeo vai para o disco durante a gravação: se o PC desligar, só os últimos segundos se perdem. Com o disco quase cheio, ela para sozinha e fica salva.`;
+  $('r-nota').textContent = `Na qualidade de agora, ${k.h}p a ${k.fps} quadros, cada hora ocupa uns ${tamanho(porHora)}. O vídeo vai para o disco durante a gravação: se o PC desligar, só os últimos segundos se perdem. Com o disco quase cheio, ela para sozinha e fica salva.`;
 }
 
 // ---------- o que aparece ----------
-// Sem escolha, vale o ajuste "O que gravar". Na live, a tela inteira do ajuste só vai ao ar com o jogo na frente.
-const qualAparece = () => listando ? 'janela' : aparece?.qual || (grav.tela && tela !== 'aj-live' ? 'tela' : 'jogo');
+// A gravação e a live escolhem cada uma a sua. Jogo e tela ficam guardados; uma janela vale só enquanto é usada.
 function telaAparece() {
   if ($('ap-cartao').hidden) return;
-  const q = qualAparece(), [jogo, inteira, janela] = document.querySelectorAll('[data-aparece]');
+  const u = uso(), ap = aparece[u], q = listando ? 'janela' : mostra(u), [jogo, inteira, janela] = document.querySelectorAll('[data-aparece]');
   for (const b of [jogo, inteira, janela]) b.setAttribute('aria-checked', b.dataset.aparece === q);
   jogo.disabled = !jogoAgora.exe && q !== 'jogo'; jogo.querySelector('span').textContent = jogoAgora.exe ? jogoAgora.jogo : 'Nenhum aberto';
   inteira.querySelector('span').textContent = 'O monitor principal';
-  janela.querySelector('span').textContent = aparece?.qual === 'janela' ? semExe(aparece.exe) : 'Navegador, vídeo…';
+  janela.querySelector('span').textContent = ap?.qual === 'janela' ? semExe(ap.exe) : 'Navegador, vídeo…';
   const el = $('ap-janelas'); el.hidden = q !== 'janela';
   if (!el.hidden) {
-    const v = (janelas || []).filter(j => j.id !== aparece?.id);
-    if (aparece?.qual === 'janela') v.unshift(aparece);
+    const v = (janelas || []).filter(j => j.id !== ap?.id);
+    if (ap?.qual === 'janela') v.unshift(ap);
     el.replaceChildren(...v.map(j => {
-      const b = document.createElement('button'), esta = aparece?.id === j.id;
+      const b = document.createElement('button'), esta = ap?.id === j.id;
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', esta); b.disabled = j.minimizada && !esta;
       b.innerHTML = '<svg><use href="#i-janela"/></svg><div><b></b><span></span></div><em></em>';
       b.querySelector('b').textContent = semExe(j.exe); b.querySelector('span').textContent = j.minimizada ? 'Minimizada: abra ela antes' : j.titulo; b.querySelector('em').textContent = esta ? 'Aparecendo' : '';
@@ -2450,20 +2560,24 @@ function telaAparece() {
     }));
     if (!v.length) el.innerHTML = `<p class="sub">${janelas ? 'Nenhuma outra janela aberta.' : 'Procurando janelas…'}</p>`;
   }
-  $('ap-nota').textContent = (q === 'janela' ? `${aparece?.exe?.toLowerCase() === 'explorer.exe' ? 'O Explorador de Arquivos entra sem som.' : grav.jogo ? 'O som dela entra junto.' : 'O som do jogo está desligado em Áudio, então o dela também não entra.'} No navegador, aparece a aba que estiver aberta. ` : q === 'tela' ? 'Aparece tudo o que estiver no monitor principal. ' : '')
-    + 'Dá para trocar durante a gravação ou a live. Vale para a gravação, a live e os clipes, e volta ao normal quando você para.';
+  $('ap-nota').textContent = (q === 'janela' ? `${ap?.exe?.toLowerCase() === 'explorer.exe' ? 'O Explorador de Arquivos entra sem som.' : escolhas(u).jogo ? 'O som dela entra junto.' : 'O som do jogo está desligado no Mixer, então o dela também não entra.'} No navegador, aparece a aba que estiver aberta. A janela vale só desta vez. ` : q === 'tela' ? 'Aparece tudo o que estiver no monitor principal. ' : '')
+    + (u === 'live' ? 'Dá para trocar com a live no ar. Só muda a live: os clipes e a gravação continuam como estão.' : 'Dá para trocar durante a gravação, no mesmo arquivo. Só muda a gravação: os clipes e a live continuam como estão.');
 }
 function trocarImagem(qual, j) {
-  const ja = () => { listando = false; aparece = qual ? { qual, ...(j && { id: j.id, exe: j.exe, titulo: j.titulo }) } : null; mandar('aparecer', { qual, id: j?.id || 0 }); telaAparece(); telaGravar(); telaAr(); };
-  if (qual === 'tela' && noAr() && !live.ensaiando) return perguntar('Mostrar a tela inteira na live?', 'Quem assiste passa a ver tudo o que estiver no monitor: conversas, notificações e senhas.', 'Agora não', 'Mostrar', ja, 'ao');
+  const u = uso();
+  const ja = () => {
+    listando = false; aparece[u] = { qual, ...(j && { id: j.id, exe: j.exe, titulo: j.titulo }) };
+    mandar('aparecer', { uso: u, qual, id: j?.id || 0 });
+    if (qual !== 'janela') mudarEm(u, { tela: qual === 'tela' }); else { telaAparece(); telaGravar(); telaAr(); }
+  };
+  if (qual === 'tela' && u === 'live' && noAr() && !live.ensaiando) return perguntar('Mostrar a tela inteira na live?', 'Quem assiste passa a ver tudo o que estiver no monitor: conversas, notificações e senhas.', 'Agora não', 'Mostrar', ja, 'ao');
   ja();
 }
 document.querySelectorAll('[data-aparece]').forEach(b => { b.onclick = () => {
   const q = b.dataset.aparece;
   if (q === 'janela') { listando = true; mandar('janelas'); return telaAparece(); }
-  if (q === aparece?.qual || q === 'jogo' && !aparece && !(grav.tela && tela !== 'aj-live')) { listando = false; return telaAparece(); }
-  // Voltar ao ajuste é não ter escolha nenhuma.
-  trocarImagem(q === 'jogo' && !grav.tela || q === 'tela' && grav.tela && tela !== 'aj-live' ? '' : q);
+  if (q === mostra(uso())) { listando = false; return telaAparece(); }
+  trocarImagem(q);
 }; });
 // A lista acompanha as janelas que abrem e fecham, só enquanto está à vista.
 setInterval(() => { if (!document.hidden && !$('ap-cartao').hidden && !$('ap-janelas').hidden) mandar('janelas'); }, 3000);
@@ -2524,7 +2638,7 @@ function receber(m) {
   } else if (m.tipo === 'pasta') { usarPasta(m.caminho); aviso('Pasta trocada', 'Os próximos clipes vão para ela.', '', 3000); }
   else if (m.tipo === 'pasta_ruim') aviso('Não dá para usar essa pasta', m.texto, `<div class="acoes">${FECHAR}</div>`);
   else if (m.tipo === 'cameras') { cameras = m.itens || []; telaGravador(); }
-  else if (m.tipo === 'gravador') mostrarGravador(m);
+  else if (m.tipo === 'gravador') { const primeira = !lidos && !m.ajustes; mostrarGravador(m); if (primeira) abrirTutorial(); }
   else if (m.tipo === 'janelas') { const t = JSON.stringify(m.itens); if (t !== JSON.stringify(janelas)) { janelas = m.itens; telaAparece(); } }
   else if (m.tipo === 'aparece') { aparece = m.v; if (!m.ok) { aviso('Essa janela já fechou', '', '', 3000); mandar('janelas'); } telaAparece(); telaGravar(); telaAr(); }
   else if (m.tipo === 'gravador_erro') aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
@@ -2534,7 +2648,7 @@ function receber(m) {
     $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...(m.microfones || []).map(x => new Option(x.nome, x.id)));
     telaGravador();
   } else if (m.tipo.startsWith('live') || m.tipo.startsWith('fonte') || m.tipo === 'niveis') { chegouLive(m);
-  } else if (m.tipo === 'novidades') { if (!$('novidades').open) abrirNovidades(m.desde);
+  } else if (m.tipo === 'novidades') { if (!$('novidades').open && !$('tutorial').open) abrirNovidades(m.desde);
   } else if (m.tipo === 'versao') {
     if (m.erro) mudarVersao({ atual: m.atual, passo: versao.nova ? 'nova' : '', nota: 'Não consegui consultar agora. Confira a internet e tente de novo.' });
     else mudarVersao({ atual: m.atual, nova: m.nova || '', passo: m.nova ? m.pronta ? 'pronta' : 'nova' : '', nota: m.nova ? '' : 'Você já tem a versão mais recente' });

@@ -21,27 +21,26 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   não mexe nos outros, e a live acaba junto com o último. `juntar` põe um canal no meio da live (ou de novo um que saiu), `tirar` tira só ele.
   A taxa é a mesma para todos: a menor recomendada entre os escolhidos. Na tela, a escolha para mais de um canal fica em `live_taxas.varios`, e os ligados, em `live_plataformas`.
 - Ensaio só com a Twitch sozinha: com outro canal junto, todos aparecem ao vivo.
-- **Mixer** (`mixer.rs`): cada som tem volume e mudo só para a live, em rampa curta, por cima da mesma captura do clipe. O clipe não muda. Os níveis só são medidos enquanto a página pergunta. Na tela, o volume vale na hora e o arquivo é gravado 250 ms depois da última mudança, porque cada comando roda na própria linha e gravações seguidas podem terminar fora de ordem.
+- **Mixer** (`mixer.rs`): cada som tem volume e mudo só para a live, em rampa curta. O clipe e a gravação não mudam. Os níveis só são medidos enquanto a página pergunta. Na tela, o volume vale na hora e o arquivo é gravado 250 ms depois da última mudança, porque cada comando roda na própria linha e gravações seguidas podem terminar fora de ordem.
 - A taxa é escolhida por plataforma (`live_taxas`, em kbps; zero é a recomendada). Acima do que a plataforma pede, a página avisa, mas deixa.
 - Só a Twitch tem ensaio e teste de conexão. Nas outras, `destino` não devolve nada para um ensaio: pedir um nunca põe o canal no ar.
-- A live não pertence à gravação. `entrar_ao_vivo` (`lib.rs`) cria a `Live`, que tem linhas próprias; a captura e o som olham `live::atual()` a cada
-  quadro. Por isso ela continua quando a gravação recomeça, e pode começar sem jogo aberto. No **ensaio** da Twitch, que vem ligado, o canal não aparece ao vivo.
+- A live não pertence à gravação. `entrar_ao_vivo` (`lib.rs`) cria a `Live`, que tem linhas próprias; e a captura da live (`Uso::Live`) envia para ela a cada
+  quadro. Por isso ela não depende dos clipes nem da gravação, e pode começar sem jogo aberto. No **ensaio** da Twitch, que vem ligado, o canal não aparece ao vivo.
 - **Fontes externas** (`fontes.rs`): os alertas que os sites entregam como página. Cada página roda escondida no WebView2, e a imagem é colada só na live e na prévia. Só abre
   ao vivo ou com a página Transmitir à vista. O som é o canal "Alertas" do mixer, que não entra no clipe nem na gravação. O link fica em `fontes.chave`, protegido pelo Windows, e nunca volta para a tela
   nem entra no registro.
 - Até três quadros esperam o codificador da live. Antes, com a placa muito ocupada, cada atraso virava um quadro perdido.
-- "Já volto" (`volto.rs` desenha, `capture::ja_volto` envia): entra com o jogo minimizado ou fechado, ou quando falta imagem por 0,5 s. Com a
-  gravação em "Tela inteira", entra sempre que o jogo sai da frente. O som é cortado no mesmo quadro. A troca é sempre em quadro inteiro.
+- "Já volto" (`volto.rs` desenha, `capture::ja_volto` envia): entra com o jogo minimizado ou fechado, ou quando falta imagem por 0,5 s. O som é cortado no mesmo quadro. A troca é sempre em quadro inteiro.
 - Sem som do jogo, `Montagem` completa com silêncio, sem buraco: as duas faixas nunca param.
 - Mudo: `audio::silenciar` age só na mistura da live. A tecla (Ctrl + F9 de fábrica) só é ocupada durante a live.
 - Queda: depois de entrar no ar, tenta voltar por 5 minutos e avisa dentro do jogo. Recusa na primeira tentativa encerra na hora.
-- `gravador/src/live.rs`: fila, tempos e resultado. A captura comprime a mesma imagem uma segunda vez (`Transmissao`, em `capture.rs`) e o som "Tudo"
+- `gravador/src/live.rs`: fila, tempos e resultado. A captura da live comprime a imagem dela (`Transmissao`, em `capture.rs`) e o som "Tudo"
   tem um AAC próprio de 160 kbps. Imagem e som somam 6.000 kbps em 1080p e 4.500 em 720p (no YouTube, 9.000 e 6.000), com quadro inteiro a cada 2 s.
 - `gravador/src/rtmp.rs`: o envio (RTMP), escrito aqui. `gravador/src/tls.rs`: a criptografia e a conferência do certificado, feitas pelo Windows (SChannel).
   O FFmpeg não participa: na linha de comando dele, qualquer programa do PC leria a chave.
 - `gravador/src/chave.rs`: cada chave fica em um arquivo (`transmissao.chave`, `transmissao-kick.chave`, `transmissao-youtube.chave`), protegida pelo Windows (DPAPI). Ela nunca volta para a tela nem entra em registro.
 - O codificador da live liga em uma linha à parte (`Preparo`, em `capture.rs`): leva mais de 100 ms, e na linha da captura o clipe congelava nesse instante.
-- Prévia (`gravador/src/previa.rs`): a página Transmitir pede `/aovivo`, e a placa de vídeo encolhe para 360p a mesma textura que vai para o codificador. Vai em NV12 e a
+- Prévia (`gravador/src/previa.rs`): as páginas Transmitir e Gravar vídeo pedem `/aovivo/live` e `/aovivo/gravacao`, e a placa de vídeo encolhe para 360p a mesma textura que vai para o codificador. Vai em NV12 e a
   própria tela desenha (`VideoFrame`), sem conversão. Um segundo sem pedido e tudo é solto: outra página, janela minimizada ou coberta (`coberta`, em `main.rs`) não custam nada.
   Antes da live, mostra o que iria ao ar; durante ela, só o que está indo, com a "Já volto". `CORTA_COBERTA=1` liga a regra da janela coberta nos testes com `CORTA_FORA`.
 - O teste (`testar_live`) envia uma imagem inventada e um tom por 20 s, com `?bandwidthtest=true`: a Twitch recebe, mas o canal não aparece ao vivo.
@@ -63,8 +62,14 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - O que mudou: depois de atualizar, a janela mostra um quadro uma vez. O texto fica em `NOVIDADES`, em `ui/index.html`: a cada versão, escreva lá
   antes de publicar (um teste falha se faltar). `src/novidades.rs` guarda no arquivo `versao` até onde a pessoa já viu; primeira instalação não mostra nada.
 
-## Gravação
-- Liga na faixa de cima ou em Configurações > Gravação. Só grava com um jogo aberto, a não ser no modo "Tela inteira".
+## Clipes e gravação
+- **Três usos separados** (`Uso`, em `mostrar.rs`): clipe, gravação e live. Cada um tem a sua `Captura` (`lib.rs`), com imagem, som, codificador e ajustes próprios, e só existe enquanto é usado.
+  Nada do que muda em um recomeça o outro. Os ajustes dos clipes ficam soltos em `gravador.json`; os da gravação, em `gravar`; os da live, em `transmitir`. `ajustes::atualizar` copia os antigos uma vez.
+  Microfone (aparelho, volume e tecla), câmera escolhida e lista de jogos valem para os três.
+- O Windows só deixa copiar a tela uma vez por programa: `Tela` (`capture.rs`) faz essa cópia e cada captura lê a dela (`Leitor`). A câmera também tem uma leitura só (`camera.rs`), dividida entre quem pedir.
+- Gravando ou no ar, o que não dá para mudar andando (qualidade e faixas do arquivo) espera a próxima vez. Imagem, volumes e webcam dentro da imagem valem na hora.
+- Sem ajuste nenhum salvo, os clipes já vêm ligados e a tela abre o tutorial (`PASSOS`, em `ui/index.html`). Fechar o tutorial salva os ajustes, e ele não volta sozinho.
+- Os clipes ligam na faixa de cima ou em Configurações > Clipes. Só guardam com um jogo aberto, a não ser no modo "Tela inteira".
 - Guarda os últimos segundos já comprimidos pela placa de vídeo, em arquivos temporários de 16 MB
   (`%LOCALAPPDATA%\AfterClutch\temporario`), apagados sozinhos. A tecla (F10 de fábrica) salva em
   `Vídeos\Clipes` ou na pasta escolhida: tesoura e duas notas subindo, salvou; duas notas graves descendo, não salvou.
@@ -76,8 +81,8 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   MP4 (`handler_name` "Camera"), com horário próprio e desativada, para os players mostrarem só o jogo. A tela de corte copia essa faixa para
   `%LOCALAPPDATA%\AfterClutch\camera` enquanto o clipe está aberto, porque o player toca uma faixa de vídeo por arquivo. Posição e tamanho vão de 0 a 1;
   na exportação, as duas imagens são juntadas antes do corte. Prévia nos ajustes: a tela pede `/previa/<último número>` e recebe a imagem
-  em RGBA, com metade do tamanho, a uns 15 quadros por segundo. Durante a gravação, os quadros vêm dela; fora disso, a câmera abre só para a prévia e fecha
-  2 segundos depois do último pedido (saiu dos ajustes, minimizou ou trocou de janela). `Vez` impede dois usos ao mesmo tempo. O lugar fica no
+  em RGBA, com metade do tamanho, a uns 15 quadros por segundo. Sem ninguém usando, a câmera fecha
+  2 segundos depois do último pedido (saiu dos ajustes, minimizou ou trocou de janela). O lugar dos clipes fica também no
   `localStorage.camera` da janela, o mesmo que a tela de corte usa. Sem câmera no PC, `CORTA_CAMERA=<video>` faz um vídeo passar por ela no teste.
 - Duração de 10 segundos a 30 minutos. Mudar só a duração ou a pasta não recomeça o trecho guardado.
 - Pasta (`gravador/src/pastas.rs`): sem escolha, `Vídeos\Clipes` e `Vídeos\Clipes editados`. Na escolhida, os exportados ficam em `Editados`,
@@ -89,13 +94,11 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   pega o intervalo) marca vários, para copiar ou mandar para a Lixeira de uma vez. A seleção vale só para o que está à vista,
   e os clipes do Ascent nunca são excluídos por aqui. Em teste, `CORTA_VIDEOS=<pasta>` troca a pasta de vídeos,
   `CORTA_PASTA=<pasta>` responde à escolha de pasta e `CORTA_REPETIR=<segundos>` estica um `--testar` para conferir clipes longos.
-- **Gravador de vídeo** (`gravador/src/gravacao.rs`): copia para um arquivo os pacotes já comprimidos que iriam para os clipes, quatro vezes por segundo. Parado, não existe linha
-  nem arquivo. Começa no último quadro inteiro e sai em pedaços de uns dois segundos que já tocam sozinhos; ao parar, só o índice é escrito. Se o PC desligar, a marca em
+- **Gravador de vídeo** (`gravador/src/gravacao.rs`): copia para um arquivo os pacotes comprimidos pela captura dela, quatro vezes por segundo, e solta cada um da memória (`Ring::de_passagem`). Parado, não existe linha
+  nem arquivo. A captura que comprime nasce no clique, então nada de antes entra. O vídeo sai em pedaços de uns dois segundos que já tocam sozinhos; ao parar, só o índice é escrito. Se o PC desligar, a marca em
   `%LOCALAPPDATA%\AfterClutch\gravacao` faz a próxima abertura terminar o arquivo.
-- Mixer da gravação (`mixer.rs`): a mesa `GRAVACAO` é separada da `LIVE` e guardada em `gravar_sons`. Com tudo no volume normal, a gravação usa o som dos clipes. Com algum mudado,
-  `DaGravacao` (`audio.rs`) comprime as faixas outra vez, só durante a gravação, e o anel entrega essas ao gravador (`misturar`, em `ring.rs`). O último segundo e meio de som fica guardado
-  nesse caso, porque o arquivo começa antes do clique. `CORTA_TOM=1` troca os sons por tons feitos dentro do programa, para medir sem tocar nada.
-- O que aparece (`gravador/src/mostrar.rs`): jogo, tela inteira ou uma janela. Vale para gravação, live e clipes, e volta ao ajuste normal quando tudo para. O som da janela vem do programa
+- Mixer da gravação (`mixer.rs`): a mesa `GRAVACAO` é separada da `LIVE` e guardada em `gravar_sons`. `CORTA_TOM=1` troca os sons por tons feitos dentro do programa, para medir sem tocar nada.
+- O que aparece (`gravador/src/mostrar.rs`): jogo, tela inteira ou uma janela, com uma escolha para a gravação e outra para a live. Jogo e tela ficam no ajuste (`tela`); a janela é solta quando deixa de ser usada. O som da janela vem do programa
   dela e do que ele abriu; por isso o Explorador de Arquivos entra só com imagem.
 - Notificação no canto superior direito por 3 segundos (`gravador/src/notificacao.rs`). Não rouba o foco, não recebe cliques e
   fica fora da captura. Em tela cheia exclusiva pode não aparecer. Para vê-la no clipe em teste: `CORTA_AVISO_NO_CLIPE=1`.

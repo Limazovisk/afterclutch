@@ -1,11 +1,15 @@
-//! A webcam, para quem liga essa opção. De fábrica, entra na própria imagem gravada, no lugar escolhido nos
-//! ajustes. No modo separado, vira uma segunda faixa de vídeo do clipe, e o lugar é escolhido no editor. Sem a opção ligada, nada daqui roda: nem a câmera acende, nem um
-//! segundo codificador é aberto. Usa o próprio Windows (Media Foundation), então serve para qualquer
-//! câmera que ele reconheça, inclusive o celular.
+//! A webcam, para quem liga essa opção. De fábrica, entra na própria imagem, no lugar escolhido nos ajustes. No modo
+//! separado, vira uma segunda faixa de vídeo do arquivo, e o lugar é escolhido no editor. Sem a opção ligada, nada
+//! daqui roda: nem a câmera acende, nem um segundo codificador é aberto. Usa o próprio Windows (Media Foundation),
+//! então serve para qualquer câmera que ele reconheça, inclusive o celular.
+//!
+//! Muitas câmeras não aceitam ser abertas duas vezes. Clipes, gravação, live e prévia usam a mesma leitura: a câmera
+//! acende com o primeiro que precisar dela e apaga com o último.
 
 use crate::capture;
 use crate::clock::{self, SECOND};
 use crate::encoder::{EncoderSettings, H264Encoder, pack};
+use crate::mostrar::Uso;
 use crate::ring::{Ring, VideoFormat};
 use crate::rt::{Mutex, Result, error};
 use std::sync::Arc;
@@ -65,34 +69,6 @@ pub fn listar() -> Vec<Camera> {
     ligadas().unwrap_or_default().into_iter().map(|(c, _)| c).collect()
 }
 
-/// Quantas gravações estão usando a câmera. A prévia sai da frente quando há alguma.
-static GRAVANDO: AtomicUsize = AtomicUsize::new(0);
-static OCUPADA: AtomicBool = AtomicBool::new(false);
-
-/// A vez de usar a câmera: muitas não aceitam ser abertas duas vezes.
-struct Vez;
-
-impl Vez {
-    fn esperar(desistir: &dyn Fn() -> bool) -> Result<Self> {
-        for _ in 0..400 {
-            if desistir() {
-                break;
-            }
-            if !OCUPADA.swap(true, Ordering::AcqRel) {
-                return Ok(Self);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        Err(error("a câmera está ocupada"))
-    }
-}
-
-impl Drop for Vez {
-    fn drop(&mut self) {
-        OCUPADA.store(false, Ordering::Release);
-    }
-}
-
 /// A câmera aberta. Ao sair de uso, apaga a luz dela.
 struct Fonte {
     leitor: IMFSourceReader,
@@ -100,8 +76,6 @@ struct Fonte {
     /// Só no teste: quando o vídeo começou e quanto já repetiu.
     inicio: i64,
     volta: i64,
-    /// Por último: a vez só passa adiante com a câmera já fechada.
-    _vez: Vez,
 }
 
 impl Drop for Fonte {
@@ -109,7 +83,7 @@ impl Drop for Fonte {
         if let Some(o) = &self.origem {
             let _ = unsafe { o.Shutdown() };
         }
-        PREVIA.lock().quadro = None;
+        LEITURA.lock().quadro = None;
     }
 }
 
@@ -154,14 +128,14 @@ fn com_bytes(amostra: &IMFSample, tamanho: usize, usar: impl FnOnce(&[u8])) -> R
     }
 }
 
-/// O quadro mais novo da webcam, que a captura cola por cima do jogo.
-#[derive(Default)]
-pub struct Ultima(pub Mutex<Quadro>);
+/// O quadro mais novo da webcam. Cada captura cola o dela por cima do jogo.
+pub static ULTIMA: Mutex<Quadro> = Mutex::new(Quadro { numero: 0, pts: 0, fps: 0, largura: 0, altura: 0, bytes: Vec::new() });
 
 /// Imagem em NV12. Número zero: não há imagem.
-#[derive(Default)]
 pub struct Quadro {
     pub numero: u32,
+    pts: i64,
+    fps: u32,
     pub largura: u32,
     pub altura: u32,
     pub bytes: Vec<u8>,
@@ -170,7 +144,22 @@ pub struct Quadro {
 /// Canto de cima à esquerda e largura, de 0 a 1. Vale na hora, sem recomeçar a gravação.
 /// Vazio: embaixo, à direita.
 pub type Lugar = Option<(f64, f64, f64)>;
-pub static LUGAR: Mutex<Lugar> = Mutex::new(None);
+static LUGARES: Mutex<[Lugar; 3]> = Mutex::new([None; 3]);
+static NA_IMAGEM: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
+
+pub fn lugar(u: Uso) -> Lugar {
+    LUGARES.lock()[u as usize]
+}
+
+/// A webcam entra na imagem deste? Lido a cada quadro: liga e desliga sem parar nada.
+pub fn na_imagem(u: Uso) -> bool {
+    NA_IMAGEM[u as usize].load(Ordering::Relaxed)
+}
+
+pub fn definir(u: Uso, dentro: bool, lugar: Lugar) {
+    LUGARES.lock()[u as usize] = lugar;
+    NA_IMAGEM[u as usize].store(dentro, Ordering::Relaxed);
+}
 
 /// Esquerda, topo, direita e base em pixels. A mesma conta da prévia (`posicao`, na tela), em números pares,
 /// porque a cor do vídeo é guardada de dois em dois pixels.
@@ -187,29 +176,63 @@ pub fn onde(lugar: Lugar, (cl, ca): (u32, u32), (l, a): (u32, u32)) -> (i32, i32
     (par(x, l), par(y, a), par(x + v, l), par(y + altura(v), a))
 }
 
-/// Para onde vai a imagem da câmera.
-pub enum Destino {
-    Imagem(Arc<Ultima>),
-    Faixa(Arc<Mutex<Ring>>),
-}
-
-/// A imagem ao vivo que aparece nos ajustes, para escolher o lugar da webcam antes de gravar.
-struct Previa {
+/// A leitura da câmera, uma só para o programa todo.
+struct Leitura {
     id: String,
-    /// Último pedido da tela. Sem pedido por 2 segundos, a câmera fecha.
+    /// Último pedido da tela de ajustes. Sem pedido por 2 segundos, ela não conta mais.
     pedido: i64,
     quer: bool,
-    aberta: bool,
     numero: u32,
     /// Largura e altura (u16), número (u32) e a imagem em RGBA.
     quadro: Option<Arc<Vec<u8>>>,
-    erro: &'static str,
-    de_novo: i64,
+    /// "ok" ou por que não há imagem. Vazio: ainda abrindo.
+    estado: &'static str,
 }
 
-static PREVIA: Mutex<Previa> = Mutex::new(Previa {
-    id: String::new(), pedido: 0, quer: false, aberta: false, numero: 0, quadro: None, erro: "", de_novo: 0,
-});
+static LEITURA: Mutex<Leitura> = Mutex::new(Leitura { id: String::new(), pedido: i64::MIN / 2, quer: false, numero: 0, quadro: None, estado: "" });
+/// Quantas capturas precisam dela.
+static USANDO: AtomicUsize = AtomicUsize::new(0);
+static ABERTA: AtomicBool = AtomicBool::new(false);
+
+fn precisa() -> bool {
+    USANDO.load(Ordering::Relaxed) > 0 || clock::now() - LEITURA.lock().pedido < 2 * SECOND
+}
+
+fn acordar() {
+    if !ABERTA.swap(true, Ordering::AcqRel) {
+        std::thread::spawn(linha);
+    }
+}
+
+/// A câmera fica aberta enquanto isto existir.
+pub struct Ligada(());
+
+impl Ligada {
+    pub fn nova() -> Self {
+        USANDO.fetch_add(1, Ordering::Relaxed);
+        acordar();
+        Self(())
+    }
+}
+
+impl Drop for Ligada {
+    fn drop(&mut self) {
+        USANDO.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// A câmera escolhida. Trocar fecha uma e abre a outra, sem parar o que está gravando.
+pub fn escolher(id: &str) {
+    let mut l = LEITURA.lock();
+    if l.id != id {
+        (l.id, l.estado) = (id.into(), "");
+    }
+}
+
+/// "ok" ou o motivo de não haver imagem.
+pub fn estado() -> &'static str {
+    if USANDO.load(Ordering::Relaxed) > 0 { LEITURA.lock().estado } else { "" }
+}
 
 /// Metade do tamanho, em cores de tela.
 fn reduzir(nv12: &[u8], larg: usize, alt: usize, numero: u32) -> Vec<u8> {
@@ -235,7 +258,7 @@ fn reduzir(nv12: &[u8], larg: usize, alt: usize, numero: u32) -> Vec<u8> {
 /// Só faz a conta quando a tela está esperando uma imagem.
 fn mostrar(nv12: &[u8], larg: u32, alt: u32) {
     let numero = {
-        let mut p = PREVIA.lock();
+        let mut p = LEITURA.lock();
         if !std::mem::take(&mut p.quer) {
             return;
         }
@@ -243,32 +266,24 @@ fn mostrar(nv12: &[u8], larg: u32, alt: u32) {
         p.numero
     };
     let q = Arc::new(reduzir(nv12, larg as usize, alt as usize, numero));
-    let mut p = PREVIA.lock();
+    let mut p = LEITURA.lock();
     p.quadro = Some(q);
-    p.erro = "";
 }
 
-/// A imagem mais nova depois da número `visto`. Vem da gravação, se ela estiver usando a câmera; senão,
-/// a câmera é aberta só para isto. No erro, o texto para a tela (vazio: ainda abrindo).
-pub fn previa(id: &str, visto: u32) -> std::result::Result<Arc<Vec<u8>>, &'static str> {
+/// A imagem mais nova depois da número `visto`, para escolher o lugar da webcam nos ajustes. No erro, o texto para a
+/// tela (vazio: ainda abrindo).
+pub fn previa(visto: u32) -> std::result::Result<Arc<Vec<u8>>, &'static str> {
     {
-        let mut p = PREVIA.lock();
-        let agora = clock::now();
-        (p.pedido, p.quer) = (agora, true);
-        if p.id != id {
-            (p.id, p.erro, p.de_novo) = (id.into(), "", 0);
-        }
-        if GRAVANDO.load(Ordering::Relaxed) == 0 && !p.aberta && agora >= p.de_novo {
-            p.aberta = true;
-            std::thread::spawn(ao_vivo);
-        }
+        let mut p = LEITURA.lock();
+        (p.pedido, p.quer) = (clock::now(), true);
     }
+    acordar();
     for _ in 0..80 {
         {
-            let p = PREVIA.lock();
+            let p = LEITURA.lock();
             match &p.quadro {
                 Some(q) if p.numero > visto && q[4..8] != visto.to_le_bytes() => return Ok(q.clone()),
-                _ if !p.erro.is_empty() => return Err(p.erro),
+                _ if !matches!(p.estado, "" | "ok") => return Err(p.estado),
                 _ => {}
             }
         }
@@ -277,32 +292,62 @@ pub fn previa(id: &str, visto: u32) -> std::result::Result<Arc<Vec<u8>>, &'stati
     Err("")
 }
 
-fn ao_vivo() {
+/// A linha da câmera. Se ela for desligada no meio do jogo, espera voltar: a gravação não para por isso.
+fn linha() {
     crate::preparar();
-    let id = PREVIA.lock().id.clone();
-    let sair = || {
-        let p = PREVIA.lock();
-        GRAVANDO.load(Ordering::Relaxed) > 0 || p.id != id || clock::now() - p.pedido > 2 * SECOND
-    };
-    let r = (|| {
-        let mut fonte = abrir(&id, &sair)?;
-        let (larg, alt, _) = preparar(&fonte.leitor)?;
-        while !sair() {
-            if let Some((_, a)) = fonte.ler()? {
-                com_bytes(&a, (larg * alt * 3 / 2) as usize, |b| mostrar(b, larg, alt))?;
+    let mut falhas = 0;
+    loop {
+        while precisa() {
+            let id = LEITURA.lock().id.clone();
+            let r = ler_sempre(&id);
+            {
+                let mut q = ULTIMA.lock();
+                (q.numero, q.bytes) = (0, Vec::new());
+            }
+            let Err(e) = r else { continue };
+            falhas += 1;
+            if falhas == 1 {
+                log!("camera: {e}");
+            }
+            LEITURA.lock().estado = motivo(&e);
+            for _ in 0..30 {
+                if !precisa() || LEITURA.lock().id != id {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
             }
         }
-        Ok(())
-    })();
-    let desistiu = sair();
-    let mut p = PREVIA.lock();
-    p.aberta = false;
-    if let (Err(e), false) = (r, desistiu) {
-        log!("camera (previa): {e}");
-        (p.erro, p.de_novo) = (motivo(&e), clock::now() + 2 * SECOND);
+        LEITURA.lock().estado = "";
+        ABERTA.store(false, Ordering::Release);
+        // Alguém pode ter pedido a câmera bem agora.
+        if !precisa() || ABERTA.swap(true, Ordering::AcqRel) {
+            break;
+        }
     }
-    drop(p);
     crate::devolver_memoria();
+}
+
+fn ler_sempre(id: &str) -> Result<()> {
+    let mut fonte = abrir(id)?;
+    let (larg, alt, fps) = preparar(&fonte.leitor)?;
+    log!("camera: {larg}x{alt} a {fps} fps");
+    let (mut relogio, mut numero) = (Relogio::default(), 0u32);
+    while precisa() && LEITURA.lock().id == id {
+        let Some((hora, amostra)) = fonte.ler()? else { continue };
+        let pts = relogio.acertar(hora, clock::now());
+        com_bytes(&amostra, (larg * alt * 3 / 2) as usize, |b| {
+            {
+                let mut q = ULTIMA.lock();
+                q.bytes.clear();
+                q.bytes.extend_from_slice(b);
+                numero = numero.wrapping_add(1).max(1);
+                (q.largura, q.altura, q.fps, q.pts, q.numero) = (larg, alt, fps, pts, numero);
+            }
+            mostrar(b, larg, alt);
+        })?;
+        LEITURA.lock().estado = "ok";
+    }
+    Ok(())
 }
 
 fn motivo(e: &windows::core::Error) -> &'static str {
@@ -318,8 +363,7 @@ fn de_mentira() -> Option<std::ffi::OsString> {
     std::env::var_os("CORTA_CAMERA").filter(|_| cfg!(debug_assertions))
 }
 
-fn abrir(id: &str, desistir: &dyn Fn() -> bool) -> Result<Fonte> {
-    let _vez = Vez::esperar(desistir)?;
+fn abrir(id: &str) -> Result<Fonte> {
     unsafe {
         let mut a = None;
         MFCreateAttributes(&mut a, 1)?;
@@ -328,7 +372,7 @@ fn abrir(id: &str, desistir: &dyn Fn() -> bool) -> Result<Fonte> {
         a.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
         if let Some(p) = de_mentira() {
             let p = windows::core::HSTRING::from(p.as_os_str());
-            return Ok(Fonte { leitor: MFCreateSourceReaderFromURL(&p, &a)?, origem: None, inicio: clock::now(), volta: 0, _vez });
+            return Ok(Fonte { leitor: MFCreateSourceReaderFromURL(&p, &a)?, origem: None, inicio: clock::now(), volta: 0 });
         }
         let mut todas = ligadas()?;
         // A escolhida ou, se ela não está ligada, a primeira que houver.
@@ -340,7 +384,7 @@ fn abrir(id: &str, desistir: &dyn Fn() -> bool) -> Result<Fonte> {
         log!("camera: abrindo {}", c.nome);
         let origem: IMFMediaSource = x.ActivateObject()?;
         match MFCreateSourceReaderFromMediaSource(&origem, &a) {
-            Ok(leitor) => Ok(Fonte { leitor, origem: Some(origem), inicio: 0, volta: 0, _vez }),
+            Ok(leitor) => Ok(Fonte { leitor, origem: Some(origem), inicio: 0, volta: 0 }),
             Err(e) => {
                 let _ = origem.Shutdown();
                 Err(e)
@@ -417,67 +461,33 @@ impl Relogio {
     }
 }
 
-/// Linha da câmera. Se ela for desligada no meio do jogo, espera voltar sem parar a gravação.
-pub fn run(id: String, destino: Destino, parar: Arc<AtomicBool>, estado: Arc<Mutex<String>>) {
+/// A faixa separada: comprime a imagem da câmera e guarda ao lado da do jogo.
+pub fn faixa(anel: Arc<Mutex<Ring>>, parar: Arc<AtomicBool>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    GRAVANDO.fetch_add(1, Ordering::Relaxed);
-    let mut falhas = 0;
     while !parar.load(Ordering::Relaxed) {
-        let r = match &destino {
-            Destino::Imagem(u) => {
-                let r = na_imagem(&id, u, &parar, &estado);
-                *u.0.lock() = Quadro::default();
-                r
-            }
-            Destino::Faixa(anel) => sessao(&id, anel, &parar, &estado),
-        };
-        if let Err(e) = r {
-            falhas += 1;
-            if falhas == 1 {
-                log!("camera: {e}");
-            }
-            let m = motivo(&e);
-            *estado.lock() = m.into();
-            PREVIA.lock().erro = m;
-            for _ in 0..30 {
-                if parar.load(Ordering::Relaxed) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
+        if let Err(e) = comprimir(&anel, &parar) {
+            log!("camera: a faixa parou: {e}");
+            std::thread::sleep(std::time::Duration::from_secs(1));
         }
     }
-    GRAVANDO.fetch_sub(1, Ordering::Relaxed);
 }
 
-fn na_imagem(id: &str, ultima: &Ultima, parar: &AtomicBool, estado: &Mutex<String>) -> Result<()> {
-    let mut fonte = abrir(id, &|| parar.load(Ordering::Relaxed))?;
-    let (larg, alt, fps) = preparar(&fonte.leitor)?;
-    log!("camera: {larg}x{alt} a {fps} fps, dentro da imagem");
-    while !parar.load(Ordering::Relaxed) {
-        let Some((_, amostra)) = fonte.ler()? else { continue };
-        com_bytes(&amostra, (larg * alt * 3 / 2) as usize, |b| {
-            {
-                let mut q = ultima.0.lock();
-                q.bytes.clear();
-                q.bytes.extend_from_slice(b);
-                (q.largura, q.altura, q.numero) = (larg, alt, q.numero.wrapping_add(1).max(1));
+fn comprimir(anel: &Mutex<Ring>, parar: &AtomicBool) -> Result<()> {
+    let espera = || std::thread::sleep(std::time::Duration::from_millis(4));
+    let (larg, alt, fps) = loop {
+        {
+            let q = ULTIMA.lock();
+            if q.numero > 0 {
+                break (q.largura, q.altura, q.fps);
             }
-            mostrar(b, larg, alt);
-        })?;
-        let mut e = estado.lock();
-        if *e != "ok" {
-            *e = "ok".into();
         }
-    }
-    Ok(())
-}
-
-fn sessao(id: &str, anel: &Mutex<Ring>, parar: &AtomicBool, estado: &Mutex<String>) -> Result<()> {
-    let mut fonte = abrir(id, &|| parar.load(Ordering::Relaxed))?;
-    let (larg, alt, fps) = preparar(&fonte.leitor)?;
+        if parar.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        espera();
+    };
     let (device, context, luid) = capture::dispositivo()?;
     // Perto de 4 Mbps em 720p a 30 quadros.
     let bitrate = ((larg * alt) as f64 * fps.min(30) as f64 * 0.145).clamp(1_500_000.0, 5_000_000.0) as u32;
@@ -492,36 +502,33 @@ fn sessao(id: &str, anel: &Mutex<Ring>, parar: &AtomicBool, estado: &Mutex<Strin
         .collect::<Result<_>>()?;
     let cabecalho = codificador.sequence_header().unwrap_or_default();
     anel.lock().set_camera(VideoFormat { width: larg, height: alt, fps, seq_header: cabecalho });
-    log!("camera: {larg}x{alt} a {fps} fps, {} kbps", bitrate / 1000);
+    log!("camera: faixa separada, {} kbps", bitrate / 1000);
 
     let mut ao_sair = |p| anel.lock().push_camera(p);
     let mut ao_mudar = |s| anel.lock().update_camera_header(s);
-    let (mut relogio, mut vez) = (Relogio::default(), 0);
-    let tamanho = (larg * alt * 3 / 2) as usize;
+    let (mut visto, mut vez) = (0, 0);
     while !parar.load(Ordering::Relaxed) {
-        let Some((hora, amostra)) = fonte.ler()? else { continue };
-        let pts = relogio.acertar(hora, clock::now());
-        // Com a placa ocupada, espera um pouco; se não der, este quadro fica de fora.
-        for _ in 0..10 {
-            codificador.poll(&mut ao_sair, &mut ao_mudar)?;
-            if codificador.wants_input() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        if !codificador.wants_input() {
-            continue;
-        }
-        com_bytes(&amostra, tamanho, |b| {
-            unsafe { context.UpdateSubresource(&texturas[vez], 0, None, b.as_ptr() as _, larg, 0) };
-            mostrar(b, larg, alt);
-        })?;
-        codificador.submit(&texturas[vez], pts, SECOND / fps as i64)?;
-        vez = (vez + 1) % TEXTURAS;
         codificador.poll(&mut ao_sair, &mut ao_mudar)?;
-        let mut e = estado.lock();
-        if *e != "ok" {
-            *e = "ok".into();
+        let pts = {
+            let q = ULTIMA.lock();
+            // Com a placa ocupada, espera um pouco; se não der, este quadro fica de fora.
+            if q.numero == visto || q.numero == 0 || !codificador.wants_input() {
+                None
+            } else if (q.largura, q.altura) != (larg, alt) {
+                // Outra câmera.
+                return Ok(());
+            } else {
+                visto = q.numero;
+                unsafe { context.UpdateSubresource(&texturas[vez], 0, None, q.bytes.as_ptr() as _, larg, 0) };
+                Some(q.pts)
+            }
+        };
+        match pts {
+            Some(pts) => {
+                codificador.submit(&texturas[vez], pts, SECOND / fps as i64)?;
+                vez = (vez + 1) % TEXTURAS;
+            }
+            None => espera(),
         }
     }
     Ok(())
@@ -564,13 +571,11 @@ mod testes {
     }
 
     #[test]
-    fn uma_camera_por_vez() {
-        let v = Vez::esperar(&|| false).unwrap();
-        assert!(Vez::esperar(&|| true).is_err());
-        let t = std::thread::spawn(|| Vez::esperar(&|| false).is_ok());
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        drop(v);
-        assert!(t.join().unwrap());
+    fn cada_um_com_o_lugar_e_a_chave_dele() {
+        definir(Uso::Gravacao, true, Some((0.1, 0.2, 0.3)));
+        assert!(na_imagem(Uso::Gravacao) && !na_imagem(Uso::Clipe) && !na_imagem(Uso::Live));
+        definir(Uso::Live, false, Some((0.5, 0.5, 0.2)));
+        assert_eq!((lugar(Uso::Gravacao), lugar(Uso::Live), lugar(Uso::Clipe)), (Some((0.1, 0.2, 0.3)), Some((0.5, 0.5, 0.2)), None));
     }
 
     #[test]

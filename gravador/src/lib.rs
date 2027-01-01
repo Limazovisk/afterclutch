@@ -46,6 +46,7 @@ mod volto;
 
 use ajustes::{Ajustes, MAXIMO};
 use capture::VideoConfig;
+use mostrar::{USOS, Uso};
 use ring::Ring;
 use rt::Mutex;
 use serde_json::{Value, json};
@@ -81,8 +82,10 @@ const DISCO_MINIMO: u64 = 1_000_000_000;
 const DISCO_FOLGA: u64 = 3_000_000_000;
 /// O que ainda se guarda com o disco cheio ou com defeito, quando tudo pode ficar na memória.
 const TETO_SEM_DISCO: usize = 300_000_000;
-/// Segundos até esquecer uma imagem escolhida que não está em uso.
+/// Segundos até esquecer uma janela escolhida que não está em uso.
 const LARGADA: u32 = 300;
+/// Segundos que a gravação pode esperar por um disco lento, na memória.
+const FILA: u32 = 20;
 /// Clipe que demora a ser escrito: avisa na hora que a tecla funcionou.
 const DEMORADO: u32 = 300;
 
@@ -115,51 +118,21 @@ pub fn anotar(t: &str) {
     }
 }
 
-/// Captura de imagem e de som rodando. Ao sair de uso, para as duas e espera terminarem.
-struct Gravacao {
+/// Linhas que trabalham juntas. Ao sair de uso, param, e quem as soltou espera terminarem.
+#[derive(Default)]
+struct Linhas {
     parar: Arc<AtomicBool>,
     linhas: Vec<JoinHandle<()>>,
-    estado: Arc<Mutex<String>>,
-    /// "ok" ou o motivo de a câmera não estar gravando. Vazio sem câmera.
-    camera: Arc<Mutex<String>>,
 }
 
-impl Gravacao {
-    fn iniciar(a: &Ajustes, anel: &Arc<Mutex<Ring>>) -> Self {
-        let som = a.som(jogo::todos());
-        let faixas = som.track_names();
-        {
-            let mut r = anel.lock();
-            r.set_keep(a.segundos);
-            r.set_audio_tracks(faixas.clone());
-        }
-        let parar = Arc::new(AtomicBool::new(false));
-        let estado = Arc::new(Mutex::new(String::new()));
-        // A webcam entra na imagem ou, no modo separado, vira uma faixa à parte.
-        *camera::LUGAR.lock() = a.camera_lugar;
-        let webcam = (a.camera && a.camera_dentro).then(Arc::<camera::Ultima>::default);
-        let (height, fps, mbps) = capture::pc().resolver(a.altura, a.fps, a.mbps);
-        let video = VideoConfig { monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true, desktop: a.tela, webcam: webcam.clone() };
-        let mut linhas = Vec::new();
-        preparar();
-        let (r, p, e) = (anel.clone(), parar.clone(), estado.clone());
-        linhas.push(std::thread::spawn(move || capture::run(video, r, p, e)));
-        // Sem nenhum som escolhido, a live ainda pode levar o dos alertas.
-        if !faixas.is_empty() || !a.fontes.is_empty() {
-            let (r, p) = (anel.clone(), parar.clone());
-            linhas.push(std::thread::spawn(move || audio::run(som, r, p)));
-        }
-        let camera = Arc::new(Mutex::new(String::new()));
-        if a.camera {
-            let (id, p, c) = (a.camera_id.clone(), parar.clone(), camera.clone());
-            let r = webcam.map_or_else(|| camera::Destino::Faixa(anel.clone()), camera::Destino::Imagem);
-            linhas.push(std::thread::spawn(move || camera::run(id, r, p, c)));
-        }
-        Self { parar, linhas, estado, camera }
+impl Linhas {
+    fn abrir(&mut self, f: impl FnOnce(Arc<AtomicBool>) + Send + 'static) {
+        let p = self.parar.clone();
+        self.linhas.push(std::thread::spawn(move || f(p)));
     }
 }
 
-impl Drop for Gravacao {
+impl Drop for Linhas {
     fn drop(&mut self) {
         self.parar.store(true, Ordering::Relaxed);
         // O driver da placa às vezes trava ao desligar o codificador: não espera para sempre.
@@ -177,11 +150,104 @@ impl Drop for Gravacao {
     }
 }
 
+/// O que não muda em uma captura já aberta: mexer nisto é começar outra. A webcam dentro da imagem, os volumes, o que
+/// aparece e os alertas mudam com ela andando.
+#[derive(Clone, PartialEq)]
+struct Receita {
+    altura: u32,
+    fps: u32,
+    mbps: u32,
+    faixa_da_camera: bool,
+    /// Só nos clipes: o que já estava guardado era da outra escolha.
+    tela: bool,
+}
+
+impl Receita {
+    fn de(a: &Ajustes, u: Uso) -> Self {
+        let e = a.escolhas(u);
+        Self { altura: e.altura, fps: e.fps, mbps: e.mbps, faixa_da_camera: e.faixa_da_camera() && u != Uso::Live, tela: u == Uso::Clipe && e.tela }
+    }
+}
+
+/// A captura de imagem e de som de um dos três: clipes, gravação ou live. Nenhuma depende da outra.
+struct Captura {
+    uso: Uso,
+    receita: Receita,
+    som_de: audio::AudioConfig,
+    imagem: Linhas,
+    som: Linhas,
+    camera: Option<camera::Ligada>,
+    estado: Arc<Mutex<String>>,
+    /// Para onde vai o que é comprimido. Sem ela, só a live e a prévia recebem.
+    anel: Option<Arc<Mutex<Ring>>>,
+}
+
+impl Captura {
+    fn iniciar(uso: Uso, a: &Ajustes, anel: Option<&Arc<Mutex<Ring>>>) -> Self {
+        let (receita, som_de) = (Receita::de(a, uso), a.som(uso));
+        if let Some(r) = anel {
+            r.lock().set_audio_tracks(som_de.track_names());
+        }
+        let (height, fps, mbps) = capture::pc().resolver(receita.altura, receita.fps, receita.mbps);
+        let video = VideoConfig { uso, monitor: 0, fps, bitrate: mbps * 1_000_000, height, keep_stretched: true };
+        preparar();
+        let estado = Arc::new(Mutex::new(String::new()));
+        let (mut imagem, r, e) = (Linhas::default(), anel.cloned(), estado.clone());
+        imagem.abrir(move |p| capture::run(video, r, p, e));
+        if let (true, Some(r)) = (receita.faixa_da_camera, anel.cloned()) {
+            imagem.abrir(move |p| camera::faixa(r, p));
+        }
+        let mut c = Self { uso, receita, som_de, imagem, som: Linhas::default(), camera: None, estado, anel: anel.cloned() };
+        c.abrir_som();
+        c.mudar(a);
+        c
+    }
+
+    fn abrir_som(&mut self) {
+        // Sem nenhum som escolhido, a live ainda pode levar o dos alertas.
+        if self.uso == Uso::Live || !self.som_de.track_names().is_empty() {
+            let (cfg, r) = (self.som_de.clone(), self.anel.clone());
+            self.som.abrir(move |p| audio::run(cfg, r, p));
+        }
+    }
+
+    /// O que muda com ela andando.
+    fn mudar(&mut self, a: &Ajustes) {
+        let e = a.escolhas(self.uso);
+        let faixa = self.receita.faixa_da_camera;
+        camera::definir(self.uso, e.camera && !faixa && e.camera_dentro, e.camera_lugar);
+        let precisa = faixa || camera::na_imagem(self.uso);
+        if precisa != self.camera.is_some() {
+            self.camera = precisa.then(camera::Ligada::nova);
+        }
+    }
+
+    /// Troca só o som: a imagem da live não pisca por causa dele.
+    fn mudar_som(&mut self, a: &Ajustes) {
+        let novo = a.som(self.uso);
+        if novo != self.som_de {
+            self.som = Linhas::default();
+            self.som_de = novo;
+            self.abrir_som();
+        }
+    }
+}
+
+impl Drop for Captura {
+    fn drop(&mut self) {
+        // As duas param ao mesmo tempo; a espera vem depois.
+        self.imagem.parar.store(true, Ordering::Relaxed);
+        self.som.parar.store(true, Ordering::Relaxed);
+    }
+}
+
 struct App {
     ajustes: Ajustes,
     lido: Option<SystemTime>,
+    /// Os últimos segundos, para os clipes.
     anel: Arc<Mutex<Ring>>,
-    gravacao: Option<Gravacao>,
+    /// Clipes, gravação e live, cada captura só enquanto é usada.
+    capturas: [Option<Captura>; 3],
     /// Nome e executável.
     jogo: Option<(String, String)>,
     tecla_ok: bool,
@@ -193,8 +259,8 @@ struct App {
     quer: bool,
     /// A tecla de gravar que está ocupada agora.
     gravar: Option<(u32, u32)>,
-    /// Segundos com uma imagem escolhida que ninguém está usando.
-    a_toa: u32,
+    /// Segundos com uma janela escolhida que ninguém está usando, na gravação e na live.
+    a_toa: [u32; 3],
     voltas: u32,
 }
 
@@ -217,26 +283,71 @@ impl App {
         mixer::LIVE.definir(novos.sons_na_live.clone());
         mixer::GRAVACAO.definir(novos.sons_na_gravacao.clone());
         fontes::definir(novos.fontes.clone());
-        // Desligar a gravação para tudo.
-        self.quer &= novos.ligado || !self.ajustes.ligado;
+        camera::escolher(&novos.camera_id);
+        self.anel.lock().set_keep(novos.segundos);
+        for u in USOS {
+            mostrar::ajustar(u, novos.escolhas(u).tela);
+        }
+        for c in self.capturas.iter_mut().flatten() {
+            c.mudar(&novos);
+        }
         self.ajustes = novos;
-        // Recomeça com as escolhas novas; o que estava guardado era das antigas.
-        self.parar_captura();
     }
 
-    fn parar_captura(&mut self) {
-        self.gravacao = None;
-        // O gravador ainda pega o fim do que estava guardado.
-        if let Some(g) = &self.gravador {
-            g.acabou();
+    fn soltar(&mut self, u: Uso) {
+        if self.capturas[u as usize].take().is_some() && u == Uso::Clipe {
+            self.anel.lock().clear();
         }
-        self.anel.lock().clear();
+    }
+
+    /// Abre e fecha a captura de cada um. Nenhuma olha para as outras.
+    fn cuidar_das_capturas(&mut self, frente: bool) {
+        for u in USOS {
+            let olhando = previa::querem(u) || mixer::de(u).is_some_and(|m| m.medindo());
+            let quero = match u {
+                Uso::Clipe => self.ajustes.ligado,
+                // Enquanto o arquivo termina, não começa outra.
+                Uso::Gravacao => self.gravador.is_some() || olhando,
+                Uso::Live => ao_vivo() || olhando,
+            } && self.tem_imagem(u);
+            let no_ar = match u {
+                Uso::Clipe => false,
+                Uso::Gravacao => self.gravador.is_some(),
+                Uso::Live => ao_vivo(),
+            };
+            if !quero {
+                // O gravador ainda pega o fim do que foi comprimido.
+                if let (Uso::Gravacao, Some(g)) = (u, &self.gravador) {
+                    g.acabou();
+                }
+                self.soltar(u);
+                continue;
+            }
+            // Gravando ou no ar, nada recomeça: o que não dá para mudar andando vale na próxima vez.
+            if let Some(c) = &mut self.capturas[u as usize] {
+                if u == Uso::Live {
+                    c.mudar_som(&self.ajustes);
+                }
+                if !no_ar && (c.receita != Receita::de(&self.ajustes, u) || c.som_de != self.ajustes.som(u)) {
+                    self.soltar(u);
+                }
+            }
+            let da_para = frente || mostrar::sem_jogo(u) || jogo::janela().is_some();
+            if self.capturas[u as usize].is_none() && da_para && !(u == Uso::Gravacao && no_ar) {
+                log!("{}: comecando, jogo {:?}", u.id(), self.jogo);
+                self.capturas[u as usize] = Some(Captura::iniciar(u, &self.ajustes, (u == Uso::Clipe).then_some(&self.anel)));
+            }
+        }
+    }
+
+    fn tem_imagem(&self, u: Uso) -> bool {
+        self.jogo.is_some() || mostrar::sem_jogo(u)
     }
 
     /// O nome que vai no arquivo: o do jogo, o da janela escolhida ou "Tela".
-    fn nome(&self) -> String {
-        match mostrar::atual(self.ajustes.tela) {
-            mostrar::Vista::Janela(_) => mostrar::programa().map_or("Janela".into(), |e| maiuscula(rt::path::file_stem(&e))),
+    fn nome(&self, u: Uso) -> String {
+        match mostrar::atual(u) {
+            mostrar::Vista::Janela(_) => mostrar::programa(u).map_or("Janela".into(), |e| maiuscula(rt::path::file_stem(&e))),
             // Com o jogo atrás de outra janela, a imagem é da tela.
             mostrar::Vista::Tela if !jogo::na_frente() => "Tela".into(),
             _ => self.jogo.as_ref().map_or("Clipe", |j| &j.0).into(),
@@ -245,7 +356,11 @@ impl App {
 
     fn mandar_gravar(&mut self, janela: HWND, como: usize) {
         let quer = como == 1 || como == 2 && !self.quer;
-        if quer && !(self.ajustes.tela || mostrar::sem_jogo() || jogo::aberto().is_some()) {
+        // Com o resto desligado, ninguém estava procurando o jogo.
+        if quer && self.jogo.is_none() {
+            jogo::reavaliar();
+        }
+        if quer && !(mostrar::sem_jogo(Uso::Gravacao) || jogo::aberto().is_some()) {
             gravacao::avisar("Abra o jogo, ou escolha a tela ou uma janela para gravar.");
             return notificacao::mostrar("Nada para gravar ainda", "Abra o jogo ou escolha o que mostrar", false);
         }
@@ -254,49 +369,66 @@ impl App {
         self.passo(janela);
     }
 
-    /// Liga e desliga o gravador conforme o pedido e a captura.
-    fn cuidar_do_gravador(&mut self) {
-        if self.gravador.as_ref().is_some_and(|g| g.terminou()) {
-            let g = self.gravador.take().unwrap();
-            // Parou sozinho: disco cheio ou defeito. Um recomeço da captura só abre outro arquivo.
-            self.quer &= g.pediram();
+    /// Liga e desliga o gravador conforme o pedido.
+    fn cuidar_do_gravador(&mut self, frente: bool) {
+        // O jogo fechou: a gravação dele termina junto.
+        self.quer &= self.tem_imagem(Uso::Gravacao);
+        if let Some(g) = &self.gravador {
+            // O arquivo já tem tudo: a captura não precisa esperar ele ser fechado.
+            if g.colhido() || g.terminou() {
+                self.capturas[Uso::Gravacao as usize] = None;
+            }
+            if g.terminou() {
+                // Parou sozinho: disco cheio ou defeito.
+                self.quer &= g.pediram();
+                self.gravador = None;
+            }
         }
-        match (&self.gravador, self.quer, &self.gravacao) {
-            (None, true, Some(_)) => {
-                let (pasta, nome) = (pastas::gravacoes(&json!({"pasta": self.ajustes.pasta})), self.nome());
+        match &self.gravador {
+            None if self.quer && (frente || mostrar::sem_jogo(Uso::Gravacao) || jogo::janela().is_some()) => {
+                let (pasta, nome) = (pastas::gravacoes(&json!({"pasta": self.ajustes.pasta})), self.nome(Uso::Gravacao));
+                // A que mostrava a prévia dá lugar a uma que comprime. O vídeo começa aqui, e não antes do pedido.
+                self.capturas[Uso::Gravacao as usize] = None;
+                let fila = Arc::new(Mutex::new(Ring::de_passagem(FILA)));
+                let c = Captura::iniciar(Uso::Gravacao, &self.ajustes, Some(&fila));
+                self.gravador = Some(gravacao::Gravador::comecar(&fila, nome.clone(), pasta, c.receita.faixa_da_camera, &self.ultimo));
+                self.capturas[Uso::Gravacao as usize] = Some(c);
                 notificacao::mostrar("Gravando", &nome, true);
                 util::tocar_aviso(true);
-                self.gravador = Some(gravacao::Gravador::comecar(&self.anel, nome, pasta, self.ajustes.camera && !self.ajustes.camera_dentro, &self.ultimo));
             }
-            (Some(g), false, _) => g.parar(),
+            Some(g) if !self.quer => g.parar(),
             _ => {}
         }
         gravacao::QUER.store(self.quer, Ordering::Relaxed);
     }
 
-    /// A imagem escolhida na hora vale enquanto serve para alguma coisa: depois, volta ao ajuste.
+    /// Uma janela escolhida vale enquanto serve para alguma coisa: depois, volta ao ajuste daquela aba.
     fn cuidar_da_escolha(&mut self) {
-        mostrar::conferir();
-        let usando = self.quer || self.gravador.is_some() || ao_vivo();
-        if usando {
-            self.a_toa = u32::MAX;
-        } else if mostrar::escolhida().is_none() || previa::querem() && self.a_toa != u32::MAX {
-            self.a_toa = 0;
-        } else if self.a_toa >= LARGADA {
-            self.a_toa = 0;
-            mostrar::voltar();
-        } else {
-            self.a_toa += 1;
+        for (u, usando) in [(Uso::Gravacao, self.quer || self.gravador.is_some()), (Uso::Live, ao_vivo())] {
+            mostrar::conferir(u);
+            let a_toa = &mut self.a_toa[u as usize];
+            if usando {
+                *a_toa = u32::MAX;
+            } else if mostrar::escolhida(u).is_none() || previa::querem(u) && *a_toa != u32::MAX {
+                *a_toa = 0;
+            } else if *a_toa >= LARGADA {
+                *a_toa = 0;
+                mostrar::voltar(u);
+            } else {
+                *a_toa += 1;
+            }
         }
     }
 
     /// Uma vez por segundo: ajustes novos, jogo aberto ou fechado, e o estado para a tela.
     fn passo(&mut self, janela: HWND) {
-        let gravava = self.gravacao.is_some();
+        let abertas = |a: &Self| a.capturas.iter().map(|c| c.is_some()).collect::<Vec<_>>();
+        let antes = abertas(self);
         self.cuidar_da_escolha();
-        self.conferir(janela);
-        self.cuidar_do_gravador();
-        let gravar = (self.ajustes.gravar_atalho && (self.ajustes.ligado || self.quer)).then_some((self.ajustes.gravar_modificadores, self.ajustes.gravar_tecla));
+        let frente = self.conferir(janela);
+        self.cuidar_do_gravador(frente);
+        self.cuidar_das_capturas(frente);
+        let gravar = self.ajustes.gravar_atalho.then_some((self.ajustes.gravar_modificadores, self.ajustes.gravar_tecla));
         if gravar != self.gravar {
             self.gravar = gravar;
             unsafe {
@@ -316,14 +448,14 @@ impl App {
                 }
             }
         }
-        if self.gravacao.is_some() != gravava {
+        if abertas(self) != antes {
             devolver_memoria();
         }
         fontes::conferir();
         let chegou = |c: &AtomicU32| c.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)) == Ok(1);
         if chegou(&APARAR) {
             // Com a prévia da live à vista, a janela está em uso mesmo atrás de outro programa: confere logo mais.
-            if previa::querem() {
+            if previa::alguem() {
                 aparar_janela(5);
             } else if util::aparar_janela() {
                 aparar_janela(60);
@@ -333,49 +465,40 @@ impl App {
         if chegou(&DEVOLVER) {
             util::devolver_memoria();
         }
+        let clipe = self.capturas[Uso::Clipe as usize].as_ref();
         let (guardados, bytes, apertado) = {
             let mut r = self.anel.lock();
-            if self.gravacao.is_some() {
+            if clipe.is_some() {
                 cuidar_do_disco(&mut r);
             }
             (r.seconds().min(self.ajustes.segundos), r.bytes() / 1_000_000, r.teto() > 0)
         };
         *ESTADO.lock() = json!({
             "jogo": self.jogo.as_ref().map(|j| &j.0), "exe": self.jogo.as_ref().map(|j| &j.1),
-            "tela": self.ajustes.tela, "gravando": self.gravacao.is_some(), "guardados": guardados, "disco": bytes,
+            "tela": self.ajustes.clipe.tela, "gravando": clipe.is_some(), "guardados": guardados, "disco": bytes,
             "disco_cheio": apertado, "tecla_ok": self.tecla_ok, "ultimo": *self.ultimo.lock(),
-            "camera": self.gravacao.as_ref().map(|g| g.camera.lock().clone()).filter(|t| !t.is_empty()),
-            "erro": self.gravacao.as_ref().map(|g| g.estado.lock().clone()).filter(|t| t.starts_with("Video error")),
+            "camera": Some(camera::estado()).filter(|t| !t.is_empty()),
+            "erro": clipe.map(|g| g.estado.lock().clone()).filter(|t| t.starts_with("Video error")),
         });
     }
 
-    fn conferir(&mut self, janela: HWND) {
+    /// Ajustes novos e o jogo de agora. Responde se ele está na frente.
+    fn conferir(&mut self, janela: HWND) -> bool {
         let agora = mudou();
         if agora != self.lido {
             self.lido = agora;
             let novos = Ajustes::ler();
             if novos != self.ajustes {
-                if self.ajustes.continua_gravando(&novos) {
-                    *camera::LUGAR.lock() = novos.camera_lugar;
-                    mixer::LIVE.definir(novos.sons_na_live.clone());
-                    mixer::GRAVACAO.definir(novos.sons_na_gravacao.clone());
-                    fontes::definir(novos.fontes.clone());
-                    self.anel.lock().set_keep(novos.segundos);
-                    self.ajustes = novos;
-                } else {
-                    self.aplicar(janela, novos);
-                }
+                self.aplicar(janela, novos);
             }
         }
-        // Com a gravação desligada, o gravador ainda funciona: a captura roda só enquanto ele grava.
-        if !self.ajustes.ligado && !self.quer {
+        // Com tudo desligado, nem o jogo é procurado.
+        let olhando = previa::alguem() || [&mixer::GRAVACAO, &mixer::LIVE].iter().any(|m| m.medindo());
+        if !(self.ajustes.ligado || self.quer || self.gravador.is_some() || ao_vivo() || olhando) {
             self.jogo = None;
             // A próxima volta já procura o jogo.
             self.voltas = 0;
-            if self.gravacao.is_some() && self.gravador.as_ref().is_none_or(|g| g.terminou()) {
-                self.parar_captura();
-            }
-            return;
+            return false;
         }
         if self.voltas % 2 == 0 {
             jogo::reavaliar();
@@ -385,22 +508,12 @@ impl App {
             self.jogo = jogo::aberto();
         }
         self.voltas = self.voltas.wrapping_add(1);
-        let sem_jogo = self.ajustes.tela || mostrar::sem_jogo();
-        let gravar = self.jogo.is_some() || sem_jogo;
-        // O jogo fechou: a gravação dele termina junto.
-        self.quer &= gravar;
-        if gravar && self.gravacao.is_none() && (frente || sem_jogo || jogo::janela().is_some()) {
-            log!("jogo {:?}, tela {}: comecando", self.jogo, self.ajustes.tela);
-            self.gravacao = Some(Gravacao::iniciar(&self.ajustes, &self.anel));
-        } else if !gravar && self.gravacao.is_some() {
-            log!("parando");
-            self.parar_captura();
-        }
+        frente
     }
 
     fn salvar(&self) {
         let (anel, ultimo, segundos) = (self.anel.clone(), self.ultimo.clone(), self.ajustes.segundos);
-        let jogo = self.nome();
+        let jogo = self.nome(Uso::Clipe);
         let nome = format!("{jogo} {}", util::agora());
         let guardados = anel.lock().seconds().min(segundos);
         let (escolhida, _) = pastas::escolhidas(&json!({"pasta": self.ajustes.pasta}));
@@ -610,8 +723,10 @@ extern "system" fn janela_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_DESTROY => {
             bandeja(h, NIM_DELETE);
             // Uma gravação em andamento é terminada antes de sair.
-            if let Some(mut a) = APP.with(|a| a.borrow_mut().take()) {
-                a.parar_captura();
+            if let Some(a) = APP.with(|a| a.borrow_mut().take()) {
+                if let Some(g) = &a.gravador {
+                    g.acabou();
+                }
             }
             unsafe { PostQuitMessage(0) };
         }
@@ -645,13 +760,14 @@ pub fn listar_cameras() {
 /// desligada nos ajustes, a câmera não é aberta por aqui também.
 pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
     let a = Ajustes::ler();
-    if a.camera { camera::previa(&a.camera_id, visto) } else { Err("") }
+    camera::escolher(&a.camera_id);
+    if USOS.into_iter().any(|u| a.escolhas(u).camera) { camera::previa(visto) } else { Err("") }
 }
 
-/// A imagem que está indo para a live ou, antes dela, a que iria. Nada, se o jogo não está aparecendo.
-/// `gravacao`: a do gravador, sem os alertas.
-pub fn previa_da_live(gravacao: bool) -> Option<Vec<u8>> {
-    previa::buscar(gravacao)
+/// A imagem que está indo para a gravação ou a live ("gravacao", "live") ou, antes dela, a que iria. Nada, se o que
+/// foi escolhido não está aparecendo.
+pub fn previa_de(uso: &str) -> Option<Vec<u8>> {
+    previa::buscar(Uso::de(uso)?)
 }
 
 /// Começa ou para o gravador. Responde em seguida por `estado_da_gravacao`.
@@ -678,25 +794,25 @@ static GRAVAR_OK: AtomicBool = AtomicBool::new(true);
 pub use gravacao::aberta as sendo_gravado;
 pub use mostrar::{estado as o_que_aparece, janelas, nao_veio as janela_nao_veio};
 
-/// O que aparece na gravação, na live e nos clipes, a partir de agora: "jogo", "tela", "janela" ou, vazio, o ajuste.
-pub fn trocar_imagem(qual: &str, id: isize) -> bool {
-    let ok = if qual.is_empty() { mostrar::voltar(); true } else { mostrar::escolher(qual, id) };
+/// O que aparece na gravação ou na live, a partir de agora: "jogo", "tela", "janela" ou, vazio, o ajuste dela.
+pub fn trocar_imagem(uso: &str, qual: &str, id: isize) -> bool {
+    let Some(u) = Uso::de(uso).filter(|u| *u != Uso::Clipe) else { return false };
+    let ok = if qual.is_empty() { mostrar::voltar(u); true } else { mostrar::escolher(u, qual, id) };
     reler();
     ok
 }
 
 pub use live::Plataforma;
-fn mesa(gravacao: bool) -> &'static mixer::Mesa {
-    if gravacao { &mixer::GRAVACAO } else { &mixer::LIVE }
-}
 
 /// O volume de um som na gravação ou na live.
-pub fn mudar_volume(gravacao: bool, nome: &str, v: &Value) {
-    mesa(gravacao).mudar(nome, v);
+pub fn mudar_volume(uso: &str, nome: &str, v: &Value) {
+    if let Some(m) = Uso::de(uso).and_then(mixer::de) {
+        m.mudar(nome, v);
+    }
 }
 
-pub fn niveis(gravacao: bool) -> Value {
-    mesa(gravacao).niveis()
+pub fn niveis(uso: &str) -> Value {
+    Uso::de(uso).and_then(mixer::de).map_or(Value::Null, |m| m.niveis())
 }
 pub use chave::{apagar as apagar_chave, existe as tem_chave, guardar as guardar_chave};
 
@@ -732,11 +848,9 @@ pub fn entrar_ao_vivo(canais: &[Plataforma], altura: u32, kbps: u32, ensaio: boo
     preparar();
     let a = Ajustes::ler();
     let pc = capture::pc();
-    let (do_clipe, fps, _) = pc.resolver(a.altura, a.fps, a.mbps);
+    let (_, fps, _) = pc.resolver(a.live.altura, a.live.fps, 0);
     let tela = if pc.largura > 0 { (pc.largura, pc.altura) } else { (1920, 1080) };
-    // Nunca maior que o clipe: aumentar a imagem só gastaria internet.
-    let clipe = capture::output_size(tela.0, tela.1, do_clipe);
-    let tamanho = capture::output_size(clipe.0, clipe.1, if altura > 720 { 1080 } else { 720 });
+    let tamanho = capture::output_size(tela.0, tela.1, if altura > 720 { 1080 } else { 720 });
     let l = Arc::new(live::Live::nova(d, ensaio, tamanho, fps.min(60)).com_taxa(kbps));
     log!("live: comecando, {}{}", canais.iter().map(|p| p.id()).collect::<Vec<_>>().join(" + "), if ensaio { " (ensaio)" } else { "" });
     *ultima = Some(l.clone());
@@ -879,7 +993,9 @@ pub fn testar(segundos: u64, destino: &Path) {
         let altura = std::env::var("CORTA_LIVE_ALTURA").ok().and_then(|a| a.parse().ok()).unwrap_or(1080);
         println!("live: {:?}", entrar_ao_vivo(&[Plataforma::Twitch], altura, 0, true).map_err(|e| e.0));
     }
-    let g = Gravacao::iniciar(&a, &anel);
+    anel.lock().set_keep(MAXIMO);
+    let g = Captura::iniciar(Uso::Clipe, &a, Some(&anel));
+    let _live = ao_vivo().then(|| Captura::iniciar(Uso::Live, &a, None));
     // Igual ao programa: cinco segundos depois de ligar, devolve o que sobrou.
     std::thread::sleep(Duration::from_secs(segundos.min(5)));
     util::devolver_memoria();
@@ -887,14 +1003,15 @@ pub fn testar(segundos: u64, destino: &Path) {
     #[cfg(debug_assertions)]
     if std::env::var_os("CORTA_REPETIR").is_some() {
         // Os horários repetidos não podem se misturar com os da gravação.
-        g.parar.store(true, Ordering::Relaxed);
+        g.imagem.parar.store(true, Ordering::Relaxed);
+        g.som.parar.store(true, Ordering::Relaxed);
         std::thread::sleep(Duration::from_secs(1));
         repetir(&anel);
     }
     let r = salvar_clipe(&anel, MAXIMO, destino);
     terminar_live();
-    if a.camera {
-        println!("camera: {}", g.camera.lock());
+    if a.clipe.camera {
+        println!("camera: {}", camera::estado());
     }
     println!("{r:?} | {} | {} MB guardados", g.estado.lock(), anel.lock().bytes() / 1_000_000);
 }
@@ -997,6 +1114,7 @@ pub fn reler() {
 /// Põe o ícone perto do relógio e começa a acompanhar os jogos.
 pub fn iniciar(ao_pedir: impl Fn(Pedido) + Send + Sync + 'static) {
     let _ = AVISAR.set(Box::new(ao_pedir));
+    ajustes::atualizar();
     LIGADO.store(Ajustes::ler().ligado, Ordering::Relaxed);
     *LINHA.lock() = Some(std::thread::spawn(|| unsafe { linha() }));
 }
@@ -1039,7 +1157,7 @@ unsafe fn linha() {
             ajustes: inicial.clone(),
             lido: mudou(),
             anel: Arc::new(Mutex::new(Ring::no_disco(inicial.segundos, ajustes::pasta().join("temporario")))),
-            gravacao: None,
+            capturas: [None, None, None],
             jogo: None,
             tecla_ok: false,
             mudo: None,
@@ -1047,7 +1165,7 @@ unsafe fn linha() {
             gravador: None,
             quer: false,
             gravar: None,
-            a_toa: 0,
+            a_toa: [0; 3],
             voltas: 0,
         };
         app.aplicar(janela, inicial);
