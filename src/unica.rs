@@ -25,7 +25,12 @@ const JA_EXISTE: i32 = 183;
 const QUALQUER_PROCESSO: u32 = u32::MAX;
 
 fn sinal(nome: &str) -> (isize, bool) {
-    let teste = if cfg!(debug_assertions) { "Teste" } else { "" };
+    // O teste automático roda ao lado da versão de teste que a pessoa deixou aberta.
+    let teste = match (cfg!(debug_assertions), std::env::var_os("CORTA_FORA")) {
+        (true, Some(_)) => "Roteiro",
+        (true, None) => "Teste",
+        _ => "",
+    };
     let nome: Vec<u16> = format!("{nome}{teste}").encode_utf16().chain([0]).collect();
     // O sinal fica armado até alguém esperar por ele: um clique durante a abertura não se perde.
     let h = unsafe { CreateEventW(std::ptr::null(), 0, 0, nome.as_ptr()) };

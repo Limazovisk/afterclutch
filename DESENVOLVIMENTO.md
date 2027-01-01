@@ -61,6 +61,8 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Em teste, `CORTA_VERSAO=file:///<json>` faz um arquivo passar pela resposta do GitHub.
 - O que mudou: depois de atualizar, a janela mostra um quadro uma vez. O texto fica em `NOVIDADES`, em `ui/index.html`: a cada versão, escreva lá
   antes de publicar (um teste falha se faltar). `src/novidades.rs` guarda no arquivo `versao` até onde a pessoa já viu; primeira instalação não mostra nada.
+- Etiqueta "Novo": quem atualizou vê a marca ao lado da função que mudou, até usar. Ponha `data-novo="versão nome"` no botão ou no título
+  dela; na versão seguinte, troque pelas funções novas. O que falta ver fica em `localStorage.novos`.
 
 ## Clipes e gravação
 - **Três usos separados** (`Uso`, em `mostrar.rs`): clipe, gravação e live. Cada um tem a sua `Captura` (`lib.rs`), com imagem, som, codificador e ajustes próprios, e só existe enquanto é usado.

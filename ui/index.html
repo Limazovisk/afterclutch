@@ -163,6 +163,9 @@ option { background: var(--alto); color: var(--texto); }
 #l-detalhe .chave-live { width: 200px; }
 .coluna:has(#aj-live:not([hidden])), .coluna:has(#aj-gravar:not([hidden])) { max-width: 1080px; }
 .duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 0 16px; align-items: start; }
+/* Só para quem atualizou: marca a função que mudou, até a pessoa usar. */
+.novo { flex: none; display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 99px; background: var(--roxo); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; vertical-align: 1px; } .novo[hidden] { display: none; }
+h2.com .novo, .linha-aj > .novo { margin: 0 10px 0 auto; }
 .cartao > h2.com { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 8px 0; } h2.com .bt { font-weight: 500; }
 .canal { display: grid; grid-template-columns: 16px 104px 1fr 46px 30px; align-items: center; gap: 12px; min-height: 54px; border-top: 1px solid var(--linha); }
 .canal > svg { color: var(--suave); } .canal b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .canal input[type=range] { display: block; width: 100%; } .canal .num { text-align: right; }
@@ -217,7 +220,8 @@ input[type=range]:disabled { opacity: .4; }
 .t-marca { width: 84px; height: 84px; stroke: none; filter: drop-shadow(0 10px 30px #8c40f080); }
 .t-linha { display: grid; gap: 14px; width: 430px; justify-items: center; } .t-linha kbd { padding: 12px 20px; border-radius: 10px; font-size: 19px; color: #fff; background: #302e39; box-shadow: 0 4px 0 #1b1a21, 0 0 0 1px var(--borda); }
 .t-fita { position: relative; width: 100%; height: 44px; border-radius: 9px; background: repeating-linear-gradient(90deg, #2a2833 0 34px, #201f27 34px 36px); overflow: hidden; } .t-fita i { position: absolute; inset: 0 0 0 52%; border-radius: 9px; background: #8c40f05e; box-shadow: inset 0 0 0 2px #b98bff; } .t-fita span { position: absolute; left: 76%; top: 50%; transform: translate(-50%, -50%); font-weight: 650; white-space: nowrap; }
-.t-sons { display: grid; gap: 13px; width: 330px; } .t-sons div { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 14px; } .t-sons svg { width: 20px; height: 20px; color: #c39bff; } .t-sons i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--roxo), #c39bff); } .t-sons .nao { opacity: .35; } .t-sons .nao i { background: #474653; }
+.t-sons { display: grid; gap: 13px; width: 330px; } .t-sons div { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 14px; } .t-sons svg { width: 20px; height: 20px; color: #c39bff; } .t-sons i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--roxo), #c39bff); } .t-sons .nao { opacity: .35; } .t-sons.mesa div { grid-template-columns: 20px 96px 1fr 40px; } .t-sons.mesa { width: 400px; gap: 15px; } .t-sons.mesa span { font-weight: 600; } .t-sons.mesa .num { font-weight: 500; text-align: right; color: var(--suave); }
+.t-sons .nao i { background: #474653; }
 .t-rec { display: flex; align-items: center; gap: 18px; padding: 20px 26px; border-radius: 16px; background: #17161dcc; box-shadow: inset 0 0 0 1px var(--borda); font-size: 30px; font-weight: 650; } .t-rec i { width: 20px; height: 20px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 7px #ff6b6b2e; }
 .t-canais { display: grid; justify-items: center; gap: 16px; } .t-canais > b { padding: 8px 18px; border-radius: 9px; background: #b3323f; font-size: 16px; } .t-canais div { display: flex; gap: 10px; } .t-canais span { padding: 9px 20px; border-radius: 10px; background: #17161dcc; box-shadow: inset 0 0 0 1px var(--borda); font-weight: 600; }
 .t-corte { display: grid; gap: 16px; justify-items: center; width: 430px; } .t-corte .t-fita i { inset: 0 24% 0 22%; } .t-corte .t-fita span { left: 49%; } .t-corte .t-fita { background: repeating-linear-gradient(90deg, #24222c 0 34px, #1b1a21 34px 36px); } .t-corte > div:last-child { display: flex; align-items: center; gap: 12px; color: var(--medio); font-weight: 600; } .t-corte svg { width: 24px; height: 24px; color: #c39bff; }
@@ -452,7 +456,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
           </div>
           <div id="aj-audio" data-aj>
             <h1>Áudio</h1><p class="sub">O que entra nos clipes. Cada som também fica guardado em uma faixa própria. Os sons da gravação e da live são escolhidos no Mixer de cada uma.</p>
-            <div class="cartao"><h2>Sons dos clipes</h2><div id="g-sons"></div></div>
+            <div class="cartao"><h2 data-novo="1.7.0 sons-clipe" data-dica="Agora dá para separar cada jogo, microfone e navegador">Sons dos clipes</h2><div id="g-sons"></div></div>
             <div class="cartao"><h2>Microfone principal, para clipes, gravação e live</h2>
               <div class="linha-aj"><div><b>Dispositivo</b></div><select id="g-mic" aria-label="Microfone"></select></div>
               <div class="linha-aj"><div><b>Volume</b></div><input type="range" id="g-volume" aria-label="Volume do microfone" min="0" max="200" step="5"><span class="valor num" id="g-volume-v"></span></div>
@@ -494,7 +498,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               <div class="previa" id="r-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da gravação" role="img"></canvas><p id="r-tela-d"></p><span id="r-selo" hidden></span></div>
               <div class="linha-aj"><div><b id="r-t" class="num"></b><span class="sub" id="r-d" role="status"></span></div><button class="bt" id="r-botao"></button></div>
             </div>
-            <div class="cartao" id="r-mixer"><h2 class="com">Mixer<button class="bt" data-sons="gravacao" aria-expanded="false">Escolher os sons</button></h2>
+            <div class="cartao" id="r-mixer"><h2 class="com">Mixer<button class="bt" data-novo="1.7.0 sons-gravacao" data-dica="Agora dá para separar cada jogo, microfone e navegador" data-sons="gravacao" aria-expanded="false">Escolher os sons</button></h2>
               <div class="caixa-aj" id="r-sons" hidden></div>
               <div id="r-canais"></div>
               <div class="canal soma"><svg><use href="#i-camera"/></svg><div><b>Na gravação</b><span class="sub">Tudo junto</span></div><div class="nivel" data-nivel=""><i></i></div><span></span><span></span></div>
@@ -528,7 +532,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               </div>
               <div id="f-lista"></div>
             </div>
-            <div class="cartao"><h2 class="com">Mixer<button class="bt" data-sons="live" aria-expanded="false">Escolher os sons</button></h2>
+            <div class="cartao"><h2 class="com">Mixer<button class="bt" data-novo="1.7.0 sons-live" data-dica="Agora dá para separar cada jogo, microfone e navegador" data-sons="live" aria-expanded="false">Escolher os sons</button></h2>
               <div class="caixa-aj" id="l-sons" hidden></div>
               <div id="l-canais"></div>
               <div class="canal soma"><svg><use href="#i-live"/></svg><div><b>Na live</b><span class="sub">Tudo junto</span></div><div class="nivel" data-nivel=""><i></i></div><span></span><span></span></div>
@@ -565,7 +569,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
           <div id="aj-inicio" data-aj>
             <h1>Inicialização</h1><p class="sub">Fechar no X não desliga os clipes: o AfterClutch continua perto do relógio. Para fechar de vez, clique com o botão direito no ícone.</p>
             <div class="cartao"><div class="linha-aj"><div><b>Abrir com o Windows</b><span class="sub">Começa escondido, pronto para quando você abrir um jogo</span></div><button class="chave" role="switch" id="g-windows" aria-label="Abrir o AfterClutch com o Windows"></button></div>
-              <div class="linha-aj"><div><b>Tutorial</b><span class="sub">O que o AfterClutch faz e por onde começar, em seis passos</span></div><button class="bt" id="t-ver">Ver o tutorial</button></div></div>
+              <div class="linha-aj"><div><b>Tutorial</b><span class="sub">O que o AfterClutch faz e por onde começar, em sete passos</span></div><button class="bt" id="t-ver" data-novo="1.7.0 tutorial">Ver o tutorial</button></div></div>
             <div class="cartao"><h2>Versão</h2>
               <div class="linha-aj"><div><b id="v-atual">AfterClutch</b><span class="sub" id="v-estado"></span></div><button class="bt" id="v-botao">Procurar atualização</button></div>
               <div class="linha-aj"><div><b>O que há de novo</b><span class="sub">As mudanças desta versão e das anteriores</span></div><button class="bt" id="v-novidades">Ver novidades</button></div>
@@ -1270,6 +1274,7 @@ function ir(nova) {
   if (corte && tela !== 'editor') antesDoCorte = tela.startsWith('aj-') ? 'clipes' : tela;
   if (!corte && tocando) tocar(false);
   if (nova !== tela && escolhendo) selecionar(false);
+  if (nova !== tela) jaViu(etiquetas.filter(e => e.pagina === tela).map(e => e.nome));
   tela = nova; ouvindo = ''; fecharMenu();
   $('editor').hidden = !corte; $('app').hidden = corte;
   if (corte) return pedir();
@@ -1752,6 +1757,13 @@ setTimeout(olharVersao, 3000); setInterval(olharVersao, 6 * 3600e3); telaVersao(
 // ---------- o que há de novo ----------
 // Aparece uma vez depois de atualizar. A cada versão, escreva aqui o que mudou, da mais nova para a mais antiga.
 const NOVIDADES = [
+  { v: '1.7.0', itens: [
+    ['som', 'Um som para cada', 'Dois navegadores, dois jogos ou dois microfones? Escolha um por um. Na gravação e na live, em Mixer > Escolher os sons, com volume próprio; nos clipes, em Áudio.'],
+    ['ajustes', 'Ajustes separados', 'Clipes, gravação e live têm cada um a sua imagem, qualidade, sons e webcam. Mexer em um não muda nem interrompe os outros.'],
+    ['gravar', 'A gravação começa no clique', 'O vídeo gravado não traz mais nada de antes de você começar.'],
+    ['certo', 'Clipe da pasta com som', 'Os clipes novos tocam com todos os sons no player do Windows, mesmo sem exportar.'],
+    ['janela', 'Tutorial', 'Um passo a passo do que o programa faz. Veja em Configurações > Inicialização.'],
+  ] },
   { v: '1.6.0', itens: [
     ['gravar', 'Gravador de vídeo', 'Grave um vídeo normal, do começo ao fim e sem limite de tempo. Fica em Configurações > Gravar vídeo e só pesa enquanto grava.'],
     ['janela', 'Escolha o que aparece', 'Troque entre o jogo, a tela inteira e uma janela só, sem parar a gravação nem a live.'],
@@ -1810,6 +1822,21 @@ $('no-fim').onclick = () => $('novidades').close();
 $('novidades').addEventListener('close', () => mandar('novidades_vistas'));
 $('v-novidades').onclick = () => abrirNovidades();
 
+// ---------- etiqueta "Novo" ----------
+// Só para quem atualizou. Para marcar uma função, ponha `data-novo="versão nome"` no botão dela (some no clique) ou no
+// título do cartão (some ao sair da página). `data-dica` é o texto de quem para o mouse em cima.
+let novos = new Set(JSON.parse(localStorage.novos || '[]'));
+const etiquetas = [...document.querySelectorAll('[data-novo]')].map(e => {
+  const [v, nome] = e.dataset.novo.split(' '), noBotao = e.matches('button'), s = document.createElement('span');
+  s.className = 'novo'; s.textContent = 'Novo'; s.title = e.dataset.dica || '';
+  if (noBotao) { e.before(s); e.addEventListener('click', () => jaViu([nome])); } else e.append(s);
+  return { v, nome, s, pagina: noBotao ? '' : e.closest('[data-aj]').id };
+});
+function telaNovos() { localStorage.novos = JSON.stringify([...novos]); for (const e of etiquetas) e.s.hidden = !novos.has(e.nome); }
+function jaViu(nomes) { for (const n of nomes) novos.delete(n); telaNovos(); }
+function marcarNovos(desde) { for (const e of etiquetas) if (maisNova(e.v, desde)) novos.add(e.nome); telaNovos(); }
+telaNovos();
+
 // ---------- tutorial ----------
 // Abre sozinho só quando ainda não existe nenhum ajuste salvo. Ao fechar, os ajustes são gravados e ele não volta.
 const fitaTempo = () => `<div class="t-fita"><i></i><span>${porExtenso(grav.segundos)}</span></div>`;
@@ -1823,6 +1850,8 @@ const PASSOS = [
   { cena: () => `<div class="t-sons">${[['jogo', 'jogo', 92], ['discord', 'discord', 64], ['microfone', 'mic', 78]].map(([k, i, l]) => `<div class="${grav[k] ? '' : 'nao'}"><svg><use href="#i-${i}"/></svg><i style="width:${l}%"></i></div>`).join('')}</div>`,
     t: 'Escolha o que se ouve no clipe', x: 'O som do jogo entra sempre que ele está aberto. Cada som fica em uma faixa própria, então dá para tirar um deles depois, na hora de editar.',
     extra: () => [chaveTutorial('mic', 'Meu microfone', 'A sua voz. Em Áudio, dá para abrir só enquanto segura uma tecla', 'microfone'), chaveTutorial('discord', 'Discord', 'A voz dos seus amigos', 'discord')] },
+  { cena: () => `<div class="t-sons mesa">${[['globo', 'Brave', 80], ['globo', 'Opera', 0], ['jogo', 'RedM', 100], ['mic', 'Microfone', 65]].map(([i, n, v]) => `<div class="${v ? '' : 'nao'}"><svg><use href="#i-${i}"/></svg><span>${n}</span><i style="width:${v || 100}%"></i><span class="num">${v ? v + '%' : 'Mudo'}</span></div>`).join('')}</div>`,
+    t: 'Separe cada som', x: 'Com dois navegadores, dois jogos ou dois microfones, você escolhe um por um, cada um com a própria faixa. Nos clipes, isso fica em Áudio. Na gravação e na live, em “Escolher os sons”, no Mixer, que também tem o volume e o mudo de cada um.' },
   { cena: () => '<div class="t-rec"><i></i><span class="num">01:24:08</span></div>',
     t: 'Para a partida inteira, grave um vídeo', x: 'Em “Gravar vídeo”, você começa e para quando quiser, sem limite de tempo. Dá para mostrar o jogo, a tela inteira ou uma janela só. O vídeo começa no seu clique, e mexer nos clipes ou na live não interrompe a gravação.' },
   { cena: () => '<div class="t-canais"><b>Ao vivo</b><div><span>Twitch</span><span>Kick</span><span>YouTube</span></div></div>',
@@ -2708,7 +2737,7 @@ function receber(m) {
     $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...microfones.map(x => new Option(x.nome, x.id)));
     telaGravador();
   } else if (m.tipo.startsWith('live') || m.tipo.startsWith('fonte') || m.tipo === 'niveis') { chegouLive(m);
-  } else if (m.tipo === 'novidades') { if (!$('novidades').open && !$('tutorial').open) abrirNovidades(m.desde);
+  } else if (m.tipo === 'novidades') { marcarNovos(m.desde); if (!$('novidades').open && !$('tutorial').open) abrirNovidades(m.desde);
   } else if (m.tipo === 'versao') {
     if (m.erro) mudarVersao({ atual: m.atual, passo: versao.nova ? 'nova' : '', nota: 'Não consegui consultar agora. Confira a internet e tente de novo.' });
     else mudarVersao({ atual: m.atual, nova: m.nova || '', passo: m.nova ? m.pronta ? 'pronta' : 'nova' : '', nota: m.nova ? '' : 'Você já tem a versão mais recente' });
