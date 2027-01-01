@@ -59,6 +59,8 @@ pub struct MonitorInfo {
 
 struct Monitor {
     adapter: IDXGIAdapter1,
+    /// A posição da tela na placa dela.
+    posicao: u32,
     output: IDXGIOutput1,
 }
 
@@ -70,7 +72,7 @@ fn monitors() -> Result<Vec<Monitor>> {
         while let Ok(adapter) = factory.EnumAdapters1(a) {
             let mut o = 0;
             while let Ok(output) = adapter.EnumOutputs(o) {
-                out.push(Monitor { adapter: adapter.clone(), output: output.cast()? });
+                out.push(Monitor { adapter: adapter.clone(), posicao: o, output: output.cast()? });
                 o += 1;
             }
             a += 1;
@@ -286,6 +288,13 @@ impl Converter {
         }
     }
 
+    /// A saída é uma imagem comum, e não de vídeo.
+    fn em_rgb(&self) {
+        if let Ok(c) = self.video_context.cast::<ID3D11VideoContext1>() {
+            unsafe { c.VideoProcessorSetOutputColorSpace1(&self.processor, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709) };
+        }
+    }
+
     /// Desenha neste pedaço e pinta o resto de preto.
     fn encaixar(&self, r: &RECT) {
         unsafe { self.video_context.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(r)) };
@@ -326,6 +335,11 @@ pub fn texture(
     bind: D3D11_BIND_FLAG,
 ) -> Result<ID3D11Texture2D> {
     texture_with(device, w, h, format, bind, 0)
+}
+
+/// Uma imagem que outra conexão com a placa pode abrir.
+pub fn dividida(device: &ID3D11Device, w: u32, h: u32, format: DXGI_FORMAT) -> Result<ID3D11Texture2D> {
+    texture_with(device, w, h, format, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.0 as u32)
 }
 
 fn texture_with(
@@ -837,7 +851,7 @@ fn duplicate(output: &IDXGIOutput1, device: &ID3D11Device) -> Result<IDXGIOutput
 
 /// Small pool of encoder input surfaces so the encoder can hold on to a few
 /// frames while we keep converting new ones.
-const POOL: usize = 8;
+const POOL: usize = 14;
 /// Quantos quadros da live podem esperar pelo codificador. Bem menos que o rodízio, para nenhum ser redesenhado antes.
 const ESPERA: usize = 3;
 
@@ -853,17 +867,31 @@ struct Tela {
     placa: LUID,
     output: IDXGIOutput1,
     tamanho: (u32, u32),
+    posicao: u32,
     copias: Mutex<Copias>,
 }
 
 struct Copias {
     dupl: Option<IDXGIOutputDuplication>,
+    /// A captura da AMD, que pesa bem menos no jogo. Com ela aberta, a do Windows fica fechada: aberta, já custa FPS.
+    amd: Option<crate::amd::Direta>,
+    amd_falhas: u8,
+    amd_tentou: i64,
+    traducao: Option<Traducao>,
     tentou: i64,
     buscou: i64,
     mouse: Option<(i32, i32)>,
     leitores: Vec<Weak<Leitor>>,
     /// A tela mudou de tamanho ou a placa falhou: todos recomeçam, com outra.
     acabou: bool,
+}
+
+/// A captura da AMD entrega a imagem como o jogo a desenhou, e alguns usam outra ordem ou mais bits por cor.
+struct Traducao {
+    formato: DXGI_FORMAT,
+    meio: ID3D11Texture2D,
+    conversor: Converter,
+    para: Vec<usize>,
 }
 
 /// A imagem de um dos três. Cada um diz quando a tela serve para ele.
@@ -894,19 +922,19 @@ impl Tela {
                 return Ok(t);
             }
             // A nova só abre com a antiga fechada.
-            (c.dupl, c.acabou) = (None, true);
+            (c.dupl, c.amd, c.acabou) = (None, None, true);
         }
         let mut list = monitors()?;
         if list.is_empty() {
             return Err(windows::core::Error::new(E_ACCESSDENIED, "no monitors found"));
         }
-        let Monitor { adapter, output } = list.swap_remove(monitor.min(list.len() - 1));
+        let Monitor { adapter, posicao, output } = list.swap_remove(monitor.min(list.len() - 1));
         let placa: LUID = unsafe { adapter.GetDesc1()?.AdapterLuid };
         let (device, context) = criar(&adapter)?;
         let dupl = duplicate(&output, &device)?;
         let m = unsafe { dupl.GetDesc() }.ModeDesc;
-        let copias = Copias { dupl: Some(dupl), tentou: clock::now(), buscou: 0, mouse: None, leitores: Vec::new(), acabou: false };
-        let t = Arc::new(Self { device, context, placa, output, tamanho: (m.Width, m.Height), copias: Mutex::new(copias) });
+        let copias = Copias { dupl: Some(dupl), amd: None, amd_falhas: 0, amd_tentou: 0, traducao: None, tentou: clock::now(), buscou: 0, mouse: None, leitores: Vec::new(), acabou: false };
+        let t = Arc::new(Self { device, context, placa, output, tamanho: (m.Width, m.Height), posicao, copias: Mutex::new(copias) });
         *atual = Arc::downgrade(&t);
         Ok(t)
     }
@@ -931,6 +959,9 @@ impl Tela {
             return Ok(true);
         }
         c.buscou = agora;
+        if self.pela_amd(&mut c, agora) {
+            return Ok(!c.acabou);
+        }
         let Some(d) = c.dupl.clone() else {
             if agora - c.tentou > SECOND / 4 {
                 c.tentou = agora;
@@ -982,6 +1013,101 @@ impl Tela {
         Ok(true)
     }
 
+    /// O jogo ocupando a tela vem pela captura da AMD. Falso: este quadro é do Windows, que também diz onde está o mouse
+    /// de quem grava a tela inteira.
+    fn pela_amd(&self, c: &mut Copias, agora: i64) -> bool {
+        let quer = |n: u8| c.leitores.iter().filter_map(Weak::upgrade).any(|l| l.quer.load(Ordering::Relaxed) == n);
+        if quer(SEMPRE) || c.amd_falhas >= 3 || !crate::amd::pode(&self.device, "captura") {
+            (c.amd, c.traducao) = (None, None);
+            return false;
+        }
+        let servem: Vec<_> = c.leitores.iter().filter_map(Weak::upgrade).filter(|l| l.serve()).collect();
+        if servem.is_empty() {
+            // Ninguém olha para a tela agora.
+            c.dupl = None;
+            return true;
+        }
+        if c.amd.is_none() {
+            if agora - c.amd_tentou < SECOND {
+                return false;
+            }
+            c.amd_tentou = agora;
+            // Em HDR, só o Windows sabe passar a imagem para as cores de um vídeo comum.
+            let hdr = self.output.cast::<IDXGIOutput6>().and_then(|o| unsafe { o.GetDesc1() }).is_ok_and(|d| d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+            if hdr {
+                log!("video: tela em HDR, a captura da AMD fica de fora");
+                c.amd_falhas = 3;
+                return false;
+            }
+            c.dupl = None;
+            match crate::amd::Direta::abrir(&self.device, self.posicao) {
+                Ok(a) => {
+                    log!("video: captura da AMD aberta");
+                    c.amd = Some(a);
+                }
+                Err(e) => {
+                    log!("video: a captura da AMD nao abriu: {e}");
+                    c.amd_falhas += 1;
+                    return false;
+                }
+            }
+        }
+        let (mut medida, mut serve) = (self.tamanho, true);
+        let traducao = &mut c.traducao;
+        let r = c.amd.as_mut().unwrap().ler(&self.device, |t| {
+            let mut d = D3D11_TEXTURE2D_DESC::default();
+            unsafe { t.GetDesc(&mut d) };
+            medida = (d.Width, d.Height);
+            if medida != self.tamanho {
+                return Ok(());
+            }
+            let formato = match d.Format {
+                DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => None,
+                DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => Some(DXGI_FORMAT_R8G8B8A8_UNORM),
+                DXGI_FORMAT_R10G10B10A2_UNORM => Some(DXGI_FORMAT_R10G10B10A2_UNORM),
+                f => {
+                    serve = false;
+                    return Err(windows::core::Error::new(E_ACCESSDENIED, format!("formato {}", f.0)));
+                }
+            };
+            if let Some(f) = formato {
+                self.traduzir(traducao, f, &servem, t).inspect_err(|_| serve = false)?;
+            }
+            for l in &servem {
+                if formato.is_none() {
+                    unsafe { self.context.CopyResource(&l.imagem, t) };
+                }
+                l.copiada.store(clock::now(), Ordering::Relaxed);
+                l.falta.store(false, Ordering::Relaxed);
+            }
+            Ok(())
+        });
+        if medida != self.tamanho {
+            (c.amd, c.acabou) = (None, true);
+        } else if let Err(e) = r {
+            log!("video: a captura da AMD parou: {e}");
+            (c.amd, c.traducao) = (None, None);
+            c.amd_falhas = if serve { c.amd_falhas + 1 } else { 3 };
+            return false;
+        }
+        true
+    }
+
+    fn traduzir(&self, atual: &mut Option<Traducao>, formato: DXGI_FORMAT, para: &[Arc<Leitor>], t: &ID3D11Texture2D) -> Result<()> {
+        let quem = || para.iter().map(|l| l.imagem.as_raw() as usize);
+        if atual.as_ref().is_none_or(|a| a.formato != formato || !a.para.iter().copied().eq(quem())) {
+            log!("video: o jogo desenha no formato {}", formato.0);
+            let meio = texture(&self.device, self.tamanho.0, self.tamanho.1, formato, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
+            let saidas: Vec<_> = para.iter().map(|l| l.imagem.clone()).collect();
+            let conversor = Converter::new(&self.device, &self.context, &[&meio], self.tamanho, &saidas, self.tamanho, 60, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
+            conversor.em_rgb();
+            *atual = Some(Traducao { formato, meio, conversor, para: quem().collect() });
+        }
+        let a = atual.as_ref().unwrap();
+        unsafe { self.context.CopyResource(&a.meio, t) };
+        (0..para.len()).try_for_each(|i| a.conversor.convert(0, i))
+    }
+
     fn mouse(&self) -> Option<(i32, i32)> {
         self.copias.lock().mouse
     }
@@ -1023,6 +1149,7 @@ pub fn run(cfg: VideoConfig, ring: Option<Arc<Mutex<Ring>>>, stop: Arc<AtomicBoo
             Ok(Session::ModeChanged) => log!("video: display mode changed, restarting"),
             Err(e) => {
                 log!("video: session ended: {e}");
+                crate::amd::parou(&e);
                 *status.lock() = format!("Video error: {}", e.message());
                 // Back off a bit so a persistent failure doesn't spin.
                 for _ in 0..20 {
@@ -1041,7 +1168,7 @@ enum Session {
     ModeChanged,
 }
 
-fn criar(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+pub fn criar(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let mut device = None;
     let mut context = None;
     unsafe {

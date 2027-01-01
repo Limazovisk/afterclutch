@@ -27,7 +27,14 @@ pub struct EncoderSettings {
     pub firme: bool,
 }
 
+/// O codificador da placa: o da AMD direto, quando dá, ou o que o Windows oferece.
 pub struct H264Encoder {
+    amd: Option<crate::amd::Codificador>,
+    windows: Option<DoWindows>,
+    pub name: String,
+}
+
+struct DoWindows {
     mft: IMFTransform,
     events: IMFMediaEventGenerator,
     _device_manager: IMFDXGIDeviceManager,
@@ -37,7 +44,6 @@ pub struct H264Encoder {
     need_input: u32,
     provides_samples: bool,
     output_size: u32,
-    pub name: String,
 }
 
 pub fn pack(hi: u32, lo: u32) -> u64 {
@@ -114,6 +120,16 @@ fn set_codec_api(codec: &ICodecAPI, s: &EncoderSettings, verbose: bool) {
 
 impl H264Encoder {
     pub fn new(device: &ID3D11Device, adapter: LUID, s: &EncoderSettings) -> Result<Self> {
+        // A live fica com o do Windows, que segura a taxa como as plataformas pedem.
+        if !s.firme && crate::amd::pode(device, "codificador") {
+            match crate::amd::Codificador::abrir(device, s) {
+                Ok(c) => {
+                    log!("encoder: using AMD AMF");
+                    return Ok(Self { amd: Some(c), windows: None, name: "AMD AMF".into() });
+                }
+                Err(e) => log!("encoder: AMD AMF failed: {e}"),
+            }
+        }
         let candidates = find_encoders(adapter)?;
         if candidates.is_empty() {
             return Err(windows::core::Error::new(
@@ -124,10 +140,10 @@ impl H264Encoder {
         let mut last_err = None;
         for activate in candidates {
             let name = friendly_name(&activate);
-            match Self::open(&activate, device, s, name.clone()) {
-                Ok(enc) => {
+            match DoWindows::open(&activate, device, s) {
+                Ok(w) => {
                     log!("encoder: using {name}");
-                    return Ok(enc);
+                    return Ok(Self { amd: None, windows: Some(w), name });
                 }
                 Err(e) => {
                     log!("encoder: {name} failed: {e}");
@@ -139,7 +155,39 @@ impl H264Encoder {
         Err(last_err.unwrap())
     }
 
-    fn open(activate: &IMFActivate, device: &ID3D11Device, s: &EncoderSettings, name: String) -> Result<Self> {
+    /// Entrega o que ficou pronto, sem esperar.
+    pub fn poll(&mut self, on_packet: &mut impl FnMut(Packet), on_seq_header: &mut impl FnMut(Vec<u8>)) -> Result<()> {
+        match (&mut self.amd, &mut self.windows) {
+            (Some(a), _) => a.ler(|pts, key, data| on_packet(Packet { pts, key, data: data.to_vec() })),
+            (_, Some(w)) => w.poll(on_packet, on_seq_header),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn wants_input(&self) -> bool {
+        self.amd.as_ref().map_or_else(|| self.windows.as_ref().is_some_and(|w| w.need_input > 0), crate::amd::Codificador::cabe)
+    }
+
+    pub fn submit(&mut self, texture: &ID3D11Texture2D, pts: i64, duration: i64) -> Result<()> {
+        match (&mut self.amd, &mut self.windows) {
+            (Some(a), _) => {
+                if !a.enviar(texture, pts, duration)? {
+                    log!("encoder: full, a frame was left out");
+                }
+                Ok(())
+            }
+            (_, Some(w)) => w.submit(texture, pts, duration),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn sequence_header(&self) -> Option<Vec<u8>> {
+        self.amd.as_ref().map_or_else(|| self.windows.as_ref().and_then(DoWindows::sequence_header), crate::amd::Codificador::cabecalho)
+    }
+}
+
+impl DoWindows {
+    fn open(activate: &IMFActivate, device: &ID3D11Device, s: &EncoderSettings) -> Result<Self> {
         unsafe {
             let mft: IMFTransform = activate.ActivateObject()?;
             let attrs = mft.GetAttributes()?;
@@ -211,7 +259,6 @@ impl H264Encoder {
                 need_input: 0,
                 provides_samples,
                 output_size: info.cbSize,
-                name,
             })
         }
     }
@@ -232,10 +279,6 @@ impl H264Encoder {
                 self.pull_output(on_packet, on_seq_header)?;
             }
         }
-    }
-
-    pub fn wants_input(&self) -> bool {
-        self.need_input > 0
     }
 
     pub fn submit(&mut self, texture: &ID3D11Texture2D, pts: i64, duration: i64) -> Result<()> {
@@ -321,7 +364,7 @@ fn sequence_header(t: &IMFMediaType) -> Option<Vec<u8>> {
     }
 }
 
-impl Drop for H264Encoder {
+impl Drop for DoWindows {
     fn drop(&mut self) {
         unsafe {
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);

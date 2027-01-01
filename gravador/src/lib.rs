@@ -11,6 +11,7 @@ macro_rules! log {
 }
 
 mod ajustes;
+mod amd;
 #[allow(dead_code)]
 mod audio;
 mod camera;
