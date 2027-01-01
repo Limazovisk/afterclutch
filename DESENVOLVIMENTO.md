@@ -16,7 +16,11 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   (1080p a 360p) depende da duração; se passar do limite, tenta de novo menor.
 
 ## Transmissão (Twitch, Kick e YouTube)
-- `Plataforma` (`live.rs`) guarda o que muda de uma para outra: servidor, taxa e painel. Vai para uma por vez.
+- `Plataforma` (`live.rs`) guarda o que muda de uma para outra: servidor, taxa e painel.
+- **Vários canais juntos:** a placa comprime uma imagem só, e cada canal é uma `Saida`, com fila, conexão, religação e números próprios. Um que cai, demora ou recusa
+  não mexe nos outros, e a live acaba junto com o último. `juntar` põe um canal no meio da live (ou de novo um que saiu), `tirar` tira só ele.
+  A taxa é a mesma para todos: a menor recomendada entre os escolhidos. Na tela, a escolha para mais de um canal fica em `live_taxas.varios`, e os ligados, em `live_plataformas`.
+- Ensaio só com a Twitch sozinha: com outro canal junto, todos aparecem ao vivo.
 - **Mixer** (`mixer.rs`): cada som tem volume e mudo só para a live, em rampa curta, por cima da mesma captura do clipe. O clipe não muda. Os níveis só são medidos enquanto a página pergunta. Na tela, o volume vale na hora e o arquivo é gravado 250 ms depois da última mudança, porque cada comando roda na própria linha e gravações seguidas podem terminar fora de ordem.
 - A taxa é escolhida por plataforma (`live_taxas`, em kbps; zero é a recomendada). Acima do que a plataforma pede, a página avisa, mas deixa.
 - Só a Twitch tem ensaio e teste de conexão. Nas outras, `destino` não devolve nada para um ensaio: pedir um nunca põe o canal no ar.
@@ -32,9 +36,12 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - `gravador/src/rtmp.rs`: o envio (RTMP), escrito aqui. `gravador/src/tls.rs`: a criptografia e a conferência do certificado, feitas pelo Windows (SChannel).
   O FFmpeg não participa: na linha de comando dele, qualquer programa do PC leria a chave.
 - `gravador/src/chave.rs`: cada chave fica em um arquivo (`transmissao.chave`, `transmissao-kick.chave`, `transmissao-youtube.chave`), protegida pelo Windows (DPAPI). Ela nunca volta para a tela nem entra em registro.
+- Prévia (`gravador/src/previa.rs`): a página Transmitir pede `/aovivo`, e a placa de vídeo encolhe para 360p a mesma textura que vai para o codificador. Vai em NV12 e a
+  própria tela desenha (`VideoFrame`), sem conversão. Um segundo sem pedido e tudo é solto: outra página, janela minimizada ou coberta (`coberta`, em `main.rs`) não custam nada.
+  Antes da live, mostra o que iria ao ar; durante ela, só o que está indo, com a "Já volto". `CORTA_COBERTA=1` liga a regra da janela coberta nos testes com `CORTA_FORA`.
 - O teste (`testar_live`) envia uma imagem inventada e um tom por 20 s, com `?bandwidthtest=true`: a Twitch recebe, mas o canal não aparece ao vivo.
 - Só na compilação de teste, `CORTA_LIVE=rtmp://127.0.0.1:<porta>/<app>/<nome>` (ou `rtmps://`) troca a Twitch por um servidor neste PC.
-  Outro endereço é ignorado. `CORTA_LIVE_ALTURA`: 1080 ou 720.
+  Três endereços separados por `;` valem para Twitch, Kick e YouTube, nessa ordem. Outro endereço é ignorado. `CORTA_LIVE_ALTURA`: 1080 ou 720.
 - Com `CORTA_FORA`, a live só fala com `CORTA_LIVE`: um teste por script nunca põe um canal no ar. A pasta de dados também é outra (`AfterClutch-roteiro`).
 - `CORTA_FRENTE=<arquivo>` com "frente", "atras" ou "fechado" finge o jogo. `CORTA_VOZ=1` faz o som dos programas contar como voz, para testar o mudo.
 - A porta de controle da janela (9377) só abre com `CORTA_FORA`. Com uma pessoa colando a chave, ela fica fechada.

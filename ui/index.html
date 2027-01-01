@@ -156,6 +156,10 @@ option { background: var(--alto); color: var(--texto); }
 #l-cartao .bt.ao, #pergunta .bt.ao { background: var(--roxo); color: #fff; } #l-cartao .bt.ao:hover:enabled, #pergunta .bt.ao:hover { background: #9b55f7; } #l-cartao .bt.sai { background: #b3323f; color: #fff; } #l-cartao .bt.sai:hover:enabled { background: #c93d4b; }
 .andar { height: 4px; border-radius: 2px; background: #474653; overflow: hidden; margin: 0 0 14px; } .andar i { display: block; height: 100%; width: 0; background: var(--roxo); transition: width .25s linear; }
 #l-fim { display: block; padding: 0 0 14px; user-select: text; } #l-fim b { display: block; font-weight: 600; } #l-fim.bom b { color: #7fe0a8; } #l-fim.ruim b { color: #ffb0b0; }
+.linha-aj .sub.no-ar { color: #7fe0a8; } .linha-aj .sub.parou { color: #ffb0b0; }
+#l-plataformas > .linha-aj:first-child { border-top: 1px solid var(--linha); } #l-canais-d { padding-top: 0; } #l-plataformas { display: flow-root; }
+#l-detalhe { margin: 0 0 12px; padding: 0 14px; border-radius: 10px; background: #1b1a21; } #l-detalhe .linha-aj:first-child, #l-detalhe #l-com { border-top: 0; }
+#l-detalhe .chave-live { width: 200px; }
 .coluna:has(#aj-live:not([hidden])) { max-width: 1080px; }
 .duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 0 16px; align-items: start; }
 .cartao > h2.com { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 8px 0; } h2.com .bt { font-weight: 500; }
@@ -236,6 +240,8 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
 .quatro.fila { grid-template-columns: repeat(4, 56px); margin: 0; }
 .previa { position: relative; width: 100%; background: #0c0b10 center/cover; border-radius: 9px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--linha); }
 .previa p { position: absolute; inset: 0; display: grid; place-content: center; padding: 0 60px; text-align: center; font-weight: 600; background: #0c0b10b8; }
+#l-tela { aspect-ratio: 16/9; margin: 2px 0 6px; } #l-tela canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+#l-selo { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--texto); background: #0c0b10c4; } #l-selo.ar { background: #c8324a; color: #fff; }
 .previa .cam { overflow: visible; transition: opacity .15s; } .previa.parada .cam { opacity: .45; }
 .volume { display: flex; align-items: center; gap: 10px; }
 .volume input { flex: 1; min-width: 0; }
@@ -447,9 +453,10 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             <div class="cartao"><h2>Sua lista</h2><div id="g-jogos"></div></div>
           </div>
           <div id="aj-live" data-aj>
-            <h1>Transmitir</h1><p class="sub">Mostra o jogo na Twitch, no Kick ou no YouTube enquanto os clipes continuam funcionando.</p>
+            <h1>Transmitir</h1><p class="sub">Mostra o jogo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, enquanto os clipes continuam funcionando.</p>
             <div class="duas"><div>
             <div class="cartao" id="l-cartao"><h2>Ao vivo</h2>
+              <div class="previa" id="l-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da live" role="img"></canvas><p id="l-tela-d"></p><span id="l-selo" hidden></span></div>
               <div class="linha-aj"><div><b id="l-ar-t"></b><span class="sub" id="l-ar-d" role="status"></span></div><button class="bt" id="l-mudo" hidden></button><button class="bt" id="l-entrar"></button></div>
               <div class="linha-aj" id="l-linha-ensaio"><div><b>Ensaio</b><span class="sub" id="l-ensaio-d"></span></div><button class="chave" role="switch" id="l-ensaio" aria-label="Ensaio"></button></div>
             </div>
@@ -459,12 +466,17 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               <p class="nota" id="l-mixer-d" role="status"></p>
             </div>
             </div><div>
-            <div class="cartao"><h2>Canal</h2>
-              <div class="linha-aj"><div><b>Plataforma</b><span class="sub">Cada uma guarda a própria chave. A live vai para uma por vez.</span></div><select id="l-plataforma" aria-label="Plataforma da live"><option value="twitch">Twitch</option><option value="kick">Kick</option><option value="youtube">YouTube</option></select></div>
-              <div class="linha-aj" id="l-sem"><div><b>Chave de transmissão</b><span class="sub" id="l-sem-d"></span></div><button class="bt" id="l-onde"></button></div>
-              <div class="linha-aj" id="l-endereco"><div><b>Endereço do servidor</b><span class="sub">No painel do Kick, é o “Stream URL”. Troque só se o seu for diferente deste.</span></div><input type="text" class="chave-live" id="l-servidor" aria-label="Endereço do servidor do Kick" autocomplete="off" spellcheck="false"></div>
-              <div class="linha-aj" id="l-colar"><div><span class="sub" id="l-erro" role="alert">Cole com Ctrl+V. Ela não aparece na tela.</span></div><input type="password" class="chave-live" id="l-chave" aria-label="Chave de transmissão" placeholder="Cole a chave aqui" autocomplete="off" spellcheck="false"><button class="bt" id="l-guardar">Guardar</button></div>
-              <div class="linha-aj" id="l-com" hidden><div><b>Chave guardada</b><span class="sub">Protegida pelo Windows: só abre na sua conta, neste PC</span></div><button class="bt" id="l-apagar">Remover</button></div>
+            <div class="cartao"><h2>Canais</h2>
+              <p class="nota" id="l-canais-d"></p>
+              <div id="l-plataformas"></div>
+              <div id="l-detalhe" hidden>
+                <div class="linha-aj" id="l-sem"><div><b>Chave de transmissão</b><span class="sub" id="l-sem-d"></span></div><button class="bt" id="l-onde"></button></div>
+                <div class="linha-aj" id="l-endereco"><div><b>Endereço do servidor</b><span class="sub">No painel do Kick, é o “Stream URL”. Troque só se o seu for diferente deste.</span></div><input type="text" class="chave-live" id="l-servidor" aria-label="Endereço do servidor do Kick" autocomplete="off" spellcheck="false"></div>
+                <div class="linha-aj" id="l-colar"><div><span class="sub" id="l-erro" role="alert">Cole com Ctrl+V. Ela não aparece na tela.</span></div><input type="password" class="chave-live" id="l-chave" aria-label="Chave de transmissão" placeholder="Cole a chave aqui" autocomplete="off" spellcheck="false"><button class="bt" id="l-guardar">Guardar</button></div>
+                <div class="linha-aj" id="l-com" hidden><div><b>Chave guardada</b><span class="sub">Protegida pelo Windows: só abre na sua conta, neste PC</span></div><button class="bt" id="l-apagar">Remover</button></div>
+              </div>
+            </div>
+            <div class="cartao"><h2>Imagem</h2>
               <div class="linha-aj"><div><b>Qualidade</b><span class="sub" id="l-altura-d"></span></div><select id="l-altura" aria-label="Qualidade da live"><option value="1080">1080p, 60 quadros</option><option value="720">720p, 60 quadros</option></select></div>
               <div class="linha-aj"><div><b>Taxa de bits (bitrate)</b><span class="sub" id="l-taxa-d"></span></div><select id="l-taxa" aria-label="Taxa de bits da live"></select></div>
             </div>
@@ -1204,7 +1216,8 @@ window.fechar = () => {
 
 // ---------- transmitir ----------
 // A chave só vai da tela para o programa: ele a guarda e nunca a devolve.
-let live = { ar: null, chaves: {}, tem: false, testando: false, pct: 0, kbps: 0, fim: null };
+// `aberta`: o canal com a chave à mostra embaixo dele.
+let live = { ar: null, chaves: {}, aberta: '', testando: false, pct: 0, kbps: 0, fim: null };
 // Só a Twitch recebe a live sem mostrar o canal. Nas outras, entrar é aparecer.
 const PLATAFORMAS = {
   twitch: { nome: 'Twitch', a: 'a Twitch', na: 'na Twitch', da: 'da Twitch', taxa: [6000, 4500], teto: 6000, passou: 'Acima dos 6 que a Twitch recomenda: ela pode recusar a live, e quem tem internet fraca vê travando.', onde: 'Fica na Twitch, em Configurações, Transmissão.', formato: 'Ela começa com live_.',
@@ -1218,18 +1231,24 @@ const PLATAFORMAS = {
     entrar: 'A live aparece no seu canal com a visibilidade que está no YouTube Studio: pública, não listada ou privada. Confira lá antes.' },
 };
 const ENDERECO_KICK = 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app';
-const plat = () => PLATAFORMAS[grav.live_plataforma] ? grav.live_plataforma : 'twitch', P = () => PLATAFORMAS[plat()];
-const ensaia = () => plat() === 'twitch' && !!grav.live_ensaio;
-const recomendada = () => P().taxa[grav.live_altura > 720 ? 0 : 1];
-const escolhida = () => grav.live_taxas?.[plat()] || 0, taxaLive = () => escolhida() || recomendada();
+// Os canais escolhidos. Antes do multistream, era um só, em `live_plataforma`.
+const plats = () => Object.keys(PLATAFORMAS).filter(p => (grav.live_plataformas ?? [PLATAFORMAS[grav.live_plataforma] ? grav.live_plataforma : 'twitch']).includes(p));
+const lista_de = (ps, k) => new Intl.ListFormat('pt-BR').format(ps.map(p => PLATAFORMAS[p][k]));
+const ensaia = () => plats().join() === 'twitch' && !!grav.live_ensaio;
+// A mesma imagem vai para todos: vale a menor recomendada e o menor limite entre eles.
+const menor = f => Math.min(...(plats().length ? plats() : ['twitch']).map(p => f(PLATAFORMAS[p])));
+const recomendada = () => menor(p => p.taxa[grav.live_altura > 720 ? 0 : 1]);
+const qualTaxa = () => plats().length === 1 ? plats()[0] : 'varios';
+const escolhida = () => grav.live_taxas?.[qualTaxa()] || 0, taxaLive = () => escolhida() || recomendada();
+const estourou = () => plats().map(p => PLATAFORMAS[p]).filter(p => taxaLive() > p.teto).sort((a, b) => a.teto - b.teto)[0];
 const curto = k => (k / 1000).toLocaleString('pt-BR');
 const frase = t => t[0].toUpperCase() + t.slice(1);
 const megabits = k => (k / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const FINS = {
-  boa: f => ['bom', 'A conexão está boa', `O envio ficou em ${megabits(f.kbps)} megabits por segundo, a ${Math.round(f.fps)} quadros, sem atrasos.`],
+  boa: f => ['bom', 'A conexão está boa', `O envio ficou em ${megabits(f.kbps)} megabits por segundo, a ${Math.round(f.fps)} quadros, sem atrasos.${plats().length > 1 ? ` Este teste mede um canal só: para os ${plats().length} juntos, a sua internet precisa aguentar ${curto(taxaLive() * plats().length)}.` : ''}`],
   instavel: f => ['ruim', 'A conexão não acompanhou', `O envio ficou em ${megabits(f.kbps)} megabits por segundo, a ${Math.round(f.fps)} quadros. ${taxaLive() > recomendada() ? 'Diminua a taxa de bits.' : grav.live_altura > 720 ? 'Tente em 720p.' : 'Veja se há outro programa usando a internet e use cabo em vez de Wi-Fi.'}`],
-  recusada: () => ['ruim', `${frase(P().a)} não aceitou a chave`, `Copie a chave de novo ${P().na}, remova a atual e cole a nova.`],
-  rede: () => ['ruim', `Não consegui falar com ${P().a}`, 'Confira a internet e tente de novo.'],
+  recusada: () => ['ruim', 'A Twitch não aceitou a chave', 'Copie a chave de novo na Twitch, remova a atual e cole a nova.'],
+  rede: () => ['ruim', 'Não consegui falar com a Twitch', 'Confira a internet e tente de novo.'],
   caiu: () => ['ruim', 'A conexão caiu no meio do teste', 'Tente de novo. Se repetir, a internet está instável.'],
   placa: () => ['ruim', 'A placa de vídeo não começou o teste', 'Feche outros programas que gravam a tela e tente de novo.'],
   sem_chave: () => ['ruim', 'A chave não abriu', 'Ela foi guardada em outra conta ou outro PC. Remova e cole de novo.'],
@@ -1237,76 +1256,162 @@ const FINS = {
 const noAr = () => !!live.ar && live.ar.fase !== 'fim';
 const relogio = s => [s >= 3600 && Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].filter(x => x !== false).map((x, i) => i ? String(x).padStart(2, '0') : x).join(':');
 const PAROU = {
-  recusada: () => `${frase(P().a)} não aceitou a live. Copie a chave de novo ${P().na}, remova a atual e cole a nova.${taxaLive() > P().teto ? ' Se a chave está certa, volte a taxa de bits para a recomendada.' : ''}`,
-  rede: () => `Não consegui falar com ${P().a}. Confira a internet e tente de novo.`,
-  caiu: () => 'A internet caiu e não voltou em cinco minutos. A live foi encerrada.',
-  sem_chave: () => `Falta a chave ${P().da}. Se ela já estava guardada, remova e cole de novo.`,
-  sem_ensaio: () => `${P().ensaio} Nada foi enviado.`,
+  recusada: p => `${frase(p.a)} não aceitou a live. Copie a chave de novo ${p.na}, remova a atual e cole a nova.${taxaLive() > p.teto ? ' Se a chave está certa, volte a taxa de bits para a recomendada.' : ''}`,
+  rede: p => `Não consegui falar com ${p.a}. Confira a internet e tente de novo.`,
+  caiu: () => 'A conexão caiu e não voltou em cinco minutos.',
+  sem_chave: p => `Falta a chave ${p.da}. Se ela já estava guardada, remova e cole de novo.`,
+  sem_ensaio: p => `${p.ensaio} Nada foi enviado.`,
   ocupada: () => 'Espere o teste de conexão terminar.',
 };
+const porque = (p, motivo) => (PAROU[motivo] || PAROU.caiu)(PLATAFORMAS[p] || PLATAFORMAS.twitch);
+const saidaDe = p => live.ar?.saidas?.find(s => s.plataforma === p), noCanal = p => noAr() && !!saidaDe(p) && saidaDe(p).fase !== 'fim';
+const semChave = () => plats().filter(p => !live.chaves[p]);
 function telaAr() {
-  telaMixer();
-  const a = live.ar, on = noAr(), ensaio = live.ensaiando, fase = a?.fase;
-  const oQue = { conectando: 'Conectando…', religando: 'A conexão caiu. Tentando voltar…', no_ar: ensaio ? 'Ensaio em andamento' : `Você está ao vivo ${P().na}` }[fase];
-  $('l-ar-t').textContent = on ? oQue : fase === 'fim' && a.motivo ? 'A live não continuou' : ensaia() ? 'Pronto para ensaiar' : `Pronto para entrar ao vivo ${P().na}`;
-  $('l-ar-d').textContent = fase === 'no_ar' ? `${relogio(a.segundos)} · mostrando ${a.volto ? 'a tela “Já volto”' : 'o jogo'}${a.kbps ? ` · ${megabits(a.kbps)} megabits por segundo` : ''}${a.mudo ? ' · microfone silenciado' : ''}`
+  telaMixer(); telaPreviaLive(); verTela();
+  const a = live.ar, on = noAr(), ensaio = live.ensaiando, fase = a?.fase, ps = plats(), falta = semChave();
+  const s = a?.saidas || [], vivos = s.filter(x => x.fase === 'no_ar').map(x => x.plataforma), fora = s.filter(x => x.fase === 'fim' && x.motivo || x.fase === 'religando').map(x => x.plataforma);
+  const oQue = { conectando: 'Conectando…', religando: 'A conexão caiu. Tentando voltar…', no_ar: ensaio ? 'Ensaio em andamento' : `Você está ao vivo ${lista_de(vivos, 'na')}` }[fase];
+  $('l-ar-t').textContent = on ? oQue : fase === 'fim' && a.motivo ? 'A live não continuou' : ensaia() ? 'Pronto para ensaiar' : ps.length ? `Pronto para entrar ao vivo ${lista_de(ps, 'na')}` : 'Escolha onde transmitir';
+  $('l-ar-d').textContent = fase === 'no_ar' ? `${relogio(a.segundos)} · mostrando ${a.volto ? 'a tela “Já volto”' : 'o jogo'}${a.kbps ? ` · ${megabits(a.kbps)} megabits por segundo` : ''}${a.mudo ? ' · microfone silenciado' : ''}${fora.length ? ` · sem sinal ${lista_de(fora, 'na')}` : ''}`
     : on ? (fase === 'religando' ? 'O jogo e os clipes continuam gravando.' : '')
-    : fase === 'fim' && a.motivo ? (PAROU[a.motivo] || PAROU.caiu)()
-    : !live.tem ? `Guarde a chave ${P().da} aqui embaixo para começar.`
+    : fase === 'fim' && a.motivo ? (s.length > 1 ? 'Veja em Canais o que houve em cada um.' : porque(a.plataforma || s[0]?.plataforma, a.motivo))
+    : !ps.length ? 'Ligue pelo menos um em Canais.'
+    : falta.length ? `Guarde a chave ${lista_de(falta, 'da')} em Canais para começar.`
     : !grav.ligado ? 'Ligue a gravação lá em cima: é dela que vem a imagem do jogo.'
     : 'Pode começar antes de abrir o jogo: até lá aparece a tela “Já volto”.';
   $('l-oque').textContent = grav.tela ? 'O jogo e os sons ligados em Áudio. Com “Gravar a tela inteira” ligado, ao sair do jogo entra a tela “Já volto”, sem som.'
     : 'Só o jogo e os sons ligados em Áudio. Ele continua no ar quando você troca de janela, com o microfone aberto. Com o jogo minimizado ou fechado, entra a tela “Já volto”, sem som.';
   $('l-entrar').textContent = on ? (ensaio ? 'Encerrar ensaio' : 'Encerrar live') : ensaia() ? 'Começar ensaio' : 'Entrar ao vivo';
-  $('l-entrar').className = `bt ${on ? 'sai' : 'ao'}`; $('l-entrar').disabled = !on && (!live.tem || !grav.ligado || live.testando);
+  $('l-entrar').className = `bt ${on ? 'sai' : 'ao'}`; $('l-entrar').disabled = !on && (!ps.length || !!falta.length || !grav.ligado || live.testando);
   $('l-mudo').hidden = !on || !grav.microfone; $('l-mudo').textContent = a?.mudo ? 'Abrir microfone' : 'Silenciar microfone';
   $('l-mudo').title = a && !a.mudo_ok ? `${grav.nome_mudo_tecla} já é usada por outro programa. Troque em Atalhos.` : `Durante o jogo: ${grav.nome_mudo_tecla}`;
-  $('l-ensaio').setAttribute('aria-checked', ensaia()); $('l-ensaio').hidden = plat() !== 'twitch'; $('l-ensaio-d').textContent = P().ensaio; $('l-linha-ensaio').hidden = on;
+  $('l-ensaio').setAttribute('aria-checked', ensaia()); $('l-ensaio').hidden = ps.join() !== 'twitch'; $('l-linha-ensaio').hidden = on || !ps.length;
+  $('l-ensaio-d').textContent = ps.length === 1 ? PLATAFORMAS[ps[0]].ensaio : ps.includes('twitch') ? 'Só funciona com a Twitch sozinha. Com mais de um canal, todos aparecem ao vivo assim que a live começa.' : 'Estes canais não têm ensaio: eles aparecem ao vivo assim que a live começa.';
   $('l-chip').hidden = !on; $('l-chip').classList.toggle('calmo', ensaio || fase !== 'no_ar');
   $('l-chip').lastChild.textContent = fase === 'no_ar' ? `${ensaio ? 'Ensaio' : 'Ao vivo'} ${relogio(a.segundos)}` : fase === 'religando' ? 'Reconectando' : 'Conectando';
 }
 function comecarLive() {
-  live.ensaiando = ensaia(); live.ar = { fase: 'conectando' }; telaLive();
-  mandar('live_entrar', { plataforma: plat(), altura: grav.live_altura, kbps: escolhida(), ensaio: live.ensaiando });
+  live.ensaiando = ensaia(); live.aberta = ''; live.ar = { fase: 'conectando', saidas: plats().map(plataforma => ({ plataforma, fase: 'conectando' })) }; telaLive();
+  mandar('live_entrar', { plataformas: plats(), altura: grav.live_altura, kbps: escolhida(), ensaio: live.ensaiando });
 }
 $('l-entrar').onclick = () => {
-  if (noAr()) return live.ensaiando ? mandar('live_sair') : perguntar('Encerrar a live?', 'O canal sai do ar para quem está assistindo. Os clipes continuam.', 'Continuar ao vivo', 'Encerrar', () => mandar('live_sair'));
+  const ps = plats(), varios = ps.length > 1;
+  if (noAr()) return live.ensaiando ? mandar('live_sair') : perguntar('Encerrar a live?', `${live.ar.saidas?.filter(s => s.fase !== 'fim').length > 1 ? 'Todos os canais saem' : 'O canal sai'} do ar para quem está assistindo. Os clipes continuam.`, 'Continuar ao vivo', 'Encerrar', () => mandar('live_sair'));
   if (ensaia()) return comecarLive();
-  perguntar(`Entrar ao vivo ${P().na} agora?`, P().entrar, 'Agora não', 'Entrar ao vivo', comecarLive, 'ao');
+  perguntar(`Entrar ao vivo ${lista_de(ps, 'na')} agora?`, varios ? `Os seus ${ps.length} canais aparecem ao vivo ao mesmo tempo. O título e a categoria são os que estão em cada um.${ps.includes('youtube') ? ' No YouTube, vale a visibilidade do YouTube Studio: confira lá antes.' : ''}` : PLATAFORMAS[ps[0]].entrar, 'Agora não', 'Entrar ao vivo', comecarLive, 'ao');
 };
 $('l-mudo').onclick = () => { live.ar.mudo = !live.ar.mudo; mandar('live_mudo', { mudo: live.ar.mudo }); telaAr(); };
 $('l-ensaio').onclick = () => { live.ar = null; salvarGravador({ live_ensaio: !grav.live_ensaio }); telaLive(); };
+// Uma linha por canal. Fora da live, liga e desliga; durante ela, entra e sai sem mexer nos outros.
+const linhasLive = Object.entries(PLATAFORMAS).map(([id, p]) => {
+  const l = document.createElement('div');
+  l.className = 'linha-aj'; l.dataset.plataforma = id;
+  l.innerHTML = '<div><b></b><span class="sub" role="status"></span></div><button class="bt" data-chave></button><button class="bt" data-no-ar></button><button class="chave" role="switch"></button>';
+  l.querySelector('b').textContent = p.nome; l.querySelector('[role=switch]').setAttribute('aria-label', `Transmitir ${p.na}`);
+  l.querySelector('[role=switch]').onclick = () => {
+    const ps = plats().includes(id) ? plats().filter(x => x !== id) : [...plats(), id];
+    Object.assign(live, { ar: null, fim: null });
+    if (ps.includes(id) && !live.chaves[id]) abrirChave(id); else if (live.aberta === id) live.aberta = '';
+    salvarGravador({ live_plataformas: ps }); telaLive();
+  };
+  l.querySelector('[data-chave]').onclick = () => { if (live.aberta === id) live.aberta = ''; else abrirChave(id); telaLive(); };
+  l.querySelector('[data-no-ar]').onclick = () => {
+    if (noCanal(id)) return perguntar(`Tirar ${p.a} do ar?`, 'A live continua nos outros canais. Dá para colocar de volta depois.', 'Deixar no ar', 'Tirar do ar', () => mandar('live_tirar', { plataforma: id }));
+    if (live.ar.taxa > p.teto) return aviso(`A live está acima do limite ${p.da}`, `Ela sai a ${curto(live.ar.taxa)} Mbps, e ${p.a} aceita até ${curto(p.teto)}. Encerre e comece de novo com os dois ligados.`, '', 6000);
+    perguntar(`Colocar ${p.a} no ar agora?`, p.entrar, 'Agora não', 'Entrar ao vivo', () => { live.aberta = ''; mandar('live_juntar', { plataforma: id }); }, 'ao');
+  };
+  $('l-plataformas').append(l);
+  return l;
+});
+function abrirChave(id) { live.aberta = id; $('l-chave').value = ''; erroDaChave(); }
+function telaCanais() {
+  const on = noAr(), ps = plats(), vivos = on ? live.ar.saidas?.filter(s => s.fase !== 'fim').length : 0;
+  for (const l of linhasLive) {
+    const id = l.dataset.plataforma, p = PLATAFORMAS[id], tem = !!live.chaves[id], s = saidaDe(id), dentro = noCanal(id), d = l.querySelector('.sub'), [chave, ar, liga] = l.querySelectorAll('button');
+    const parou = s?.fase === 'fim' && s.motivo;
+    d.textContent = dentro ? { conectando: 'Conectando…', religando: 'Caiu. Tentando voltar…', no_ar: `${live.ensaiando ? 'No ensaio' : 'No ar'}${s.kbps ? ` · ${megabits(s.kbps)} Mbps` : ''}` }[s.fase]
+      : parou ? porque(id, s.motivo) : on ? (tem ? 'Fora desta live' : 'Sem chave guardada') : tem ? 'Chave guardada' : 'Falta colar a chave';
+    d.className = `sub${dentro && s.fase === 'no_ar' ? ' no-ar' : parou || dentro && s.fase === 'religando' ? ' parou' : ''}`;
+    chave.textContent = live.aberta === id ? 'Fechar' : tem ? 'Chave' : 'Colar chave'; chave.hidden = dentro; chave.disabled = live.testando;
+    chave.setAttribute('aria-expanded', live.aberta === id); chave.setAttribute('aria-label', `${chave.textContent} ${p.da}`);
+    ar.textContent = dentro ? 'Tirar do ar' : parou ? 'Tentar de novo' : 'Colocar no ar';
+    ar.hidden = !on || live.ensaiando || (dentro ? vivos < 2 : !tem);
+    liga.hidden = on; liga.setAttribute('aria-checked', ps.includes(id)); liga.disabled = live.testando;
+  }
+  $('l-canais-d').textContent = on && !live.ensaiando ? 'Você pode tirar ou colocar um canal sem derrubar os outros.' : ps.length > 1 ? 'A mesma imagem vai para todos os ligados. Se um cair, os outros continuam.' : 'Ligue mais de um para transmitir em todos ao mesmo tempo.';
+  if (live.aberta && noCanal(live.aberta)) live.aberta = '';
+  const id = live.aberta, p = PLATAFORMAS[id], det = $('l-detalhe');
+  det.hidden = !id; if (!id) return;
+  const linha = linhasLive.find(l => l.dataset.plataforma === id), tem = !!live.chaves[id];
+  // Mexer no lugar tiraria o cursor do campo enquanto a pessoa cola a chave.
+  if (linha.nextElementSibling !== det) linha.after(det);
+  $('l-sem-d').textContent = `${p.onde} Quem tem a chave transmite no seu canal: não mostre a ninguém.`; $('l-onde').textContent = `Abrir ${p.a}`;
+  $('l-endereco').hidden = tem || id !== 'kick'; $('l-sem').hidden = $('l-colar').hidden = tem; $('l-com').hidden = !tem;
+  $('l-apagar').disabled = live.testando;
+}
 function telaLive() {
-  live.tem = !!live.chaves[plat()];
-  telaAr();
-  $('l-plataforma').value = plat(); $('l-plataforma').disabled = live.testando || noAr();
-  $('l-sem-d').textContent = `${P().onde} Quem tem a chave transmite no seu canal: não mostre a ninguém.`; $('l-onde').textContent = `Abrir ${P().a}`;
-  $('l-endereco').hidden = live.tem || plat() !== 'kick'; $('l-cartao-teste').hidden = plat() !== 'twitch';
-  const { tem, testando, pct, kbps, fim } = live, f = fim && FINS[fim.fim]?.(fim);
-  $('l-sem').hidden = $('l-colar').hidden = tem; $('l-com').hidden = !tem;
-  $('l-altura').value = grav.live_altura; $('l-altura').disabled = $('l-apagar').disabled = testando || noAr();
+  telaAr(); telaCanais();
+  const { testando, pct, kbps, fim } = live, f = fim && FINS[fim.fim]?.(fim), n = plats().length, passou = estourou();
+  $('l-cartao-teste').hidden = !plats().includes('twitch');
+  $('l-altura').value = grav.live_altura; $('l-altura').disabled = testando || noAr();
   $('l-altura-d').textContent = grav.live_altura > 720 ? 'Mais nítida. Pede uma taxa maior.' : 'Mais leve para a internet e para quem assiste.';
   $('l-taxa').replaceChildren(new Option(`Recomendada (${curto(recomendada())} Mbps)`, 0), ...TAXAS.map(k => new Option(`${curto(k)} Mbps`, k)));
   $('l-taxa').value = escolhida(); $('l-taxa').disabled = $('l-altura').disabled;
-  $('l-taxa-d').textContent = `Pede uma internet com pelo menos ${Math.ceil(taxaLive() / 750)} megabits de envio.${taxaLive() > P().teto ? ' ' + P().passou : ''}`;
-  $('l-testar').textContent = testando ? 'Parar' : 'Testar conexão'; $('l-testar').disabled = !testando && (!tem || noAr());
+  $('l-taxa-d').textContent = `${n > 1 ? `São ${curto(taxaLive())} Mbps para cada canal, ${curto(taxaLive() * n)} no total. ` : ''}Pede uma internet com pelo menos ${Math.ceil(taxaLive() * Math.max(n, 1) / 750)} megabits de envio.${passou ? ' ' + passou.passou : ''}`;
+  $('l-testar').textContent = testando ? 'Parar' : 'Testar conexão'; $('l-testar').disabled = !testando && (!live.chaves.twitch || noAr());
   $('l-andar').hidden = !testando; $('l-andar').firstChild.style.width = pct + '%';
   $('l-fim').hidden = !testando && !f; $('l-fim').className = !testando && f ? f[0] : '';
   $('l-fim').firstChild.textContent = testando ? (kbps ? 'Enviando…' : 'Conectando…') : f ? f[1] : '';
   $('l-fim').lastChild.textContent = testando ? (kbps ? `${megabits(kbps)} megabits por segundo` : '') : f ? f[2] : '';
 }
+// A imagem que vai para a live. Só é pedida com esta página aberta e o quadro à vista: fora daqui, ela não existe.
+let telaAVista = false, vendoTela = false, temImagem = false;
+const querTela = () => tela === 'aj-live' && telaAVista && !document.hidden && aberto;
+function telaPreviaLive() {
+  const on = noAr(), no_ar = live.ar?.fase === 'no_ar' && !live.ensaiando;
+  $('l-tela-d').hidden = temImagem;
+  $('l-tela-d').textContent = !aberto ? 'Ligue a gravação lá em cima para ver a imagem aqui.' : on ? 'Preparando a imagem…'
+    : grav.tela ? 'Com “Gravar a tela inteira”, a imagem só aparece aqui com o jogo na frente.'
+    : jogoAgora.exe ? 'O jogo está minimizado ou fora da tela. Volte para ele para ver a imagem aqui.' : 'Abra um jogo para ver aqui como a live vai ficar.';
+  $('l-selo').hidden = !temImagem; $('l-selo').className = no_ar ? 'ar' : '';
+  $('l-selo').textContent = no_ar ? 'No ar' : on ? live.ensaiando ? 'Ensaio' : 'Conectando' : 'Prévia, fora do ar';
+}
+async function verTela() {
+  if (vendoTela || !querTela()) return;
+  vendoTela = true;
+  const c = $('l-tela').firstChild, d = c.getContext('2d', { alpha: false });
+  let vazias = 0;
+  while (querTela()) {
+    let espera = 300;
+    try {
+      const r = await fetch('/aovivo');
+      if (r.headers.get('content-type').startsWith('application/')) {
+        const b = await r.arrayBuffer(), v = new DataView(b), l = v.getUint16(0, true), a = v.getUint16(2, true);
+        if (c.width !== l || c.height !== a) { c.width = l; c.height = a; }
+        const q = new VideoFrame(new Uint8Array(b, 4), { format: 'NV12', codedWidth: l, codedHeight: a, timestamp: 0, colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } });
+        d.drawImage(q, 0, 0); q.close();
+        vazias = 0; espera = 0;
+        if (!temImagem) { temImagem = true; telaPreviaLive(); }
+      } else if (await r.text()) espera = 700; // atrás do jogo: ninguém está vendo
+      else if (++vazias > 1 && temImagem) { temImagem = false; telaPreviaLive(); }
+    } catch {}
+    if (espera) await new Promise(ok => setTimeout(ok, espera));
+  }
+  vendoTela = temImagem = false; telaPreviaLive();
+}
+new IntersectionObserver(v => { telaAVista = v.at(-1).isIntersecting; verTela(); }).observe($('l-tela'));
+document.addEventListener('visibilitychange', () => verTela());
 function guardarChave() {
-  const chave = $('l-chave').value; $('l-chave').value = '';
-  if (chave.trim()) mandar('live_chave', { plataforma: plat(), chave, servidor: plat() === 'kick' ? $('l-servidor').value : '' });
+  const chave = $('l-chave').value, plataforma = live.aberta; $('l-chave').value = '';
+  if (chave.trim() && plataforma) mandar('live_chave', { plataforma, chave, servidor: plataforma === 'kick' ? $('l-servidor').value : '' });
 }
 $('l-servidor').value = ENDERECO_KICK;
-$('l-plataforma').onchange = e => { $('l-chave').value = ''; Object.assign(live, { ar: null, fim: null }); erroDaChave(); salvarGravador({ live_plataforma: e.target.value }); telaLive(); };
 $('l-guardar').onclick = guardarChave;
 $('l-chave').onkeydown = e => { if (e.key === 'Enter') guardarChave(); };
-$('l-onde').onclick = () => mandar('live_onde', { plataforma: plat() });
-$('l-apagar').onclick = () => perguntar('Remover a chave?', 'Para testar ou transmitir, você vai precisar colar a chave de novo.', 'Manter', 'Remover', () => { live.fim = null; mandar('live_apagar', { plataforma: plat() }); });
+$('l-onde').onclick = () => mandar('live_onde', { plataforma: live.aberta });
+$('l-apagar').onclick = () => { const plataforma = live.aberta, p = PLATAFORMAS[plataforma]; perguntar(`Remover a chave ${p.da}?`, `Para transmitir ${p.na}, você vai precisar colar a chave de novo.`, 'Manter', 'Remover', () => { live.fim = null; mandar('live_apagar', { plataforma }); }); };
 $('l-altura').onchange = e => { live.fim = null; salvarGravador({ live_altura: +e.target.value }); telaLive(); };
-$('l-taxa').onchange = e => { live.fim = null; salvarGravador({ live_taxas: { ...grav.live_taxas, [plat()]: +e.target.value } }); telaLive(); };
+$('l-taxa').onchange = e => { live.fim = null; salvarGravador({ live_taxas: { ...grav.live_taxas, [qualTaxa()]: +e.target.value } }); telaLive(); };
 $('l-testar').onclick = () => {
   if (live.testando) return mandar('live_parar');
   Object.assign(live, { testando: true, pct: 0, kbps: 0, fim: null }); telaLive(); mandar('live_testar', { altura: grav.live_altura, kbps: escolhida() });
@@ -1365,12 +1470,14 @@ function chegouNivel(n) {
 }
 setInterval(() => { if (tela === 'aj-live' && !document.hidden) mandar('live_niveis'); }, 80);
 function erroDaChave(e) {
-  $('l-erro').textContent = { formato: `Isso não parece uma chave ${P().da}. ${P().formato}`, servidor: 'Esse endereço não parece do Kick. Copie o “Stream URL” do painel, que começa com rtmps://.', windows: 'O Windows não conseguiu proteger a chave.', disco: 'Não consegui guardar a chave.' }[e] || 'Cole com Ctrl+V. Ela não aparece na tela.';
+  const p = PLATAFORMAS[live.aberta] || PLATAFORMAS.twitch;
+  $('l-erro').textContent = { formato: `Isso não parece uma chave ${p.da}. ${p.formato}`, servidor: 'Esse endereço não parece do Kick. Copie o “Stream URL” do painel, que começa com rtmps://.', windows: 'O Windows não conseguiu proteger a chave.', disco: 'Não consegui guardar a chave.' }[e] || 'Cole com Ctrl+V. Ela não aparece na tela.';
 }
 function chegouLive(m) {
   if (m.tipo === 'live_niveis') return chegouNivel(m.n);
   if (m.tipo === 'live_ar') { live.ar = m.v; return telaLive(); }
-  if (m.tipo === 'live') { live.chaves = m.tem; if (m.ar && (noAr() || m.ar.fase !== 'fim')) { live.ar = m.ar; live.ensaiando = m.ar.ensaio; if (noAr()) grav.live_plataforma = m.ar.plataforma; } erroDaChave(m.erro); }
+  if (m.tipo === 'live_nao_juntou') return aviso(`${frase(PLATAFORMAS[m.plataforma].a)} não entrou na live`, m.motivo === 'sem_chave' ? porque(m.plataforma, m.motivo) : 'Espere um instante e tente de novo.', '', 5000);
+  if (m.tipo === 'live') { live.chaves = m.tem; if (m.ar && (noAr() || m.ar.fase !== 'fim')) { live.ar = m.ar; live.ensaiando = m.ar.ensaio; } erroDaChave(m.erro); }
   else if (m.v.fim) Object.assign(live, { testando: false, fim: m.v });
   else Object.assign(live, { testando: true, pct: m.v.pct, kbps: m.v.kbps });
   telaLive();
@@ -1863,7 +1970,7 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_taxas: {}, live_sons: {}, mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9' };
+const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9' };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
@@ -1987,6 +2094,7 @@ function mostrarGravador(m) {
   $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Gravando ${e.tela ? 'a tela' : e.jogo} · ${minutos(e.guardados)}` : e.tela ? 'Começando a gravar a tela' : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
   $('g-detalhe').textContent = !on ? 'Desligado' : e.gravando ? `${minutos(e.guardados)} prontos para salvar com ${grav.nome_tecla}` : 'Ligado. Começa sozinho quando o jogo abrir.';
   $('g-ligar').setAttribute('aria-checked', on);
+  if (tela === 'aj-live') { telaPreviaLive(); verTela(); }
   const erro = e.erro ? 'A gravação não conseguiu capturar a tela. ' + e.erro.replace('Video error: ', '')
     : on && e.tecla_ok === false ? `A tecla ${grav.nome_tecla} já está sendo usada por outro programa. Escolha outra em Atalhos.`
     : e.disco_cheio ? `O disco do Windows está quase cheio: só dá para guardar os últimos ${porExtenso(e.guardados) || 'segundos'}. Libere espaço para voltar ao tempo escolhido.` : '';

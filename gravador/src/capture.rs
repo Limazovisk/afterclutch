@@ -210,7 +210,7 @@ pub fn output_size(src_w: u32, src_h: u32, target_h: u32) -> (u32, u32) {
     (even(w), even(h))
 }
 
-struct Converter {
+pub struct Converter {
     video_context: ID3D11VideoContext,
     processor: ID3D11VideoProcessor,
     input_views: Vec<ID3D11VideoProcessorInputView>,
@@ -218,7 +218,7 @@ struct Converter {
 }
 
 impl Converter {
-    fn new(
+    pub fn new(
         device: &ID3D11Device,
         context: &ID3D11DeviceContext,
         inputs: &[&ID3D11Texture2D],
@@ -299,7 +299,7 @@ impl Converter {
         }
     }
 
-    fn convert(&self, input: usize, output: usize) -> Result<()> {
+    pub fn convert(&self, input: usize, output: usize) -> Result<()> {
         unsafe {
             let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
                 Enable: true.into(),
@@ -720,6 +720,7 @@ fn volto(live: &Arc<crate::live::Live>) -> Result<()> {
     let cores = Converter::new(&device, &context, &[&quadro], (w, h), &pool, (w, h), live.fps, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
     let mut t = Transmissao::nova(live, Fonte::Volto, &device, &context, placa, &pool, (w, h), live.fps)?;
     let (inicio, passo, mut n) = (clock::now(), SECOND / live.fps as i64, 0i64);
+    let mut previa = crate::previa::Copia::default();
     // Fica até o jogo voltar com um quadro inteiro.
     while !live.parar.load(Ordering::Relaxed) && (live.sumiu() || live.volto()) {
         // A luz atravessa a linha a cada dois segundos e meio, saindo e chegando devagar.
@@ -730,6 +731,9 @@ fn volto(live: &Arc<crate::live::Live>) -> Result<()> {
         let vez = n as usize % POOL;
         cores.convert(0, vez)?;
         t.quadro(&pool, vez, inicio + n * passo)?;
+        if live.volto() {
+            previa.quadro(&device, &context, &pool, (w, h), vez);
+        }
         n = (n + 1).max((clock::now() - inicio) / passo);
         let falta = inicio + n * passo - clock::now();
         if falta > 0 {
@@ -871,6 +875,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
     let mut encoder = H264Encoder::new(&device, adapter_luid, &settings)?;
     let mut live: Option<Transmissao> = None;
     let mut da_live: Option<Arc<crate::live::Live>> = None;
+    let mut previa = crate::previa::Copia::default();
 
     ring.lock().set_format(VideoFormat {
         width: out_w,
@@ -974,9 +979,21 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                 }
             }
             encoder.submit(&pool[next_surface], pts, interval as i64)?;
-            if let Some(Err(e)) = live.as_mut().map(|l| if l.vigiar(pts, vista.map(|v| v.1)) { l.quadro(&pool, next_surface, pts) } else { Ok(()) }) {
-                log!("live: a imagem parou: {e}");
-                live = None;
+            // Antes da live, a prévia mostra o que iria ao ar; durante ela, só o que está indo.
+            let mut aparece = da_live.is_none() && vista.map_or_else(crate::jogo::na_frente, |v| v.1);
+            if let Some(l) = live.as_mut() {
+                let r = if l.vigiar(pts, vista.map(|v| v.1)) { l.quadro(&pool, next_surface, pts).map(|()| true) } else { Ok(false) };
+                match r {
+                    Ok(v) => aparece = v && !l.live.volto(),
+                    Err(e) => {
+                        log!("live: a imagem parou: {e}");
+                        live = None;
+                    }
+                }
+            }
+            // Sem ninguém olhando, a chamada só solta o que a prévia usava.
+            if aparece || !crate::previa::querem() {
+                previa.quadro(&device, &context, &pool, (out_w, out_h), next_surface);
             }
             next_surface = (next_surface + 1) % POOL;
             Ok(())

@@ -557,9 +557,10 @@ fn receber(app: &Arc<App>, texto: &str) {
         "baixar_versao" => baixar_versao(&app),
         "live" => app.mandar(json!({"tipo": "live", "tem": chaves(), "ar": gravador::estado_da_live()})),
         "live_entrar" => {
-            let r = gravador::entrar_ao_vivo(plataforma(&m), m["altura"].as_u64().unwrap_or(1080) as u32, m["kbps"].as_u64().unwrap_or(0) as u32, m["ensaio"].as_bool().unwrap_or(true));
-            if let Err(e) = r {
-                app.mandar(json!({"tipo": "live_ar", "v": {"fase": "fim", "motivo": e}}));
+            let canais: Vec<_> = m["plataformas"].as_array().into_iter().flatten().filter_map(|p| gravador::Plataforma::de(p.as_str()?)).collect();
+            let r = gravador::entrar_ao_vivo(&canais, m["altura"].as_u64().unwrap_or(1080) as u32, m["kbps"].as_u64().unwrap_or(0) as u32, m["ensaio"].as_bool().unwrap_or(true));
+            if let Err((e, p)) = r {
+                app.mandar(json!({"tipo": "live_ar", "v": {"fase": "fim", "motivo": e, "plataforma": p.id()}}));
                 return;
             }
             // Acompanha até o fim, com a janela aberta ou não.
@@ -574,6 +575,12 @@ fn receber(app: &Arc<App>, texto: &str) {
             }
         }
         "live_sair" => gravador::sair_do_ar(),
+        "live_juntar" => {
+            if let Err(e) = gravador::juntar_canal(plataforma(&m)) {
+                app.mandar(json!({"tipo": "live_nao_juntou", "plataforma": m["plataforma"], "motivo": e}));
+            }
+        }
+        "live_tirar" => gravador::tirar_canal(plataforma(&m)),
         "live_mudo" => gravador::silenciar(Some(m["mudo"].as_bool().unwrap_or(true))),
         "live_volume" => gravador::volume_na_live(m["nome"].as_str().unwrap_or(""), &m["canal"]),
         "live_niveis" => app.mandar(json!({"tipo": "live_niveis", "n": gravador::niveis_da_live()})),
@@ -665,6 +672,24 @@ fn servir_video(p: &Path, faixa: Option<&str>) -> std::io::Result<Resposta> {
         .unwrap())
 }
 
+/// A janela em uso é outra e fica por cima desta inteira.
+fn coberta() -> bool {
+    // Nos testes, a janela em uso é sempre outra: lá, só confere quando o teste pede.
+    if cfg!(debug_assertions) && std::env::var_os("CORTA_FORA").is_some() && std::env::var_os("CORTA_COBERTA").is_none() {
+        return false;
+    }
+    let (nossa, mut a, mut b) = (HWND.load(Ordering::Relaxed), [0i32; 4], [0i32; 4]);
+    unsafe {
+        let frente = GetForegroundWindow();
+        frente != 0 && frente != nossa && GetWindowRect(nossa, a.as_mut_ptr()) != 0 && GetWindowRect(frente, b.as_mut_ptr()) != 0 && tapa(b, a)
+    }
+}
+
+/// `b` tapa `a` por inteiro? Com folga: maximizada, a janela passa alguns pontos da borda da tela.
+fn tapa(b: [i32; 4], a: [i32; 4]) -> bool {
+    b[0] <= a[0] + 12 && b[1] <= a[1] + 12 && b[2] >= a[2] - 12 && b[3] >= a[3] - 12
+}
+
 fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
     let nada = || resposta(404, "text/plain", vec![]);
     let partes: Vec<&str> = r.uri().path().trim_matches('/').split('/').collect();
@@ -690,6 +715,11 @@ fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
                 Err(t) => resposta(200, "text/plain; charset=utf-8", t.into()),
             }
         }
+        // A prévia da live. Com a janela minimizada ou atrás do jogo, ninguém está vendo: ela para.
+        ("aovivo", _) if unsafe { IsIconic(HWND.load(Ordering::Relaxed)) } == 0 && !coberta() => {
+            gravador::previa_da_live().map_or_else(|| resposta(200, "text/plain", vec![]), |q| resposta(200, "application/octet-stream", q))
+        }
+        ("aovivo", _) => resposta(200, "text/plain", b"coberta".to_vec()),
         ("tira", Some(p)) => fs::read(arquivo_tira(&p)).map_or_else(|_| nada(), |b| resposta(200, "image/jpeg", b)),
         ("capa", Some(p)) => {
             let nome = format!("{}.jpg", p.file_stem().unwrap_or_default().to_string_lossy());
@@ -716,6 +746,8 @@ static HWND: AtomicIsize = AtomicIsize::new(0);
 #[link(name = "user32")]
 extern "system" {
     fn IsIconic(janela: isize) -> i32;
+    fn GetForegroundWindow() -> isize;
+    fn GetWindowRect(janela: isize, onde: *mut i32) -> i32;
 }
 
 #[link(name = "dwmapi")]
@@ -956,4 +988,18 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tapa;
+
+    #[test]
+    fn janela_tapada_so_por_inteiro() {
+        let nossa = [300, 100, 1600, 900];
+        assert!(tapa([-8, -8, 1928, 1088], nossa)); // maximizada
+        assert!(tapa([0, 0, 1920, 1080], [-8, -8, 1928, 1040])); // jogo em tela cheia sobre a nossa maximizada
+        assert!(!tapa([0, 0, 1500, 1080], nossa)); // sobra um pedaço
+        assert!(!tapa([1920, 0, 3840, 1080], nossa)); // outro monitor
+    }
 }

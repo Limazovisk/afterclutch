@@ -31,6 +31,7 @@ mod portao;
 pub mod pastas;
 #[allow(unused_imports)]
 mod prelude;
+mod previa;
 #[allow(dead_code)]
 mod ring;
 mod qualidade;
@@ -536,6 +537,11 @@ pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
     if a.camera { camera::previa(&a.camera_id, visto) } else { Err("") }
 }
 
+/// A imagem que está indo para a live ou, antes dela, a que iria. Nada, se o jogo não está aparecendo.
+pub fn previa_da_live() -> Option<Vec<u8>> {
+    previa::buscar()
+}
+
 pub use live::Plataforma;
 pub use mixer::{mudar as volume_na_live, niveis as niveis_da_live};
 pub use chave::{apagar as apagar_chave, existe as tem_chave, guardar as guardar_chave};
@@ -552,21 +558,23 @@ static MUDO_OK: AtomicBool = AtomicBool::new(true);
 /// Operado por script (`CORTA_FORA`), o programa só fala com o servidor deste PC: um teste nunca põe um canal no ar.
 fn destino(p: Plataforma, ensaio: bool) -> Option<live::Destino> {
     if cfg!(debug_assertions) && std::env::var_os("CORTA_FORA").is_some() {
-        return live::de_mentira();
+        return live::de_mentira(p);
     }
-    live::de_mentira().or_else(|| p.destino(&chave::ler(p)?, ensaio))
+    live::de_mentira(p).or_else(|| p.destino(&chave::ler(p)?, ensaio))
 }
 
-/// Começa a live. No ensaio, que só a Twitch tem, ela recebe tudo, mas o canal não aparece ao vivo.
-pub fn entrar_ao_vivo(p: Plataforma, altura: u32, kbps: u32, ensaio: bool) -> Result<(), &'static str> {
+/// Começa a live em um canal ou mais. No ensaio, que só a Twitch tem, ela recebe tudo, mas o canal não aparece ao vivo.
+/// No erro, diz o motivo e de qual canal ele é.
+pub fn entrar_ao_vivo(canais: &[Plataforma], altura: u32, kbps: u32, ensaio: bool) -> Result<(), (&'static str, Plataforma)> {
+    let Some(&primeiro) = canais.first() else { return Err(("sem_chave", Plataforma::Twitch)) };
     let mut ultima = LIVE.lock();
     if ENSAIANDO.load(Ordering::Relaxed) || ao_vivo() {
-        return Err("ocupada");
+        return Err(("ocupada", primeiro));
     }
-    if ensaio && p != Plataforma::Twitch {
-        return Err("sem_ensaio");
+    if let Some(&p) = canais.iter().find(|p| ensaio && **p != Plataforma::Twitch) {
+        return Err(("sem_ensaio", p));
     }
-    let d = destino(p, ensaio).ok_or("sem_chave")?;
+    let d = canais.iter().map(|&p| Ok((p, destino(p, ensaio).ok_or(("sem_chave", p))?))).collect::<Result<Vec<_>, _>>()?;
     preparar();
     let a = Ajustes::ler();
     let pc = capture::pc();
@@ -575,17 +583,30 @@ pub fn entrar_ao_vivo(p: Plataforma, altura: u32, kbps: u32, ensaio: bool) -> Re
     // Nunca maior que o clipe: aumentar a imagem só gastaria internet.
     let clipe = capture::output_size(tela.0, tela.1, do_clipe);
     let tamanho = capture::output_size(clipe.0, clipe.1, if altura > 720 { 1080 } else { 720 });
-    let l = Arc::new(live::Live::nova(d, p, ensaio, tamanho, fps.min(60)).com_taxa(kbps));
-    log!("live: comecando, {}{}", p.id(), if ensaio { " (ensaio)" } else { "" });
+    let l = Arc::new(live::Live::nova(d, ensaio, tamanho, fps.min(60)).com_taxa(kbps));
+    log!("live: comecando, {}{}", canais.iter().map(|p| p.id()).collect::<Vec<_>>().join(" + "), if ensaio { " (ensaio)" } else { "" });
     *ultima = Some(l.clone());
     l.comecar();
     reler();
     Ok(())
 }
 
+/// Mais um canal na live que já está no ar, ou de novo um que tinha saído dela.
+pub fn juntar_canal(p: Plataforma) -> Result<(), &'static str> {
+    let l = live::atual().filter(|l| !l.ensaio).ok_or("ocupada")?;
+    let d = destino(p, false).ok_or("sem_chave")?;
+    if l.juntar(p, d) { Ok(()) } else { Err("ocupada") }
+}
+
+/// Os outros canais continuam no ar.
+pub fn tirar_canal(p: Plataforma) {
+    if let Some(l) = live::atual() {
+        l.tirar(p);
+    }
+}
+
 pub fn sair_do_ar() {
     if let Some(l) = live::atual() {
-        l.parar.store(true, Ordering::Relaxed);
         l.encerrar();
     }
 }
@@ -633,7 +654,7 @@ pub fn testar_live(altura: u32, kbps: u32, avisar: impl Fn(Value)) -> Value {
     let destino = destino(Plataforma::Twitch, true);
     let r = match destino {
         None => fim("sem_chave"),
-        Some(d) => ensaiar(&Arc::new(live::Live::nova(d, Plataforma::Twitch, true, if altura > 720 { (1920, 1080) } else { (1280, 720) }, 60).com_taxa(kbps)), avisar),
+        Some(d) => ensaiar(&Arc::new(live::Live::nova(vec![(Plataforma::Twitch, d)], true, if altura > 720 { (1920, 1080) } else { (1280, 720) }, 60).com_taxa(kbps)), avisar),
     };
     ENSAIANDO.store(false, Ordering::Relaxed);
     util::devolver_memoria();
@@ -643,22 +664,23 @@ pub fn testar_live(altura: u32, kbps: u32, avisar: impl Fn(Value)) -> Value {
 fn ensaiar(l: &Arc<live::Live>, avisar: impl Fn(Value)) -> Value {
     preparar();
     let parar = Arc::new(AtomicBool::new(false));
+    let saida = l.saidas()[0].clone();
     let (a, p) = (l.clone(), parar.clone());
     let imagem = std::thread::spawn(move || capture::ensaio(&a, &p));
-    let (a, p) = (l.clone(), parar.clone());
-    let envio = std::thread::spawn(move || a.conexao(&p));
+    let (a, s, p) = (l.clone(), saida.clone(), parar.clone());
+    let envio = std::thread::spawn(move || a.conexao(&s, &p));
     let (comeco, mut durou) = (Instant::now(), Duration::ZERO);
     // Conectar pode levar alguns segundos; os vinte contam a partir de quando o servidor aceita.
     while !imagem.is_finished() && !envio.is_finished() && !PARAR_ENSAIO.load(Ordering::Relaxed) && comeco.elapsed() < ENSAIO * 3 {
         std::thread::sleep(Duration::from_millis(250));
-        if let Some(t) = *l.no_ar.lock() {
+        if let Some(t) = *saida.no_ar.lock() {
             durou = t.elapsed();
         }
         if durou >= ENSAIO {
             break;
         }
         let s = durou.as_secs_f64().max(0.001);
-        let kbps = if durou.is_zero() { 0.0 } else { l.bytes.load(Ordering::Relaxed) as f64 / 125.0 / s };
+        let kbps = if durou.is_zero() { 0.0 } else { saida.bytes.load(Ordering::Relaxed) as f64 / 125.0 / s };
         avisar(json!({"pct": (durou.as_secs_f64() * 100.0 / ENSAIO.as_secs_f64()) as u32, "kbps": kbps as u32}));
     }
     let placa = imagem.is_finished();
@@ -667,7 +689,7 @@ fn ensaiar(l: &Arc<live::Live>, avisar: impl Fn(Value)) -> Value {
     let (imagem, envio) = (imagem.join(), envio.join());
     let n = |c: &AtomicU64| c.load(Ordering::Relaxed);
     let s = durou.as_secs_f64().max(0.001);
-    let (fps, kbps) = (n(&l.quadros) as f64 / s, n(&l.bytes) as f64 / 125.0 / s);
+    let (fps, kbps) = (n(&saida.quadros) as f64 / s, n(&saida.bytes) as f64 / 125.0 / s);
     let resultado = if placa {
         log!("live: o teste nao comecou: {:?}", imagem.ok().and_then(|r| r.err()));
         "placa"
@@ -681,16 +703,16 @@ fn ensaiar(l: &Arc<live::Live>, avisar: impl Fn(Value)) -> Value {
                     live::Falha::Caiu(t) if durou < Duration::from_secs(8) => ("recusada", t),
                     live::Falha::Caiu(t) => ("caiu", t),
                 };
-                log!("live: teste {r}: {}", l.sem_chave(&t));
+                log!("live: teste {r}: {}", saida.sem_chave(&t));
                 r
             }
             _ if PARAR_ENSAIO.load(Ordering::Relaxed) => "parado",
-            _ if fps < 54.0 || n(&l.pulados) > 150 || n(&l.espera) > 1500 => "instavel",
+            _ if fps < 54.0 || n(&saida.pulados) > 150 || n(&saida.espera) > 1500 => "instavel",
             _ => "boa",
         }
     };
-    log!("live: teste {resultado}, {fps:.1} quadros/s, {kbps:.0} kbps, maior espera {} ms, {} pulados, {} perdidos na placa", n(&l.espera), n(&l.pulados), n(&l.perdidos));
-    json!({"fim": resultado, "kbps": kbps as u32, "fps": fps, "espera": n(&l.espera)})
+    log!("live: teste {resultado}, {fps:.1} quadros/s, {kbps:.0} kbps, maior espera {} ms, {} pulados, {} perdidos na placa", n(&saida.espera), n(&saida.pulados), n(&l.perdidos));
+    json!({"fim": resultado, "kbps": kbps as u32, "fps": fps, "espera": n(&saida.espera)})
 }
 
 /// `--testar <segundos> <arquivo.mp4>`: grava a tela agora, com os ajustes atuais.
@@ -699,9 +721,9 @@ pub fn testar(segundos: u64, destino: &Path) {
     let anel = Arc::new(Mutex::new(Ring::no_disco(MAXIMO, ajustes::pasta().join("temporario"))));
     let a = Ajustes { segundos: MAXIMO, ..Ajustes::ler() };
     jogo::definir(a.lista_de_jogos(), vec![], false);
-    if live::de_mentira().is_some() {
+    if live::de_mentira(Plataforma::Twitch).is_some() {
         let altura = std::env::var("CORTA_LIVE_ALTURA").ok().and_then(|a| a.parse().ok()).unwrap_or(1080);
-        println!("live: {:?}", entrar_ao_vivo(Plataforma::Twitch, altura, 0, true));
+        println!("live: {:?}", entrar_ao_vivo(&[Plataforma::Twitch], altura, 0, true).map_err(|e| e.0));
     }
     let g = Gravacao::iniciar(&a, &anel);
     // Igual ao programa: cinco segundos depois de ligar, devolve o que sobrou.

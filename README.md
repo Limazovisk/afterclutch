@@ -32,7 +32,7 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.
 - Junta vários clipes em uma montagem. Dentro do editor, abra a **Galeria**, clique nos clipes, corte cada um e arraste para mudar a ordem.
 - Exporta em 20 ou 50 MB, para caber no Discord.
-- Transmite o jogo ao vivo na Twitch, no Kick ou no YouTube, com volume e mudo de cada som e taxa de bits à sua escolha. Os clipes continuam funcionando durante a live.
+- Transmite o jogo ao vivo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, com prévia da imagem, volume e mudo de cada som e taxa de bits à sua escolha. Os clipes continuam funcionando durante a live.
 - Continua no jogo quando você troca de janela com Alt+Tab, no clipe e na live.
 - Avisa quando sai versão nova, se atualiza com um clique, se você quiser, e mostra o que mudou.
 - Não envia seus clipes para a internet: eles ficam só no seu PC.
@@ -80,7 +80,7 @@ O código inteiro está aqui, para qualquer pessoa conferir. O que ele faz enqua
 - Pergunta ao Windows o nome e o caminho dos programas abertos, para reconhecer o jogo.
 - Só abre a webcam se você ligar essa opção: durante a gravação, e em Configurações enquanto a prévia dela está à vista.
 - Não lê nem altera a memória do jogo, não injeta nada nele e não mexe nos arquivos dele.
-- Em Configurações > Transmitir, o jogo só vai para a Twitch, o Kick ou o YouTube depois que você clica. Com o jogo minimizado ou fechado, aparece a tela "Já volto", sem som. O teste de conexão, só na Twitch, envia uma imagem inventada. As chaves ficam protegidas pelo Windows, neste PC ([código](gravador/src/chave.rs)).
+- Em Configurações > Transmitir, o jogo só vai para os canais que você ligar, e só depois que você clica. Com o jogo minimizado ou fechado, aparece a tela "Já volto", sem som. O teste de conexão, só na Twitch, envia uma imagem inventada. As chaves ficam protegidas pelo Windows, neste PC ([código](gravador/src/chave.rs)).
 - Fora isso, só usa a internet para ver, ao abrir a janela, se saiu versão nova nesta página do GitHub, e para baixar o instalador se você mandar ([código](src/atualizar.rs)). O aviso pode ser desligado em Configurações > Inicialização. Nenhum clipe ou ajuste é enviado. A janela é desenhada pelo WebView2, da Microsoft, que faz parte do Windows.
 
 Duas coisas podem chamar a atenção em uma verificação, e é melhor saber antes:
