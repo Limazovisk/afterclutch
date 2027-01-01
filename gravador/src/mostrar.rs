@@ -46,9 +46,27 @@ pub fn sem_jogo() -> bool {
     matches!(escolhida(), Some(Vista::Tela | Vista::Janela(_)))
 }
 
+/// O programa da janela escolhida.
+pub fn programa() -> Option<String> {
+    DONA.lock().as_ref().map(|d| d.1.clone())
+}
+
 /// O som da janela escolhida vai junto, na faixa do jogo.
 pub fn com_som() -> Option<String> {
-    DONA.lock().as_ref().map(|d| d.1.clone())
+    programa().filter(|e| so_dele(e))
+}
+
+/// O Windows entrega o som de um programa junto com o dos que ele abriu, e o Explorador abre quase todos:
+/// entrariam sons que a pessoa não escolheu.
+fn so_dele(exe: &str) -> bool {
+    !exe.eq_ignore_ascii_case("explorer.exe")
+}
+
+#[cfg(test)]
+#[test]
+fn explorador_nao_traz_o_som_dos_outros() {
+    assert!(!so_dele("explorer.exe") && !so_dele("Explorer.EXE"));
+    assert!(so_dele("brave.exe") && so_dele("iexplore.exe"));
 }
 
 /// A última janela pedida não deu imagem. A tela conta isso uma vez.
@@ -134,7 +152,7 @@ pub fn estado() -> Value {
         None => Value::Null,
         Some(Vista::Jogo) => json!({"qual": "jogo"}),
         Some(Vista::Tela) => json!({"qual": "tela"}),
-        Some(Vista::Janela(h)) => json!({"qual": "janela", "id": h, "exe": com_som(), "titulo": titulo(HWND(h as _)), "minimizada": crate::janela::minimizada(h)}),
+        Some(Vista::Janela(h)) => json!({"qual": "janela", "id": h, "exe": programa(), "titulo": titulo(HWND(h as _)), "minimizada": crate::janela::minimizada(h)}),
     }
 }
 

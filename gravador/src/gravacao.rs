@@ -87,6 +87,8 @@ impl Gravador {
     pub fn comecar(anel: &Arc<Mutex<Ring>>, jogo: String, pasta: PathBuf, camera: bool, ultimo: &Arc<Mutex<String>>) -> Self {
         let a = Arc::new(Andamento::default());
         let (anel, b, ultimo) = (anel.clone(), a.clone(), ultimo.clone());
+        // Com algum volume mudado no mixer, os sons da gravação são os dela desde o começo.
+        anel.lock().misturar(crate::mixer::GRAVACAO.mexida().then_some(i64::MIN));
         *ATUAL.lock() = Some(a.clone());
         let linha = std::thread::spawn(move || {
             let r = gravar(&anel, &b, &jogo, &pasta, camera, &ultimo);

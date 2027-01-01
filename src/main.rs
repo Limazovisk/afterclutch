@@ -596,8 +596,8 @@ fn receber(app: &Arc<App>, texto: &str) {
         }
         "live_tirar" => gravador::tirar_canal(plataforma(&m)),
         "live_mudo" => gravador::silenciar(Some(m["mudo"].as_bool().unwrap_or(true))),
-        "live_volume" => gravador::volume_na_live(m["nome"].as_str().unwrap_or(""), &m["canal"]),
-        "live_niveis" => app.mandar(json!({"tipo": "live_niveis", "n": gravador::niveis_da_live()})),
+        "volume" => gravador::mudar_volume(m["gravacao"] == true, m["nome"].as_str().unwrap_or(""), &m["canal"]),
+        "niveis" => app.mandar(json!({"tipo": "niveis", "gravacao": m["gravacao"], "n": gravador::niveis(m["gravacao"] == true)})),
         "fontes" => app.mandar(json!({"tipo": "fontes", "v": gravador::estado_das_fontes()})),
         "fonte_guardar" => {
             let id = m["id"].as_u64().unwrap_or(0) as u32;

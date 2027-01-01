@@ -490,6 +490,11 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               <div class="previa" id="r-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da gravação" role="img"></canvas><p id="r-tela-d"></p><span id="r-selo" hidden></span></div>
               <div class="linha-aj"><div><b id="r-t" class="num"></b><span class="sub" id="r-d" role="status"></span></div><button class="bt" id="r-botao"></button></div>
             </div>
+            <div class="cartao" id="r-mixer"><h2 class="com">Mixer<button class="bt" data-ir="aj-audio">Escolher os sons</button></h2>
+              <div id="r-canais"></div>
+              <div class="canal soma"><svg><use href="#i-camera"/></svg><div><b>Na gravação</b><span class="sub">Tudo junto</span></div><div class="nivel" data-nivel=""><i></i></div><span></span><span></span></div>
+              <p class="nota" id="r-mixer-d" role="status"></p>
+            </div>
             </div><div>
             <div data-ap></div>
             <div class="cartao">
@@ -1593,21 +1598,27 @@ $('l-testar').onclick = () => {
 const TAXAS = [2500, 3500, 4500, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 17000, 20000];
 
 // ---------- mixer da live ----------
-// Cada canal tem o nome da faixa do clipe. O volume daqui só vale na live.
-const canais = () => [...SONS.filter(([k]) => grav[k]).map(([k, nome]) => ({ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] })), ...grav.outros.map(p => ({ nome: p.replace(/\.[^.]*$/, ''), rotulo: semExe(p), icone: 'som' })), ...(grav.fontes.some(f => f.liga) ? [{ nome: 'Alertas', icone: 'alerta' }] : [])];
-const canal = n => ({ v: 1, m: false, ...grav.live_sons?.[n] });
-const mudoDe = n => n === 'Microfone' ? noAr() && !!live.ar.mudo : canal(n).m;
+// Cada canal tem o nome da faixa do clipe. São duas mesas com volumes separados, uma em cada página; o clipe não muda.
+const MESAS = {
+  'aj-live': { caixa: 'l-canais', nota: 'l-mixer-d', guarda: 'live_sons', gravacao: false, na: 'na live', muda: 'Só muda a live, na hora. O clipe e a gravação ficam com o volume de sempre.', parada: 'Só muda a live. As barras se mexem quando a gravação está ligada, com um jogo aberto.' },
+  'aj-gravar': { caixa: 'r-canais', nota: 'r-mixer-d', guarda: 'gravar_sons', gravacao: true, na: 'na gravação', muda: 'Só muda a gravação, na hora. Os clipes e a live ficam com o volume de sempre.', parada: 'Só muda a gravação. As barras se mexem com um jogo aberto.' },
+};
+const canais = m => [...SONS.filter(([k]) => grav[k]).map(([k, nome]) => ({ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] })), ...grav.outros.map(p => ({ nome: p.replace(/\.[^.]*$/, ''), rotulo: semExe(p), icone: 'som' })), ...(!m.gravacao && grav.fontes.some(f => f.liga) ? [{ nome: 'Alertas', icone: 'alerta' }] : [])];
+const canal = (m, n) => ({ v: 1, m: false, ...grav[m.guarda]?.[n] });
+// Na live, o microfone tem um mudo próprio, com tecla, que não fica guardado.
+const micDaLive = (m, n) => !m.gravacao && n === 'Microfone';
+const mudoDe = (m, n) => micDaLive(m, n) ? noAr() && !!live.ar.mudo : canal(m, n).m;
 const decibeis = v => v ? `${v > 1 ? '+' : v < 1 ? '−' : ''}${Math.abs(20 * Math.log10(v)).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dB` : 'Sem som';
 let barras = {}, estouro = 0, guardaVolume = 0;
-function mudarCanal(n, muda) {
-  const c = { ...canal(n), ...muda };
-  grav.live_sons = { ...grav.live_sons, [n]: c };
-  mandar('live_volume', { nome: n, canal: c }); telaMixer();
-  // Já vale na live. O arquivo espera a pessoa parar de mexer: gravações seguidas poderiam terminar fora de ordem.
+function mudarCanal(m, n, muda) {
+  const c = { ...canal(m, n), ...muda };
+  grav[m.guarda] = { ...grav[m.guarda], [n]: c };
+  mandar('volume', { gravacao: m.gravacao, nome: n, canal: c }); telaMixer(m);
+  // Já está valendo. O arquivo espera a pessoa parar de mexer: gravações seguidas poderiam terminar fora de ordem.
   clearTimeout(guardaVolume); guardaVolume = setTimeout(() => salvarGravador({}), 250);
 }
-function telaMixer() {
-  const cs = canais(), marca = JSON.stringify(cs), caixa = $('l-canais');
+function telaMixer(m = MESAS['aj-live']) {
+  const cs = canais(m), marca = JSON.stringify(cs), caixa = $(m.caixa);
   if (caixa.dataset.marca !== marca) {
     caixa.dataset.marca = marca;
     caixa.replaceChildren(...cs.map(({ nome, rotulo, icone }) => {
@@ -1615,40 +1626,44 @@ function telaMixer() {
       l.className = 'canal'; l.dataset.canal = nome;
       l.innerHTML = `<svg><use href="#i-${icone}"/></svg><div><b></b><span class="sub num"></span></div><div class="barra"><div class="nivel"><i></i></div><input type="range" min="0" max="200" step="1" title="Dois cliques voltam a 100%"></div><span class="num"></span><button class="cala"><svg><use/></svg></button>`;
       l.querySelector('b').textContent = l.querySelector('b').title = rotulo || nome; l.querySelector('.nivel').dataset.nivel = nome;
-      const r = l.querySelector('input'); r.setAttribute('aria-label', `Volume na live: ${rotulo || nome}`);
-      r.oninput = () => mudarCanal(nome, { v: r.value / 100 });
-      r.ondblclick = () => mudarCanal(nome, { v: 1 });
-      l.querySelector('button').onclick = () => nome === 'Microfone' ? $('l-mudo').onclick() : mudarCanal(nome, { m: !canal(nome).m });
+      const r = l.querySelector('input'); r.setAttribute('aria-label', `Volume ${m.na}: ${rotulo || nome}`);
+      r.oninput = () => mudarCanal(m, nome, { v: r.value / 100 });
+      r.ondblclick = () => mudarCanal(m, nome, { v: 1 });
+      l.querySelector('button').onclick = () => micDaLive(m, nome) ? $('l-mudo').onclick() : mudarCanal(m, nome, { m: !canal(m, nome).m });
       return l;
     }));
     if (!cs.length) caixa.append(vazioAj('Nenhum som escolhido. Clique em “Escolher os sons”.'));
   }
   caixa.querySelectorAll('.canal').forEach(l => {
-    const n = l.dataset.canal, { v } = canal(n), mudo = mudoDe(n), b = l.querySelector('button'), r = l.querySelector('input');
+    const n = l.dataset.canal, { v } = canal(m, n), mudo = mudoDe(m, n), b = l.querySelector('button'), r = l.querySelector('input');
     l.classList.toggle('calado', mudo); r.value = Math.round(v * 100); r.setAttribute('aria-valuetext', `${Math.round(v * 100)}%`);
     l.querySelector('div .sub').textContent = mudo ? 'Mudo' : v === 1 ? 'Volume normal' : decibeis(v); l.querySelector(':scope > .num').textContent = `${Math.round(v * 100)}%`;
-    b.setAttribute('aria-pressed', mudo); b.setAttribute('aria-label', `Mudo na live: ${l.querySelector('b').textContent}`); b.querySelector('use').setAttribute('href', mudo ? '#i-mudo' : '#i-som');
-    b.disabled = n === 'Microfone' && !noAr(); b.title = b.disabled ? 'O microfone pode ser silenciado durante a live' : mudo ? 'Voltar a tocar na live' : 'Deixar mudo na live';
+    b.setAttribute('aria-pressed', mudo); b.setAttribute('aria-label', `Mudo ${m.na}: ${l.querySelector('b').textContent}`); b.querySelector('use').setAttribute('href', mudo ? '#i-mudo' : '#i-som');
+    b.disabled = micDaLive(m, n) && !noAr(); b.title = b.disabled ? 'O microfone pode ser silenciado durante a live' : mudo ? `Voltar a tocar ${m.na}` : `Deixar mudo ${m.na}`;
   });
 }
-function chegouNivel(n) {
-  document.querySelectorAll('[data-nivel]').forEach(d => {
+let mesaDasBarras = '';
+function chegouNivel({ n, gravacao }) {
+  const m = MESAS[tela];
+  if (!m || m.gravacao !== !!gravacao) return;      // resposta da página de antes
+  if (mesaDasBarras !== tela) { mesaDasBarras = tela; barras = {}; estouro = 0; }
+  $(tela).querySelectorAll('[data-nivel]').forEach(d => {
     const c = d.dataset.nivel, db = 20 * Math.log10(Math.max(n[c] || 0, 1e-4));
     barras[c] = Math.max(db, (barras[c] ?? -60) - 2);
     d.firstChild.style.clipPath = `inset(0 ${100 - Math.min(1, Math.max(0, (barras[c] + 60) / 60)) * 100}% 0 0)`;
   });
   if (n[''] > 1) estouro = Date.now();
-  const alto = Date.now() - estouro < 3000, t = alto ? 'Alto demais: o som está distorcendo na live. Baixe o canal mais forte.' : aberto && jogoAgora.exe || grav.tela ? 'Só muda a live, na hora. O clipe fica com o volume de sempre.' : 'Só muda a live. As barras se mexem quando a gravação está ligada, com um jogo aberto.';
-  if ($('l-mixer-d').textContent !== t) $('l-mixer-d').textContent = t;
-  $('l-mixer-d').style.color = alto ? '#ffb0b0' : '';
+  const alto = Date.now() - estouro < 3000, d = $(m.nota), t = alto ? `Alto demais: o som está distorcendo ${m.na}. Baixe o canal mais forte.` : aberto && jogoAgora.exe || grav.tela || gravandoVideo() ? m.muda : m.parada;
+  if (d.textContent !== t) d.textContent = t;
+  d.style.color = alto ? '#ffb0b0' : '';
 }
-setInterval(() => { if (tela === 'aj-live' && !document.hidden) mandar('live_niveis'); }, 80);
+setInterval(() => { const m = MESAS[tela]; if (m && !document.hidden) mandar('niveis', { gravacao: m.gravacao }); }, 80);
 function erroDaChave(e) {
   const p = PLATAFORMAS[live.aberta] || PLATAFORMAS.twitch;
   $('l-erro').textContent = { formato: `Isso não parece uma chave ${p.da}. ${p.formato}`, servidor: 'Esse endereço não parece do Kick. Copie o “Stream URL” do painel, que começa com rtmps://.', windows: 'O Windows não conseguiu proteger a chave.', disco: 'Não consegui guardar a chave.' }[e] || 'Cole com Ctrl+V. Ela não aparece na tela.';
 }
 function chegouLive(m) {
-  if (m.tipo === 'live_niveis') return chegouNivel(m.n);
+  if (m.tipo === 'niveis') return chegouNivel(m);
   if (m.tipo === 'fontes' || m.tipo === 'fonte') return chegouFonte(m);
   if (m.tipo === 'live_ar') { live.ar = m.v; return telaLive(); }
   if (m.tipo === 'live_nao_juntou') return aviso(`${frase(PLATAFORMAS[m.plataforma].a)} não entrou na live`, m.motivo === 'sem_chave' ? porque(m.plataforma, m.motivo) : 'Espere um instante e tente de novo.', '', 5000);
@@ -2400,6 +2415,7 @@ function telaGravar() {
   $('r-selo').hidden = !temImagem; $('r-selo').className = on ? 'ar' : ''; $('r-selo').textContent = on ? 'Gravando' : 'Prévia';
   const q = qualidade(), porHora = (q.mbps + .8 + (grav.camera && !grav.camera_dentro ? 4 : 0)) / 8 * 3600e6;
   $('r-pasta').textContent = rec.pasta || ''; $('r-cabe').textContent = rec.livre == null ? 'O disco dessa pasta não está ligado' : `Cabem umas ${Math.max(0, Math.floor((rec.livre - 1e9) / porHora))} horas neste disco`;
+  telaMixer(MESAS['aj-gravar']);
   $('r-nota').textContent = `Na qualidade de agora, ${q.h}p a ${q.fps} quadros, cada hora ocupa uns ${tamanho(porHora)}. O vídeo vai para o disco durante a gravação: se o PC desligar, só os últimos segundos se perdem. Com o disco quase cheio, ela para sozinha e fica salva.`;
 }
 
@@ -2427,7 +2443,7 @@ function telaAparece() {
     }));
     if (!v.length) el.innerHTML = `<p class="sub">${janelas ? 'Nenhuma outra janela aberta.' : 'Procurando janelas…'}</p>`;
   }
-  $('ap-nota').textContent = (q === 'janela' ? `${grav.jogo ? 'O som dela entra junto.' : 'O som do jogo está desligado em Áudio, então o dela também não entra.'} No navegador, aparece a aba que estiver aberta. ` : q === 'tela' ? 'Aparece tudo o que estiver no monitor principal. ' : '')
+  $('ap-nota').textContent = (q === 'janela' ? `${aparece?.exe?.toLowerCase() === 'explorer.exe' ? 'O Explorador de Arquivos entra sem som.' : grav.jogo ? 'O som dela entra junto.' : 'O som do jogo está desligado em Áudio, então o dela também não entra.'} No navegador, aparece a aba que estiver aberta. ` : q === 'tela' ? 'Aparece tudo o que estiver no monitor principal. ' : '')
     + 'Dá para trocar durante a gravação ou a live. Vale para a gravação, a live e os clipes, e volta ao normal quando você para.';
 }
 function trocarImagem(qual, j) {
@@ -2510,7 +2526,7 @@ function receber(m) {
     if (m.pc) pc = m.pc;
     $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...(m.microfones || []).map(x => new Option(x.nome, x.id)));
     telaGravador();
-  } else if (m.tipo.startsWith('live') || m.tipo.startsWith('fonte')) { chegouLive(m);
+  } else if (m.tipo.startsWith('live') || m.tipo.startsWith('fonte') || m.tipo === 'niveis') { chegouLive(m);
   } else if (m.tipo === 'novidades') { if (!$('novidades').open) abrirNovidades(m.desde);
   } else if (m.tipo === 'versao') {
     if (m.erro) mudarVersao({ atual: m.atual, passo: versao.nova ? 'nova' : '', nota: 'Não consegui consultar agora. Confira a internet e tente de novo.' });

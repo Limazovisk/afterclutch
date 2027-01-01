@@ -51,7 +51,19 @@ pub struct Ring {
     /// Com o disco quase cheio, o máximo de bytes guardados. Zero: sem limite.
     teto: usize,
     deposito: Deposito,
+    mistura: Option<Mistura>,
 }
+
+/// Os sons da gravação em andamento, quando ela tem volumes próprios. Os clipes não leem daqui.
+struct Mistura {
+    vez: u32,
+    /// Antes deste instante, a gravação usa os sons de sempre.
+    desde: i64,
+    filas: Vec<VecDeque<Guardado>>,
+}
+
+/// O gravador copia quatro vezes por segundo: isto é folga.
+const MISTURA: i64 = 10 * SECOND;
 
 /// Até onde o gravador já copiou: o último pacote de cada fila. A fila não sabe que ele existe.
 #[derive(Default)]
@@ -158,6 +170,32 @@ impl Ring {
         self.trim();
     }
 
+    /// Começa (com o instante em que passa a valer) ou termina os sons próprios da gravação.
+    pub fn misturar(&mut self, desde: Option<i64>) {
+        static VEZ: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+        let vez = VEZ.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        self.mistura = desde.map(|desde| Mistura { vez, desde, filas: Vec::new() });
+    }
+
+    /// Qual mistura está valendo, desde quando, e se ela ainda não tem nada.
+    pub fn mistura(&self) -> Option<(u32, i64, bool)> {
+        self.mistura.as_ref().map(|m| (m.vez, m.desde, m.filas.iter().all(|f| f.is_empty())))
+    }
+
+    pub fn push_mistura(&mut self, faixa: usize, p: Packet) {
+        let Some(m) = &mut self.mistura else { return };
+        m.filas.resize_with(m.filas.len().max(faixa + 1), VecDeque::new);
+        let f = &mut m.filas[faixa];
+        // Um recomeço do som não pode repetir um pedaço.
+        if p.pts < m.desde || f.back().is_some_and(|u| u.pts >= p.pts) {
+            return;
+        }
+        while f.front().is_some_and(|u| u.pts < p.pts - MISTURA) {
+            f.pop_front();
+        }
+        f.push_back(self.deposito.guardar(p.pts, p.key, &p.data, p.data.len() as u32));
+    }
+
     pub fn bytes(&self) -> usize {
         self.bytes
     }
@@ -177,6 +215,10 @@ impl Ring {
         }
         self.camera.clear();
         self.bytes = 0;
+        // Os volumes escolhidos continuam valendo no que vier depois.
+        if let Some(m) = &mut self.mistura {
+            (m.desde, m.filas) = (i64::MIN, Vec::new());
+        }
         self.deposito.soltar();
     }
 
@@ -226,6 +268,19 @@ impl Ring {
         marca.filas.resize(filas.len(), None);
         let t0 = marca.comeco.unwrap_or(i64::MAX);
         let novas = filas.iter().zip(&mut marca.filas).enumerate().map(|(i, (f, m))| {
+            if let Some(x) = self.mistura.as_ref().filter(|_| (1..=self.audio.len()).contains(&i)) {
+                // Os sons de sempre até a virada, e os da gravação daí em diante.
+                let depois = |p: &&Guardado| p.pts >= t0 && m.as_ref().is_none_or(|m| p.pts > m.pts);
+                let mut v: Vec<_> = f.iter().rev().take_while(depois).filter(|p| p.pts < x.desde).cloned().collect();
+                v.reverse();
+                let n = v.len();
+                v.extend(x.filas.get(i - 1).into_iter().flat_map(|f| f.iter().rev().take_while(depois)).cloned());
+                v[n..].reverse();
+                if let Some(u) = v.last() {
+                    *m = Some(u.clone());
+                }
+                return v;
+            }
             let quantos = f.iter().rev().take_while(|p| p.pts >= t0 && !m.as_ref().is_some_and(|m| m.mesmo(p))).count();
             let mut v: Vec<_> = f.iter().skip(f.len() - quantos).cloned().collect();
             // A câmera também precisa começar em um quadro inteiro.
@@ -320,6 +375,34 @@ mod tests {
         ring.set_camera(VideoFormat { fps: 30, ..f });
         assert!(ring.camera.is_empty() && ring.bytes() < antes && ring.seconds() >= 5);
         assert!(ring.snapshot(3).unwrap().camera.is_none());
+    }
+
+    #[test]
+    fn gravacao_com_volume_proprio() {
+        let mut ring = ring(5);
+        ring.set_format(VideoFormat { width: 2, height: 2, fps: 10, seq_header: vec![] });
+        let som = |i: i64| Packet { pts: i * SECOND / 10, key: true, data: vec![7; 20] };
+        fill(&mut ring, 0, 3);
+        let mut marca = Marca::default();
+        let mut tudo = ring.desde(&mut marca).filas.remove(1);
+        // A pessoa mexe no volume no meio: vale a partir de 3,4 s.
+        ring.misturar(Some(34 * SECOND / 10));
+        for s in 3..40 {
+            fill(&mut ring, s, 1);
+            (s * 10..s * 10 + 10).for_each(|i| ring.push_mistura(0, som(i)));
+            ring.push_mistura(0, som(s * 10 + 2));
+            tudo.extend(ring.desde(&mut marca).filas.remove(1));
+        }
+        assert!(tudo.len() == 380 && tudo.windows(2).all(|p| p[1].pts - p[0].pts == SECOND / 10));
+        assert!(tudo.iter().all(|p| (p.tamanho == 20) == (p.pts >= 34 * SECOND / 10)));
+        assert!(ring.mistura.as_ref().unwrap().filas[0].len() <= 101);
+        // O clipe continua com os sons de sempre.
+        assert!(ring.snapshot(3).unwrap().audio[0].iter().all(|p| p.tamanho == 10));
+        // Com os volumes valendo desde o começo, nada do som de sempre entra.
+        ring.misturar(Some(i64::MIN));
+        assert!(ring.desde(&mut Marca::default()).filas[1].is_empty() && ring.mistura().unwrap().2);
+        ring.misturar(None);
+        assert!(!ring.desde(&mut Marca::default()).filas[1].is_empty() && ring.mistura().is_none());
     }
 
     #[test]

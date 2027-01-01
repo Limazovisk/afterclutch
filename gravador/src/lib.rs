@@ -214,7 +214,8 @@ impl App {
             self.tecla_ok = !novos.ligado || RegisterHotKey(Some(janela), TECLA, m, novos.tecla).is_ok();
         }
         LIGADO.store(novos.ligado, Ordering::Relaxed);
-        mixer::definir(novos.sons_na_live.clone());
+        mixer::LIVE.definir(novos.sons_na_live.clone());
+        mixer::GRAVACAO.definir(novos.sons_na_gravacao.clone());
         fontes::definir(novos.fontes.clone());
         // Desligar a gravação para tudo.
         self.quer &= novos.ligado || !self.ajustes.ligado;
@@ -235,7 +236,7 @@ impl App {
     /// O nome que vai no arquivo: o do jogo, o da janela escolhida ou "Tela".
     fn nome(&self) -> String {
         match mostrar::atual(self.ajustes.tela) {
-            mostrar::Vista::Janela(_) => mostrar::com_som().map_or("Janela".into(), |e| maiuscula(rt::path::file_stem(&e))),
+            mostrar::Vista::Janela(_) => mostrar::programa().map_or("Janela".into(), |e| maiuscula(rt::path::file_stem(&e))),
             // Com o jogo atrás de outra janela, a imagem é da tela.
             mostrar::Vista::Tela if !jogo::na_frente() => "Tela".into(),
             _ => self.jogo.as_ref().map_or("Clipe", |j| &j.0).into(),
@@ -356,7 +357,8 @@ impl App {
             if novos != self.ajustes {
                 if self.ajustes.continua_gravando(&novos) {
                     *camera::LUGAR.lock() = novos.camera_lugar;
-                    mixer::definir(novos.sons_na_live.clone());
+                    mixer::LIVE.definir(novos.sons_na_live.clone());
+                    mixer::GRAVACAO.definir(novos.sons_na_gravacao.clone());
                     fontes::definir(novos.fontes.clone());
                     self.anel.lock().set_keep(novos.segundos);
                     self.ajustes = novos;
@@ -684,7 +686,18 @@ pub fn trocar_imagem(qual: &str, id: isize) -> bool {
 }
 
 pub use live::Plataforma;
-pub use mixer::{mudar as volume_na_live, niveis as niveis_da_live};
+fn mesa(gravacao: bool) -> &'static mixer::Mesa {
+    if gravacao { &mixer::GRAVACAO } else { &mixer::LIVE }
+}
+
+/// O volume de um som na gravação ou na live.
+pub fn mudar_volume(gravacao: bool, nome: &str, v: &Value) {
+    mesa(gravacao).mudar(nome, v);
+}
+
+pub fn niveis(gravacao: bool) -> Value {
+    mesa(gravacao).niveis()
+}
 pub use chave::{apagar as apagar_chave, existe as tem_chave, guardar as guardar_chave};
 
 /// Ajustes, chave e registros ficam aqui.
