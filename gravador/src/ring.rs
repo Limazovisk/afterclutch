@@ -53,6 +53,21 @@ pub struct Ring {
     deposito: Deposito,
 }
 
+/// Até onde o gravador já copiou: o último pacote de cada fila. A fila não sabe que ele existe.
+#[derive(Default)]
+pub struct Marca {
+    filas: Vec<Option<Guardado>>,
+    comeco: Option<i64>,
+}
+
+/// O que entrou desde a última vez: imagem, sons e câmera, nessa ordem.
+pub struct Novos {
+    pub formato: Option<VideoFormat>,
+    pub camera: Option<VideoFormat>,
+    pub nomes: Vec<String>,
+    pub filas: Vec<Vec<Guardado>>,
+}
+
 impl Ring {
     pub fn new(seconds: u32) -> Self {
         // A couple of seconds of slack so we can always start on a keyframe.
@@ -202,6 +217,29 @@ impl Ring {
         }
     }
 
+    /// Na primeira vez, começa no quadro inteiro mais novo.
+    pub fn desde(&self, marca: &mut Marca) -> Novos {
+        if marca.comeco.is_none() {
+            marca.comeco = self.video.iter().rev().find(|p| p.key).map(|p| p.pts);
+        }
+        let filas: Vec<_> = [&self.video].into_iter().chain(&self.audio).chain([&self.camera]).collect();
+        marca.filas.resize(filas.len(), None);
+        let t0 = marca.comeco.unwrap_or(i64::MAX);
+        let novas = filas.iter().zip(&mut marca.filas).enumerate().map(|(i, (f, m))| {
+            let quantos = f.iter().rev().take_while(|p| p.pts >= t0 && !m.as_ref().is_some_and(|m| m.mesmo(p))).count();
+            let mut v: Vec<_> = f.iter().skip(f.len() - quantos).cloned().collect();
+            // A câmera também precisa começar em um quadro inteiro.
+            if i + 1 == filas.len() && m.is_none() {
+                v.drain(..v.iter().position(|p| p.key).unwrap_or(v.len()));
+            }
+            if let Some(u) = v.last() {
+                *m = Some(u.clone());
+            }
+            v
+        });
+        Novos { filas: novas.collect(), formato: self.format.clone(), camera: self.camera_format.clone(), nomes: self.audio_names.clone() }
+    }
+
     /// Grab the last `seconds` of footage, starting at the closest keyframe at
     /// or before the requested start.
     pub fn snapshot(&self, seconds: u32) -> Option<Clip> {
@@ -282,6 +320,30 @@ mod tests {
         ring.set_camera(VideoFormat { fps: 30, ..f });
         assert!(ring.camera.is_empty() && ring.bytes() < antes && ring.seconds() >= 5);
         assert!(ring.snapshot(3).unwrap().camera.is_none());
+    }
+
+    #[test]
+    fn o_gravador_recebe_cada_pacote_uma_vez() {
+        let mut ring = ring(5);
+        ring.set_format(VideoFormat { width: 2, height: 2, fps: 10, seq_header: vec![] });
+        fill(&mut ring, 0, 3);
+        let mut marca = Marca::default();
+        let mut tudo = ring.desde(&mut marca).filas;
+        assert!(tudo[0].len() == 10 && tudo[0][0].key && tudo[1].len() == 10 && tudo[2].is_empty());
+        assert!(ring.desde(&mut marca).filas.iter().all(|f| f.is_empty()));
+        for s in 3..40 {
+            fill(&mut ring, s, 1);
+            for (t, n) in tudo.iter_mut().zip(ring.desde(&mut marca).filas) {
+                t.extend(n);
+            }
+        }
+        for f in &tudo[..2] {
+            assert!(f.len() == 380 && f.windows(2).all(|p| p[1].pts - p[0].pts == SECOND / 10));
+        }
+        // Esvaziada e cheia de novo: continua do que entrou depois.
+        ring.clear();
+        fill(&mut ring, 50, 1);
+        assert_eq!(ring.desde(&mut marca).filas[0].len(), 10);
     }
 
     #[test]

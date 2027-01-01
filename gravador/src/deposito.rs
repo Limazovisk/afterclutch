@@ -142,6 +142,11 @@ pub struct Guardado {
 }
 
 impl Guardado {
+    /// É o mesmo pacote, e não só um igual?
+    pub fn mesmo(&self, o: &Self) -> bool {
+        self.pos == o.pos && Arc::ptr_eq(&self.trecho, &o.trecho)
+    }
+
     pub fn ler(&self) -> Result<Vec<u8>> {
         self.trecho.ler(self.pos as u64, self.tamanho as usize)
     }

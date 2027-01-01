@@ -6,7 +6,7 @@ use crate::capture::{Converter, output_size, texture};
 use crate::clock::{self, SECOND};
 use crate::prelude::*;
 use crate::rt::Mutex;
-use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Result;
@@ -30,8 +30,18 @@ pub fn visto_ha() -> i64 {
     clock::now() - PEDIDO.load(Relaxed)
 }
 
+/// Quem olha é a página do gravador: sem os alertas, que só vão para a live.
+static GRAVACAO: AtomicBool = AtomicBool::new(false);
+
+pub fn so_a_gravacao() -> bool {
+    GRAVACAO.load(Relaxed)
+}
+
 /// Espera a próxima imagem. Nada, se o jogo não está aparecendo e não há live.
-pub fn buscar() -> Option<Vec<u8>> {
+pub fn buscar(gravacao: bool) -> Option<Vec<u8>> {
+    if GRAVACAO.swap(gravacao, Relaxed) != gravacao {
+        *PRONTA.lock() = None;
+    }
     for _ in 0..50 {
         let agora = clock::now();
         PEDIDO.store(agora, Relaxed);
@@ -91,7 +101,9 @@ impl Copia {
             return Ok(());
         }
         p.converter.convert(vez, 0)?;
-        cola.colar(device, context, &p.pequena, p.tamanho);
+        if !so_a_gravacao() {
+            cola.colar(device, context, &p.pequena, p.tamanho);
+        }
         unsafe {
             context.CopyResource(&p.ponte, &p.pequena);
             // Sem isto, a cópia pode ficar parada até a próxima ordem para a placa.

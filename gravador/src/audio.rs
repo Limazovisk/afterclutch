@@ -751,7 +751,13 @@ impl Sources {
         let processes = crate::util::processes();
         for &t in tracks {
             let TrackKind::App(track) = t else { continue };
-            let exes = &cfg.apps[track].exes;
+            // Na faixa do jogo entram também os reconhecidos depois do começo e a janela escolhida para aparecer.
+            let exes = &if cfg.apps[track].name == "Jogo" {
+                let tem = |e: &String| cfg.apps.iter().any(|a| a.name != "Jogo" && crate::util::combina(&a.exes, e));
+                crate::jogo::todos().into_iter().chain(crate::mostrar::com_som().filter(|e| !tem(e))).collect()
+            } else {
+                cfg.apps[track].exes.clone()
+            };
             // One stream per process tree: skip processes started by another
             // instance of the same app (browsers and Discord run dozens).
             let matching: Vec<&crate::util::Process> =
@@ -799,6 +805,7 @@ fn session(
     let mut portao = cfg.mic_key.map(crate::portao::Portao::novo);
     let mut last_device_check = clock::now();
     let mut last_app_check = clock::now();
+    let mut troca = crate::mostrar::vez();
 
     while !stop.load(Ordering::Relaxed) {
         for s in sources.list.iter_mut() {
@@ -817,8 +824,9 @@ fn session(
             last_device_check = now;
             sources.update_devices(cfg);
         }
-        if now - last_app_check > 2 * SECOND {
-            last_app_check = now;
+        let agora_e = crate::mostrar::vez();
+        if now - last_app_check > 2 * SECOND || troca != agora_e {
+            (last_app_check, troca) = (now, agora_e);
             sources.update_apps(cfg, &tracks);
         }
 

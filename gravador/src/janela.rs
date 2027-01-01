@@ -46,9 +46,10 @@ enum Meio {
 static SEM_SERVICO: AtomicBool = AtomicBool::new(false);
 
 impl Janela {
-    pub fn abrir(device: &ID3D11Device, hwnd: isize, fps: u32) -> Self {
+    /// `mouse`: o ponteiro entra na imagem. No jogo, quem desenha o dele é o próprio jogo.
+    pub fn abrir(device: &ID3D11Device, hwnd: isize, fps: u32, mouse: bool) -> Self {
         if !SEM_SERVICO.load(Relaxed) {
-            match Placa::abrir(device, hwnd, fps) {
+            match Placa::abrir(device, hwnd, fps, mouse) {
                 Ok(p) => return Self { hwnd, meio: Meio::Placa(p) },
                 Err(e) => {
                     log!("video: copia da janela pelo processador ({e})");
@@ -204,7 +205,7 @@ impl Drop for Placa {
 }
 
 impl Placa {
-    fn abrir(device: &ID3D11Device, hwnd: isize, fps: u32) -> Result<Self> {
+    fn abrir(device: &ID3D11Device, hwnd: isize, fps: u32, mouse: bool) -> Result<Self> {
         let formato = DirectXPixelFormat::B8G8R8A8UIntNormalized;
         let aparelho: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&device.cast::<IDXGIDevice>()?)? }.cast()?;
         let item: GraphicsCaptureItem = unsafe { factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?.CreateForWindow(HWND(hwnd as _))? };
@@ -212,7 +213,7 @@ impl Placa {
         let quadros = Direct3D11CaptureFramePool::CreateFreeThreaded(&aparelho, formato, 2, tamanho)?;
         let sessao = quadros.CreateCaptureSession(&item)?;
         // O que o Windows desta pessoa não tiver fica como ele decidir.
-        let _ = sessao.SetIsCursorCaptureEnabled(false);
+        let _ = sessao.SetIsCursorCaptureEnabled(mouse);
         if let Err(e) = sessao.SetIsBorderRequired(false) {
             log!("video: o Windows vai mostrar uma borda em volta do jogo ({e})");
         }

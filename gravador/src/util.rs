@@ -302,6 +302,10 @@ fn som_erro() -> Vec<u8> {
 
 /// Tesoura e duas notas subindo: clipe salvo. Duas notas graves descendo: não salvou.
 pub fn tocar_aviso(ok: bool) {
+    // Os roteiros de teste rodam calados.
+    if cfg!(debug_assertions) && std::env::var_os("CORTA_FORA").is_some() {
+        return;
+    }
     static CERTO: OnceLock<Vec<u8>> = OnceLock::new();
     static ERRO: OnceLock<Vec<u8>> = OnceLock::new();
     let som = if ok { CERTO.get_or_init(som_certo) } else { ERRO.get_or_init(som_erro) };

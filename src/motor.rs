@@ -233,7 +233,7 @@ pub fn miniaturas(arquivo: &Path, info: &Info, destino: &Path) -> Result<u64, St
     );
     rodar(
         comando("ffmpeg")
-            .args(["-v", "error", "-y", "-skip_frame", "nokey", "-i"])
+            .args(["-v", "error", "-y", "-discard:v", "nokey", "-skip_frame", "nokey", "-i"])
             .arg(arquivo)
             .args(["-map", "0:v:0", "-an", "-vf", &filtro, "-frames:v", "1", "-q:v", "4"])
             .arg(&tmp),
@@ -244,29 +244,44 @@ pub fn miniaturas(arquivo: &Path, info: &Info, destino: &Path) -> Result<u64, St
 }
 
 /// Picos do áudio (0 a 100), 10 por segundo, para desenhar a onda.
-pub fn onda(arquivo: &Path, info: &Info) -> Result<Vec<u8>, String> {
+///
+/// O som é lido aos poucos: o de uma gravação de horas não cabe bem na memória. `segue` para no meio
+/// quando a pessoa já abriu outro vídeo.
+pub fn onda(arquivo: &Path, info: &Info, segue: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
     if info.faixas.is_empty() {
         return Ok(vec![]);
     }
-    let bruto = rodar(
-        comando("ffmpeg")
-            .args(["-v", "error", "-i"])
-            .arg(arquivo)
-            .args(["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]),
-        "ffmpeg",
-    )?;
-    Ok(bruto
-        .chunks(800)
-        .map(|c| {
-            let pico = c
-                .chunks_exact(2)
-                .map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs())
-                .max()
-                .unwrap_or(0);
-            // Raiz quadrada: deixa visíveis os sons baixos sem estourar os altos.
-            ((pico as f64 / 32768.0).sqrt() * 100.0) as u8
-        })
-        .collect())
+    let mut filho = comando("ffmpeg")
+        .args(["-v", "quiet", "-i"])
+        .arg(arquivo)
+        .args(["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| nao_abriu("ffmpeg", e))?;
+    let mut saida = BufReader::with_capacity(64 << 10, filho.stdout.take().unwrap());
+    let (mut picos, mut c) = (Vec::new(), Vec::with_capacity(1600));
+    let pico = |c: &[u8]| {
+        let p = c.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap_or(0);
+        // Raiz quadrada: deixa visíveis os sons baixos sem estourar os altos.
+        ((p as f64 / 32768.0).sqrt() * 100.0) as u8
+    };
+    loop {
+        c.clear();
+        if (&mut saida).take(800).read_to_end(&mut c).is_err() || c.is_empty() {
+            break;
+        }
+        picos.push(pico(&c));
+        if picos.len() % 600 == 0 && !segue() {
+            let _ = filho.kill();
+            let _ = filho.wait();
+            return Err("outro vídeo foi aberto".into());
+        }
+    }
+    match filho.wait() {
+        Ok(s) if s.success() => Ok(picos),
+        _ => Err("ffmpeg: não consegui ler o som".into()),
+    }
 }
 
 /// Como o vídeo será comprimido para caber no limite.
@@ -332,17 +347,22 @@ struct Parte<'a> {
 
 /// Um clipe só é lido uma vez, do começo. Na montagem, cada volta a um clipe é uma leitura própria que
 /// começa um segundo antes do trecho: fora de ordem, uma leitura só guardaria o vídeo inteiro na memória.
+///
+/// Em uma gravação de horas, a leitura também pula: o que vem muito antes do primeiro trecho e os vãos
+/// muito grandes entre um e outro.
 fn partes<'a>(fontes: &'a [Fonte], trechos: &[Trecho]) -> Vec<Parte<'a>> {
     let mut v: Vec<(usize, Parte)> = vec![];
+    let segundos = |s: f64| (fontes[0].info.fps() * s).ceil() as u64;
     for &(n, a, b) in trechos {
         match v.last_mut() {
-            Some((m, p)) if *m == n && p.trechos.last().is_some_and(|u| u.1 <= a) => p.trechos.push((a, b)),
+            Some((m, p)) if *m == n && p.trechos.last().is_some_and(|u| u.1 <= a && a - u.1 < segundos(300.0)) => p.trechos.push((a, b)),
             _ => v.push((n, Parte { fonte: &fontes[n], desde: 0, trechos: vec![(a, b)] })),
         }
     }
-    if v.len() > 1 {
-        for (_, p) in &mut v {
-            p.desde = p.trechos[0].0.saturating_sub(fontes[0].info.fps().ceil() as u64);
+    let montagem = v.len() > 1;
+    for (_, p) in &mut v {
+        if montagem || p.trechos[0].0 > segundos(60.0) {
+            p.desde = p.trechos[0].0.saturating_sub(segundos(1.0));
         }
     }
     v.into_iter().map(|(_, p)| p).collect()
@@ -365,8 +385,11 @@ fn entradas(c: &mut Command, partes: &[Parte], fps: f64) {
     c.args(["-v", "error", "-y"]);
     for p in partes {
         if partes.len() > 1 {
+            c.args(["-threads", "2"]);
+        }
+        if partes.len() > 1 || p.desde > 0 {
             let fim = p.trechos.last().unwrap().1;
-            c.args(["-threads", "2", "-ss", &format!("{:.6}", p.desde as f64 / fps)]);
+            c.args(["-ss", &format!("{:.6}", p.desde as f64 / fps)]);
             c.args(["-t", &format!("{:.6}", (fim - p.desde) as f64 / fps + 1.0)]);
         }
         c.arg("-i").arg(&p.fonte.arquivo);
@@ -961,6 +984,43 @@ mod testes {
         let s = exportar(&dois, &[(0, 0, 120), (1, 0, 60)], None, "montagem", &p, &ctl, &|_| {}).unwrap();
         assert_eq!((ler(&s).unwrap().quadros, ler(&s).unwrap().faixas.len()), (180, 1));
         assert!(tom(&s, 880.0) > 500.0 && tom(&s, 440.0) < 50.0);
+        let _ = fs::remove_dir_all(&p);
+    }
+
+    /// Longe do começo, a leitura pula para perto: o quadro e o som continuam exatos.
+    #[test]
+    fn corta_longe_em_gravacao_longa() {
+        let p = pasta("longa");
+        let f = p.join("longa.mp4");
+        rodar(
+            comando("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("color=black:s=32x32:r=30:d=420,geq=lum='30+20*mod(floor(N/7)\\,10)':cb=128:cr=128")
+                .args(["-f", "lavfi", "-i", "aevalsrc='0.3*sin(2*PI*t*if(gte(t\\,300)\\,880\\,440))':d=420:s=48000"])
+                .args(["-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "ultrafast", "-qp", "4", "-g", "30", "-c:a", "aac"])
+                .arg(&f),
+            "ffmpeg",
+        )
+        .unwrap();
+        let info = ler(&f).unwrap();
+        let o = brilhos(&f);
+        let confere = |trechos: &[(u64, u64)], limite| {
+            let s = um(&f, &info, trechos, limite, None, &p).unwrap();
+            let certos: Vec<u8> = trechos.iter().flat_map(|&(a, b)| o[a as usize..b as usize].to_vec()).collect();
+            let b = brilhos(&s);
+            assert_eq!(b.len(), certos.len());
+            let erros = b.iter().zip(&certos).filter(|(x, y)| x.abs_diff(**y) > 5).count();
+            assert_eq!(erros, 0, "{trechos:?} {limite:?}");
+            s
+        };
+        for limite in [None, Some(3_000_000)] {
+            let s = confere(&[(11003, 11103)], limite);
+            assert!(tom(&s, 880.0) > 500.0 && tom(&s, 440.0) < 50.0);
+            // Dois trechos com um vão enorme, e dois perto um do outro.
+            let s = confere(&[(101, 161), (12007, 12067)], limite);
+            assert!(tom(&s, 880.0) > 500.0 && tom(&s, 440.0) > 500.0);
+            confere(&[(3001, 3050), (3100, 3160)], limite);
+        }
         let _ = fs::remove_dir_all(&p);
     }
 

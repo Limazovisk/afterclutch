@@ -159,9 +159,11 @@ struct Pasta {
 fn todas() -> Vec<Pasta> {
     let a = ponte::ajustes(&pasta_dados());
     let antigas = a["pastas_antigas"].as_array().into_iter().flatten();
-    let mut v = Vec::new();
+    let mut v = vec![Pasta { caminho: pastas::gravacoes(&Value::Null), origem: "Gravação", dentro: false }];
     for p in [&a["pasta"]].into_iter().chain(antigas).filter(|p| p.as_str().is_some_and(|p| !p.is_empty())) {
         let (clipes, editados) = pastas::escolhidas(&json!({"pasta": p}));
+        // Antes das outras: uma gravação continua sendo gravação mesmo dentro da pasta dos clipes.
+        v.insert(0, Pasta { caminho: pastas::gravacoes(&json!({"pasta": p})), origem: "Gravação", dentro: false });
         v.push(Pasta { caminho: clipes, origem: "AfterClutch", dentro: false });
         v.push(Pasta { caminho: editados, origem: "Exportado", dentro: false });
     }
@@ -198,7 +200,7 @@ fn listar(app: &App) {
     for Pasta { caminho, origem, dentro } in todas() {
         let mut v = Vec::new();
         procurar(&caminho, dentro, &mut v);
-        for p in v.into_iter().filter(|p| !p.to_string_lossy().ends_with(".parcial.mp4") && vistos.insert(chave(p))) {
+        for p in v.into_iter().filter(|p| !p.to_string_lossy().ends_with(".parcial.mp4") && !gravador::sendo_gravado(p) && vistos.insert(chave(p))) {
             let quando = modificado(&p);
             itens.push((quando, json!({
                 "nome": p.file_stem().unwrap_or_default().to_string_lossy(),
@@ -263,12 +265,18 @@ fn abrir(app: &App, id: usize, somar: bool) {
     }
     if info.camera.is_some() {
         let _ = fs::create_dir_all(c.parent().unwrap());
-        let ok = c.exists() || motor::separar_camera(&p, &c).is_ok();
+        // Em uma gravação longa, essa cópia tem alguns gigas.
+        let cabe = || pastas::livre(c.parent().unwrap()).is_none_or(|l| l > fs::metadata(&p).map_or(0, |m| m.len()));
+        let ok = c.exists() || cabe() && motor::separar_camera(&p, &c).is_ok();
         app.mandar(json!({"tipo": "camera", "id": id, "ok": ok}));
     }
     // A onda e as miniaturas chegam depois: o vídeo já pode tocar.
-    if let Ok(o) = motor::onda(&p, &info) {
+    let segue = || app.atual.lock().unwrap().iter().any(|(n, _)| *n == id);
+    if let Ok(o) = motor::onda(&p, &info, &segue) {
         app.mandar(json!({"tipo": "onda", "id": id, "picos": o}));
+    }
+    if !segue() {
+        return;
     }
     let tira = arquivo_tira(&p);
     let _ = fs::create_dir_all(tira.parent().unwrap());
@@ -575,6 +583,12 @@ fn receber(app: &Arc<App>, texto: &str) {
             }
         }
         "live_sair" => gravador::sair_do_ar(),
+        "gravar" => gravador::gravar(m["sim"].as_bool().unwrap_or(false)),
+        "janelas" => app.mandar(json!({"tipo": "janelas", "itens": gravador::janelas()})),
+        "aparecer" => {
+            let ok = gravador::trocar_imagem(m["qual"].as_str().unwrap_or(""), m["id"].as_i64().unwrap_or(0) as isize);
+            app.mandar(json!({"tipo": "aparece", "v": gravador::o_que_aparece(), "ok": ok}));
+        }
         "live_juntar" => {
             if let Err(e) = gravador::juntar_canal(plataforma(&m)) {
                 app.mandar(json!({"tipo": "live_nao_juntou", "plataforma": m["plataforma"], "motivo": e}));
@@ -622,7 +636,8 @@ fn receber(app: &Arc<App>, texto: &str) {
             let _ = app.envio.lock().unwrap().send_event(format!("janela:{}", m["acao"].as_str().unwrap_or("")));
         }
         "pasta" => {
-            let (mut p, _) = pastas::escolhidas(&ponte::ajustes(&pasta_dados()));
+            let a = ponte::ajustes(&pasta_dados());
+            let mut p = if m["gravacoes"] == true { pastas::gravacoes(&a) } else { pastas::escolhidas(&a).0 };
             if fs::create_dir_all(&p).is_err() {
                 p = pastas::padrao();
                 let _ = fs::create_dir_all(&p);
@@ -730,7 +745,7 @@ fn servir(app: &App, r: &Request<Vec<u8>>) -> Resposta {
         }
         // A prévia da live. Com a janela minimizada ou atrás do jogo, ninguém está vendo: ela para.
         ("aovivo", _) if unsafe { IsIconic(HWND.load(Ordering::Relaxed)) } == 0 && !coberta() => {
-            gravador::previa_da_live().map_or_else(|| resposta(200, "text/plain", vec![]), |q| resposta(200, "application/octet-stream", q))
+            gravador::previa_da_live(partes.get(1) == Some(&"gravacao")).map_or_else(|| resposta(200, "text/plain", vec![]), |q| resposta(200, "application/octet-stream", q))
         }
         ("aovivo", _) => resposta(200, "text/plain", b"coberta".to_vec()),
         ("tira", Some(p)) => fs::read(arquivo_tira(&p)).map_or_else(|_| nada(), |b| resposta(200, "image/jpeg", b)),
@@ -995,7 +1010,7 @@ fn main() {
             gravador::parar_teste_da_live();
             app.janela.store(0, Ordering::Relaxed);
             aberta = None;
-            if saindo || !(gravador::ligado() || gravador::ao_vivo()) {
+            if saindo || !(gravador::ligado() || gravador::ao_vivo() || gravador::gravando()) {
                 gravador::encerrar();
                 *controle = ControlFlow::Exit;
             } else {

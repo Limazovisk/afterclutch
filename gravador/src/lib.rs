@@ -21,10 +21,12 @@ mod clock;
 mod deposito;
 mod encoder;
 mod fontes;
+mod gravacao;
 mod janela;
 mod jogo;
 mod live;
 mod mixer;
+mod mostrar;
 #[allow(dead_code)]
 mod mux;
 mod notificacao;
@@ -69,6 +71,9 @@ const ICONE: &[u8] = include_bytes!("../../ui/icone-64.rgba");
 const WM_BANDEJA: u32 = WM_APP + 1;
 const TECLA: i32 = 1;
 const TECLA_MUDO: i32 = 2;
+const TECLA_GRAVAR: i32 = 3;
+/// Começar (1) ou parar (0) o gravador, ou o contrário do que está (2).
+const WM_GRAVAR: u32 = WM_APP + 2;
 
 /// Com menos que isto livre no disco dos arquivos temporários, o trecho guardado para de crescer.
 const DISCO_MINIMO: u64 = 1_000_000_000;
@@ -76,6 +81,8 @@ const DISCO_MINIMO: u64 = 1_000_000_000;
 const DISCO_FOLGA: u64 = 3_000_000_000;
 /// O que ainda se guarda com o disco cheio ou com defeito, quando tudo pode ficar na memória.
 const TETO_SEM_DISCO: usize = 300_000_000;
+/// Segundos até esquecer uma imagem escolhida que não está em uso.
+const LARGADA: u32 = 300;
 /// Clipe que demora a ser escrito: avisa na hora que a tecla funcionou.
 const DEMORADO: u32 = 300;
 
@@ -115,14 +122,11 @@ struct Gravacao {
     estado: Arc<Mutex<String>>,
     /// "ok" ou o motivo de a câmera não estar gravando. Vazio sem câmera.
     camera: Arc<Mutex<String>>,
-    /// Jogos que valiam ao começar: um jogo novo na frente recomeça, para o som dele entrar.
-    jogos: Vec<String>,
 }
 
 impl Gravacao {
     fn iniciar(a: &Ajustes, anel: &Arc<Mutex<Ring>>) -> Self {
-        let jogos = jogo::todos();
-        let som = a.som(jogos.clone());
+        let som = a.som(jogo::todos());
         let faixas = som.track_names();
         {
             let mut r = anel.lock();
@@ -151,7 +155,7 @@ impl Gravacao {
             let r = webcam.map_or_else(|| camera::Destino::Faixa(anel.clone()), camera::Destino::Imagem);
             linhas.push(std::thread::spawn(move || camera::run(id, r, p, c)));
         }
-        Self { parar, linhas, estado, camera, jogos }
+        Self { parar, linhas, estado, camera }
     }
 }
 
@@ -184,6 +188,13 @@ struct App {
     /// A tecla de silenciar a live que está ocupada agora.
     mudo: Option<(u32, u32)>,
     ultimo: Arc<Mutex<String>>,
+    /// O gravador, só enquanto grava. `quer`: a pessoa mandou gravar e ainda não mandou parar.
+    gravador: Option<gravacao::Gravador>,
+    quer: bool,
+    /// A tecla de gravar que está ocupada agora.
+    gravar: Option<(u32, u32)>,
+    /// Segundos com uma imagem escolhida que ninguém está usando.
+    a_toa: u32,
     voltas: u32,
 }
 
@@ -205,16 +216,94 @@ impl App {
         LIGADO.store(novos.ligado, Ordering::Relaxed);
         mixer::definir(novos.sons_na_live.clone());
         fontes::definir(novos.fontes.clone());
+        // Desligar a gravação para tudo.
+        self.quer &= novos.ligado || !self.ajustes.ligado;
         self.ajustes = novos;
         // Recomeça com as escolhas novas; o que estava guardado era das antigas.
+        self.parar_captura();
+    }
+
+    fn parar_captura(&mut self) {
         self.gravacao = None;
+        // O gravador ainda pega o fim do que estava guardado.
+        if let Some(g) = &self.gravador {
+            g.acabou();
+        }
         self.anel.lock().clear();
+    }
+
+    /// O nome que vai no arquivo: o do jogo, o da janela escolhida ou "Tela".
+    fn nome(&self) -> String {
+        match mostrar::atual(self.ajustes.tela) {
+            mostrar::Vista::Janela(_) => mostrar::com_som().map_or("Janela".into(), |e| maiuscula(rt::path::file_stem(&e))),
+            // Com o jogo atrás de outra janela, a imagem é da tela.
+            mostrar::Vista::Tela if !jogo::na_frente() => "Tela".into(),
+            _ => self.jogo.as_ref().map_or("Clipe", |j| &j.0).into(),
+        }
+    }
+
+    fn mandar_gravar(&mut self, janela: HWND, como: usize) {
+        let quer = como == 1 || como == 2 && !self.quer;
+        if quer && !(self.ajustes.tela || mostrar::sem_jogo() || jogo::aberto().is_some()) {
+            gravacao::avisar("Abra o jogo, ou escolha a tela ou uma janela para gravar.");
+            return notificacao::mostrar("Nada para gravar ainda", "Abra o jogo ou escolha o que mostrar", false);
+        }
+        self.quer = quer;
+        gravacao::avisar("");
+        self.passo(janela);
+    }
+
+    /// Liga e desliga o gravador conforme o pedido e a captura.
+    fn cuidar_do_gravador(&mut self) {
+        if self.gravador.as_ref().is_some_and(|g| g.terminou()) {
+            let g = self.gravador.take().unwrap();
+            // Parou sozinho: disco cheio ou defeito. Um recomeço da captura só abre outro arquivo.
+            self.quer &= g.pediram();
+        }
+        match (&self.gravador, self.quer, &self.gravacao) {
+            (None, true, Some(_)) => {
+                let (pasta, nome) = (pastas::gravacoes(&json!({"pasta": self.ajustes.pasta})), self.nome());
+                notificacao::mostrar("Gravando", &nome, true);
+                util::tocar_aviso(true);
+                self.gravador = Some(gravacao::Gravador::comecar(&self.anel, nome, pasta, self.ajustes.camera && !self.ajustes.camera_dentro, &self.ultimo));
+            }
+            (Some(g), false, _) => g.parar(),
+            _ => {}
+        }
+        gravacao::QUER.store(self.quer, Ordering::Relaxed);
+    }
+
+    /// A imagem escolhida na hora vale enquanto serve para alguma coisa: depois, volta ao ajuste.
+    fn cuidar_da_escolha(&mut self) {
+        mostrar::conferir();
+        let usando = self.quer || self.gravador.is_some() || ao_vivo();
+        if usando {
+            self.a_toa = u32::MAX;
+        } else if mostrar::escolhida().is_none() || previa::querem() && self.a_toa != u32::MAX {
+            self.a_toa = 0;
+        } else if self.a_toa >= LARGADA {
+            self.a_toa = 0;
+            mostrar::voltar();
+        } else {
+            self.a_toa += 1;
+        }
     }
 
     /// Uma vez por segundo: ajustes novos, jogo aberto ou fechado, e o estado para a tela.
     fn passo(&mut self, janela: HWND) {
         let gravava = self.gravacao.is_some();
+        self.cuidar_da_escolha();
         self.conferir(janela);
+        self.cuidar_do_gravador();
+        let gravar = (self.ajustes.gravar_atalho && (self.ajustes.ligado || self.quer)).then_some((self.ajustes.gravar_modificadores, self.ajustes.gravar_tecla));
+        if gravar != self.gravar {
+            self.gravar = gravar;
+            unsafe {
+                let _ = UnregisterHotKey(Some(janela), TECLA_GRAVAR);
+                let ok = gravar.is_none_or(|(m, t)| RegisterHotKey(Some(janela), TECLA_GRAVAR, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, t).is_ok());
+                GRAVAR_OK.store(ok, Ordering::Relaxed);
+            }
+        }
         // Só durante a live a tecla deixa de funcionar nos outros programas.
         let mudo = ao_vivo().then_some((self.ajustes.mudo_modificadores, self.ajustes.mudo_tecla));
         if mudo != self.mudo {
@@ -276,8 +365,14 @@ impl App {
                 }
             }
         }
-        if !self.ajustes.ligado {
+        // Com a gravação desligada, o gravador ainda funciona: a captura roda só enquanto ele grava.
+        if !self.ajustes.ligado && !self.quer {
             self.jogo = None;
+            // A próxima volta já procura o jogo.
+            self.voltas = 0;
+            if self.gravacao.is_some() && self.gravador.as_ref().is_none_or(|g| g.terminou()) {
+                self.parar_captura();
+            }
             return;
         }
         if self.voltas % 2 == 0 {
@@ -288,29 +383,22 @@ impl App {
             self.jogo = jogo::aberto();
         }
         self.voltas = self.voltas.wrapping_add(1);
-        let gravar = self.jogo.is_some() || self.ajustes.tela;
-        if self.gravacao.as_ref().is_some_and(|g| g.jogos != jogo::todos()) {
-            log!("outro jogo: recomecando");
-            self.gravacao = None;
-            self.anel.lock().clear();
-        }
-        if gravar && self.gravacao.is_none() && (frente || self.ajustes.tela || jogo::janela().is_some()) {
+        let sem_jogo = self.ajustes.tela || mostrar::sem_jogo();
+        let gravar = self.jogo.is_some() || sem_jogo;
+        // O jogo fechou: a gravação dele termina junto.
+        self.quer &= gravar;
+        if gravar && self.gravacao.is_none() && (frente || sem_jogo || jogo::janela().is_some()) {
             log!("jogo {:?}, tela {}: comecando", self.jogo, self.ajustes.tela);
             self.gravacao = Some(Gravacao::iniciar(&self.ajustes, &self.anel));
         } else if !gravar && self.gravacao.is_some() {
             log!("parando");
-            self.gravacao = None;
-            self.anel.lock().clear();
+            self.parar_captura();
         }
     }
 
     fn salvar(&self) {
         let (anel, ultimo, segundos) = (self.anel.clone(), self.ultimo.clone(), self.ajustes.segundos);
-        let jogo = match &self.jogo {
-            // Com o jogo atrás de outra janela, o clipe é da tela.
-            _ if self.ajustes.tela && !jogo::na_frente() => "Tela".to_string(),
-            j => j.as_ref().map_or("Clipe", |j| &j.0).to_string(),
-        };
+        let jogo = self.nome();
         let nome = format!("{jogo} {}", util::agora());
         let guardados = anel.lock().seconds().min(segundos);
         let (escolhida, _) = pastas::escolhidas(&json!({"pasta": self.ajustes.pasta}));
@@ -480,7 +568,7 @@ fn menu(janela: HWND) {
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         let _ = AppendMenuW(m, MF_STRING, 1, w!("Abrir o AfterClutch"));
-        let _ = AppendMenuW(m, MF_STRING, 2, if ao_vivo() { w!("Encerrar a live e fechar o AfterClutch") } else { w!("Fechar o AfterClutch") });
+        let _ = AppendMenuW(m, MF_STRING, 2, if ao_vivo() { w!("Encerrar a live e fechar o AfterClutch") } else if gravando() { w!("Parar a gravação e fechar o AfterClutch") } else { w!("Fechar o AfterClutch") });
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
         let _ = SetForegroundWindow(janela);
@@ -509,7 +597,9 @@ extern "system" fn janela_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     match msg {
         WM_TIMER => com_app(|a| a.passo(h)),
         WM_HOTKEY if wp.0 as i32 == TECLA_MUDO => silenciar(None),
+        WM_HOTKEY if wp.0 as i32 == TECLA_GRAVAR => com_app(|a| a.mandar_gravar(h, 2)),
         WM_HOTKEY => com_app(|a| a.salvar()),
+        WM_GRAVAR => com_app(|a| a.mandar_gravar(h, wp.0)),
         WM_BANDEJA => match lp.0 as u32 {
             WM_LBUTTONUP => avisar(Pedido::Abrir),
             WM_RBUTTONUP => menu(h),
@@ -517,7 +607,10 @@ extern "system" fn janela_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         },
         WM_DESTROY => {
             bandeja(h, NIM_DELETE);
-            APP.with(|a| *a.borrow_mut() = None);
+            // Uma gravação em andamento é terminada antes de sair.
+            if let Some(mut a) = APP.with(|a| a.borrow_mut().take()) {
+                a.parar_captura();
+            }
             unsafe { PostQuitMessage(0) };
         }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
@@ -554,8 +647,40 @@ pub fn previa_da_camera(visto: u32) -> Result<Arc<Vec<u8>>, &'static str> {
 }
 
 /// A imagem que está indo para a live ou, antes dela, a que iria. Nada, se o jogo não está aparecendo.
-pub fn previa_da_live() -> Option<Vec<u8>> {
-    previa::buscar()
+/// `gravacao`: a do gravador, sem os alertas.
+pub fn previa_da_live(gravacao: bool) -> Option<Vec<u8>> {
+    previa::buscar(gravacao)
+}
+
+/// Começa ou para o gravador. Responde em seguida por `estado_da_gravacao`.
+pub fn gravar(sim: bool) {
+    let j = HWND(JANELA.load(Ordering::Relaxed) as _);
+    if !j.is_invalid() {
+        let _ = unsafe { PostMessageW(Some(j), WM_GRAVAR, WPARAM(sim as usize), LPARAM(0)) };
+    }
+}
+
+/// Uma gravação em andamento ou ainda terminando o arquivo.
+pub fn gravando() -> bool {
+    gravacao::QUER.load(Ordering::Relaxed) || gravacao::em_andamento()
+}
+
+pub fn estado_da_gravacao() -> Value {
+    let mut v = gravacao::estado();
+    v["tecla_ok"] = json!(GRAVAR_OK.load(Ordering::Relaxed));
+    v
+}
+
+static GRAVAR_OK: AtomicBool = AtomicBool::new(true);
+
+pub use gravacao::aberta as sendo_gravado;
+pub use mostrar::{estado as o_que_aparece, janelas, nao_veio as janela_nao_veio};
+
+/// O que aparece na gravação, na live e nos clipes, a partir de agora: "jogo", "tela", "janela" ou, vazio, o ajuste.
+pub fn trocar_imagem(qual: &str, id: isize) -> bool {
+    let ok = if qual.is_empty() { mostrar::voltar(); true } else { mostrar::escolher(qual, id) };
+    reler();
+    ok
 }
 
 pub use live::Plataforma;
@@ -895,6 +1020,7 @@ unsafe fn linha() {
         ) else {
             return;
         };
+        gravacao::recuperar();
         let inicial = Ajustes::ler();
         let mut app = App {
             ajustes: inicial.clone(),
@@ -905,6 +1031,10 @@ unsafe fn linha() {
             tecla_ok: false,
             mudo: None,
             ultimo: Arc::default(),
+            gravador: None,
+            quer: false,
+            gravar: None,
+            a_toa: 0,
             voltas: 0,
         };
         app.aplicar(janela, inicial);

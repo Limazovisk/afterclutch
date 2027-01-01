@@ -42,6 +42,10 @@ pub struct Ajustes {
     /// Silencia o microfone só na live. A tecla só é ocupada durante ela.
     pub mudo_tecla: u32,
     pub mudo_modificadores: u32,
+    /// Começa e para o gravador. Desligada, a tecla fica livre para os outros programas.
+    pub gravar_atalho: bool,
+    pub gravar_tecla: u32,
+    pub gravar_modificadores: u32,
     /// O volume de cada som na live. O clipe não muda.
     pub sons_na_live: crate::mixer::Canais,
     /// As fontes externas ligadas: aparecem só na live.
@@ -101,6 +105,9 @@ impl Ajustes {
             mic_modificadores: num("mic_modificadores", 0, 0, 7),
             mudo_tecla: num("mudo_tecla", 0x78, 1, 254), // F9
             mudo_modificadores: num("mudo_modificadores", 2, 0, 7), // com Ctrl
+            gravar_atalho: sim("gravar_atalho", false),
+            gravar_tecla: num("gravar_tecla", 0x79, 1, 254), // F10
+            gravar_modificadores: num("gravar_modificadores", 2, 0, 7), // com Ctrl
             sons_na_live: crate::mixer::ler(&v["live_sons"]),
             fontes: crate::fontes::ler(&v["fontes"]),
             jogos: minusculas(&v["jogos"]),
@@ -126,7 +133,7 @@ impl Ajustes {
 
     /// Mudar só o tempo, a pasta, o lugar da webcam, o volume na live ou os alertas não atrapalha o que já está guardado.
     pub fn continua_gravando(&self, novos: &Self) -> bool {
-        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), camera_lugar: self.camera_lugar, mudo_tecla: self.mudo_tecla, mudo_modificadores: self.mudo_modificadores, sons_na_live: self.sons_na_live.clone(), fontes: self.fontes.clone(), ..novos.clone() }
+        *self == Self { segundos: self.segundos, pasta: self.pasta.clone(), camera_lugar: self.camera_lugar, mudo_tecla: self.mudo_tecla, mudo_modificadores: self.mudo_modificadores, gravar_atalho: self.gravar_atalho, gravar_tecla: self.gravar_tecla, gravar_modificadores: self.gravar_modificadores, sons_na_live: self.sons_na_live.clone(), fontes: self.fontes.clone(), ..novos.clone() }
     }
 
     pub fn lista_de_jogos(&self) -> Vec<String> {
@@ -185,6 +192,7 @@ mod testes {
         let c = Ajustes::de(&json!({"camera": true, "camera_lugar": {"x": 0.1, "y": 0, "l": 0.3, "liga": true}}));
         assert!(c.camera_dentro && c.camera_lugar == Some((0.1, 0.0, 0.3)) && a.camera_lugar.is_none());
         assert!(c.continua_gravando(&Ajustes { camera_lugar: None, mudo_tecla: 65, ..c.clone() }) && !c.continua_gravando(&Ajustes { camera_dentro: false, ..c.clone() }));
+        assert!(!c.gravar_atalho && c.continua_gravando(&Ajustes { gravar_atalho: true, gravar_tecla: 65, gravar_modificadores: 0, ..c.clone() }));
         assert!(c.continua_gravando(&Ajustes { sons_na_live: crate::mixer::ler(&json!({"Jogo": {"v": 0.4}})), ..c.clone() }));
         let f = Ajustes::de(&json!({"camera": true, "camera_lugar": {"x": 0.1, "y": 0, "l": 0.3}, "fontes": [{"id": 1, "liga": true, "x": 0, "y": 0, "l": 0.5, "largura": 800, "altura": 600}]}));
         assert!(f.fontes.len() == 1 && c.continua_gravando(&f));

@@ -179,6 +179,10 @@ struct Track {
     /// 1-based sample numbers of sync samples (video only).
     sync: Vec<u32>,
     duration: u64,
+    /// Quantas amostras há em cada posição, como (primeira posição, quantas). Vazio: uma por posição.
+    blocos: Vec<(u32, u32)>,
+    /// Onde a faixa começa, na escala dela. Só na gravação longa.
+    primeiro: u64,
     /// Delay before the first sample, in movie timescale.
     start_offset: u64,
 }
@@ -195,6 +199,8 @@ impl Track {
             ctts: Vec::new(),
             sync: Vec::new(),
             duration: 0,
+            blocos: Vec::new(),
+            primeiro: 0,
             start_offset: 0,
         }
     }
@@ -272,7 +278,7 @@ impl Track {
             m.end();
         }
 
-        if !self.audio {
+        if !self.sync.is_empty() {
             m.begin_full(b"stss", 0, 0);
             m.u32(self.sync.len() as u32);
             for &s in &self.sync {
@@ -283,10 +289,14 @@ impl Track {
 
         // One sample per chunk keeps the bookkeeping trivial.
         m.begin_full(b"stsc", 0, 0);
-        m.u32(1);
-        m.u32(1);
-        m.u32(1);
-        m.u32(1);
+        let um = [(1, 1)];
+        let blocos = if self.blocos.is_empty() { &um[..self.offsets.len().min(1)] } else { &self.blocos[..] };
+        m.u32(blocos.len() as u32);
+        for &(primeira, quantas) in blocos {
+            m.u32(primeira);
+            m.u32(quantas);
+            m.u32(1);
+        }
         m.end();
 
         m.begin_full(b"stsz", 0, 0);
@@ -342,11 +352,20 @@ impl Track {
     }
 
     fn write_mdhd(&self, m: &mut Mp4, handler: &[u8; 4], name: &str) {
-        m.begin_full(b"mdhd", 0, 0);
-        m.u32(0);
-        m.u32(0);
-        m.u32(self.timescale);
-        m.u32(self.duration as u32);
+        // Acima de 13 horas, a duração da imagem não cabe em 32 bits.
+        if let Ok(d) = u32::try_from(self.duration) {
+            m.begin_full(b"mdhd", 0, 0);
+            m.u32(0);
+            m.u32(0);
+            m.u32(self.timescale);
+            m.u32(d);
+        } else {
+            m.begin_full(b"mdhd", 1, 0);
+            m.u64(0);
+            m.u64(0);
+            m.u32(self.timescale);
+            m.u64(self.duration);
+        }
         m.u16(0x55c4); // "und"
         m.u16(0);
         m.end();
@@ -433,7 +452,7 @@ fn write_video(m: &mut Mp4, f: &VideoFormat, sps: &[u8], pps: &[u8], t: &Track, 
 /// Formato, SPS, PPS e tabela da câmera.
 type Camera<'a> = (&'a VideoFormat, &'a [u8], &'a [u8], &'a Track);
 
-fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(&Track, &str)], camera: Option<Camera>) -> Vec<u8> {
+fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(&Track, &str)], camera: Option<Camera>, aos_poucos: bool) -> Vec<u8> {
     let mut m = Mp4::new();
     m.begin(b"moov");
 
@@ -521,6 +540,18 @@ fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(
 
     if let Some((f, sps, pps, t)) = camera {
         write_video(&mut m, f, sps, pps, t, "Camera");
+    }
+
+    if aos_poucos {
+        m.begin(b"mvex");
+        for id in 1..=VIDEO_TRACK + audio.len() as u32 + camera.is_some() as u32 {
+            m.begin_full(b"trex", 0, 0);
+            for v in [id, 1, 0, 0, 0] {
+                m.u32(v);
+            }
+            m.end();
+        }
+        m.end();
     }
 
     m.end(); // moov
@@ -621,7 +652,7 @@ pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
     let ftyp = ftyp();
     let moov = |video: &Track, audio: &[(Track, &str, &[Guardado])], camera: &Option<Imagem>| {
         let tracks: Vec<(&Track, &str)> = audio.iter().map(|(t, name, _)| (t, *name)).collect();
-        write_moov(&clip.format, &sps, &pps, video, &tracks, camera.as_ref().map(|(t, f, s, p, _)| (*f, s.as_slice(), p.as_slice(), t)))
+        write_moov(&clip.format, &sps, &pps, video, &tracks, camera.as_ref().map(|(t, f, s, p, _)| (*f, s.as_slice(), p.as_slice(), t)), false)
     };
 
     // co64 entries are fixed size, so the moov size doesn't depend on the
@@ -653,6 +684,274 @@ pub fn write_mp4(path: &str, clip: &Clip) -> rt::Result<u64> {
     Ok(base + mdat_payload)
 }
 
+// ---------------------------------------------------------------------------
+// Gravação longa: o arquivo cresce em pedaços que já tocam sozinhos (MP4 fragmentado). No fim, um
+// índice comum vai para o final do arquivo e uma caixa `mdat` passa a cobrir todos os pedaços: vira um
+// MP4 normal sem reescrever nada.
+
+/// O que não muda do começo ao fim. As faixas vão nesta ordem: imagem, sons, câmera.
+pub struct Cabeca {
+    pub formato: VideoFormat,
+    pub sps: Vec<u8>,
+    pub pps: Vec<u8>,
+    pub sons: Vec<String>,
+    pub camera: Option<(VideoFormat, Vec<u8>, Vec<u8>)>,
+}
+
+/// O lugar da caixa que no fim cobre os pedaços.
+const RESERVA: u64 = 16;
+const INTEIRO: u32 = 0x0200_0000;
+const DEPENDE: u32 = 0x0101_0000;
+
+impl Cabeca {
+    fn faixas(&self) -> Vec<Track> {
+        let n = self.sons.len() as u32;
+        let mut v = vec![Track::new(VIDEO_TRACK, VIDEO_TIMESCALE, false)];
+        v.extend((0..n).map(|i| Track::new(VIDEO_TRACK + 1 + i, AUDIO_RATE, true)));
+        v.extend(self.camera.iter().map(|_| Track::new(VIDEO_TRACK + 1 + n, VIDEO_TIMESCALE, false)));
+        v
+    }
+
+    fn moov(&self, faixas: &[Track], aos_poucos: bool) -> Vec<u8> {
+        let sons: Vec<_> = faixas[1..].iter().zip(self.sons.iter().map(String::as_str)).collect();
+        let camera = self.camera.as_ref().map(|(f, s, p)| (f, s.as_slice(), p.as_slice(), &faixas[1 + self.sons.len()]));
+        write_moov(&self.formato, &self.sps, &self.pps, &faixas[0], &sons, camera, aos_poucos)
+    }
+
+    pub fn comeco(&self) -> Vec<u8> {
+        let mut b = ftyp();
+        b.extend((RESERVA as u32).to_be_bytes());
+        b.extend(b"free\0\0\0\0\0\0\0\0");
+        b.extend(self.moov(&self.faixas(), true));
+        b
+    }
+
+    /// Guardado à parte durante a gravação, para terminar o arquivo se o PC desligar.
+    pub fn anotar(&self) -> serde_json::Value {
+        let f = |f: &VideoFormat, s: &[u8], p: &[u8]| serde_json::json!({"l": f.width, "a": f.height, "fps": f.fps, "sps": s, "pps": p});
+        serde_json::json!({"imagem": f(&self.formato, &self.sps, &self.pps), "sons": self.sons, "camera": self.camera.as_ref().map(|(x, s, p)| f(x, s, p))})
+    }
+
+    pub fn de(v: &serde_json::Value) -> Option<Self> {
+        let f = |v: &serde_json::Value| {
+            let n = |c: &str| v[c].as_u64().map(|n| n as u32);
+            let b = |c: &str| v[c].as_array()?.iter().map(|x| x.as_u64().map(|x| x as u8)).collect::<Option<Vec<u8>>>();
+            let sps = b("sps").filter(|s| s.len() >= 4)?;
+            Some((VideoFormat { width: n("l")?, height: n("a")?, fps: n("fps")?, seq_header: Vec::new() }, sps, b("pps")?))
+        };
+        let (formato, sps, pps) = f(&v["imagem"])?;
+        let sons = v["sons"].as_array()?.iter().filter_map(|s| s.as_str().map(String::from)).collect();
+        Some(Self { formato, sps, pps, sons, camera: f(&v["camera"]) })
+    }
+}
+
+/// Escreve um pedaço e devolve o tamanho. `fim`: a hora do próximo quadro, se já se sabe.
+pub fn pedaco(w: &mut BufWriter, cab: &Cabeca, numero: u32, t0: i64, partes: &[Vec<Guardado>], fim: Option<i64>) -> rt::Result<u64> {
+    let mut m = Mp4::new();
+    let mut lugares = Vec::new();
+    m.begin(b"moof");
+    m.begin_full(b"mfhd", 0, 0);
+    m.u32(numero);
+    m.end();
+    let faixas = cab.faixas();
+    let usadas: Vec<_> = faixas.iter().zip(partes).filter(|(_, p)| !p.is_empty()).collect();
+    for (f, p) in &usadas {
+        let pts: Vec<u64> = p.iter().map(|p| to_scale(p.pts - t0, f.timescale)).collect();
+        let mut dts = pts.clone();
+        dts.sort_unstable();
+        m.begin(b"traf");
+        // Os endereços contam a partir do começo deste pedaço.
+        m.begin_full(b"tfhd", 0, if f.audio { 0x02_0008 } else { 0x02_0000 });
+        m.u32(f.id);
+        if f.audio {
+            m.u32(AAC_FRAME);
+        }
+        m.end();
+        m.begin_full(b"tfdt", 1, 0);
+        m.u64(dts[0]);
+        m.end();
+        m.begin_full(b"trun", 1, if f.audio { 0x201 } else { 0xf01 });
+        m.u32(p.len() as u32);
+        lugares.push(m.buf.len());
+        m.u32(0);
+        if f.audio {
+            p.iter().for_each(|p| m.u32(p.tamanho));
+        } else {
+            let fps = if f.id == VIDEO_TRACK { cab.formato.fps } else { cab.camera.as_ref().map_or(30, |c| c.0.fps) };
+            let ultimo = fim.filter(|_| f.id == VIDEO_TRACK).map(|t| to_scale(t - t0, VIDEO_TIMESCALE));
+            let ultimo = ultimo.unwrap_or(dts[dts.len() - 1] + (VIDEO_TIMESCALE / fps.max(1)) as u64);
+            for (i, p) in p.iter().enumerate() {
+                let proximo = dts.get(i + 1).copied().unwrap_or(ultimo);
+                m.u32(proximo.saturating_sub(dts[i]).max(1) as u32);
+                m.u32(p.no_mp4);
+                m.u32(if p.key { INTEIRO } else { DEPENDE });
+                m.u32((pts[i] as i64 - dts[i] as i64) as i32 as u32);
+            }
+        }
+        m.end();
+        m.end();
+    }
+    m.end();
+    let moof = m.buf.len() as u32;
+    let mut dados = 0;
+    for (lugar, (f, p)) in lugares.into_iter().zip(&usadas) {
+        m.buf[lugar..lugar + 4].copy_from_slice(&(moof + 8 + dados).to_be_bytes());
+        dados += p.iter().map(|p| if f.audio { p.tamanho } else { p.no_mp4 }).sum::<u32>();
+    }
+    m.u32(8 + dados);
+    m.bytes(b"mdat");
+    w.write_all(&m.buf)?;
+    for (f, p) in &usadas {
+        for p in *p {
+            let b = p.ler()?;
+            if f.audio { w.write_all(&b)? } else { write_avcc(&b, w)? }
+        }
+    }
+    Ok((moof + 8 + dados) as u64)
+}
+
+pub(crate) fn n32(b: &[u8], i: usize) -> u32 {
+    b.get(i..i + 4).map_or(0, |b| u32::from_be_bytes(b.try_into().unwrap()))
+}
+
+/// As caixas dentro de `b`: tipo e conteúdo.
+fn caixas(mut b: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    std::iter::from_fn(move || {
+        let t = n32(b, 0) as usize;
+        if t < 8 || t > b.len() {
+            return None;
+        }
+        let (esta, resto) = b.split_at(t);
+        b = resto;
+        Some((&esta[4..8], &esta[8..]))
+    })
+}
+
+/// Soma um pedaço às tabelas. `moof` é onde ele começa no arquivo.
+fn somar(faixas: &mut [Track], corpo: &[u8], moof: u64) -> Option<()> {
+    for (_, traf) in caixas(corpo).filter(|(t, _)| *t == b"traf") {
+        let achar = |q: &[u8]| caixas(traf).find(|(t, _)| *t == q).map(|(_, c)| c);
+        let (tfhd, tfdt, trun) = (achar(b"tfhd")?, achar(b"tfdt")?, achar(b"trun")?);
+        let f = faixas.get_mut((n32(tfhd, 4) as usize).checked_sub(1)?)?;
+        let inicio = (n32(tfdt, 4) as u64) << 32 | n32(tfdt, 8) as u64;
+        if f.sizes.is_empty() {
+            f.start_offset = inicio * MOVIE_TIMESCALE as u64 / f.timescale as u64;
+            f.duration = 0;
+        }
+        // A hora escrita no pedaço vale mais que a soma: um vão no meio estica a última amostra.
+        // No som, um arredondamento não conta.
+        let primeiro = if f.sizes.is_empty() { inicio } else { f.primeiro };
+        f.primeiro = primeiro;
+        let vao = inicio as i64 - (primeiro + f.duration) as i64;
+        if vao != 0 && !f.sizes.is_empty() && (!f.audio || vao > 2 * AAC_FRAME as i64) {
+            let (n, d) = f.stts.pop()?;
+            f.duration -= d as u64;
+            if n > 1 {
+                f.stts.push((n - 1, d));
+            }
+            f.push_duration((d as i64 + vao).clamp(1, u32::MAX as i64) as u32);
+        }
+        let n = n32(trun, 4);
+        f.offsets.push(moof + n32(trun, 8) as u64);
+        if f.blocos.last().is_none_or(|b| b.1 != n) {
+            f.blocos.push((f.offsets.len() as u32, n));
+        }
+        for i in 0..n as usize {
+            if f.audio {
+                f.sizes.push(n32(trun, 12 + i * 4));
+                f.push_duration(AAC_FRAME);
+                continue;
+            }
+            let p = 12 + i * 16;
+            f.push_duration(n32(trun, p));
+            f.sizes.push(n32(trun, p + 4));
+            if n32(trun, p + 8) == INTEIRO {
+                f.sync.push(f.sizes.len() as u32);
+            }
+            let desvio = n32(trun, p + 12) as i32;
+            match f.ctts.last_mut() {
+                Some((c, o)) if *o == desvio => *c += 1,
+                _ => f.ctts.push((1, desvio)),
+            }
+        }
+    }
+    Some(())
+}
+
+/// Termina o arquivo: confere os pedaços inteiros, escreve o índice no fim e cobre os pedaços. Serve
+/// também para um arquivo cortado no meio. Devolve a duração, ou nada se nenhum pedaço se salvou.
+pub fn fechar(f: &File, cab: &Cabeca) -> std::io::Result<Option<i64>> {
+    use std::io::{Error, ErrorKind};
+    use std::os::windows::fs::FileExt;
+    let ler = |pos: u64, n: usize| -> std::io::Result<Vec<u8>> {
+        let (mut b, mut lido) = (vec![0; n], 0);
+        while lido < n {
+            match f.seek_read(&mut b[lido..], pos + lido as u64)? {
+                0 => return Err(ErrorKind::UnexpectedEof.into()),
+                x => lido += x,
+            }
+        }
+        Ok(b)
+    };
+    let total = f.metadata()?.len();
+    let reserva = ftyp().len() as u64;
+    if total < reserva + RESERVA + 8 {
+        return Ok(None);
+    }
+    let c = ler(reserva, 24)?;
+    if &c[4..8] != b"free" || &c[20..24] != b"moov" {
+        // Já tinha sido terminado, ou não é um arquivo nosso: não se mexe.
+        return Ok((&c[4..8] == b"mdat").then_some(0));
+    }
+    let mut faixas = cab.faixas();
+    let mut pos = reserva + RESERVA + n32(&c, 16) as u64;
+    while pos + 16 <= total {
+        let c = ler(pos, 8)?;
+        let t = n32(&c, 0) as u64;
+        if &c[4..8] != b"moof" || t < 16 || pos + t + 8 > total {
+            break;
+        }
+        let b = ler(pos + 8, t as usize)?;
+        let (corpo, mdat) = b.split_at(t as usize - 8);
+        let fim = pos + t + n32(mdat, 0) as u64;
+        if &mdat[4..8] != b"mdat" || fim > total {
+            break;
+        }
+        somar(&mut faixas, corpo, pos).ok_or_else(|| Error::from(ErrorKind::InvalidData))?;
+        pos = fim;
+    }
+    if faixas[0].sizes.is_empty() {
+        return Ok(None);
+    }
+    for t in &mut faixas {
+        // Quase sempre os quadros já estão em ordem, e a tabela não é necessária.
+        if t.ctts.iter().all(|c| c.1 == 0) {
+            t.ctts.clear();
+        }
+    }
+    let duracao = faixas[0].duration as i128 * SECOND as i128 / VIDEO_TIMESCALE as i128;
+    let moov = cab.moov(&faixas, false);
+    f.set_len(pos)?;
+    let escrever = |b: &[u8], mut em: u64| -> std::io::Result<()> {
+        let mut b = b;
+        while !b.is_empty() {
+            let n = f.seek_write(b, em)?;
+            (b, em) = (&b[n..], em + n as u64);
+        }
+        Ok(())
+    };
+    escrever(&moov, pos)?;
+    // Só depois do índice no disco: se a energia cair aqui, os pedaços ainda valem.
+    f.sync_data()?;
+    let mut m = Mp4::new();
+    m.u32(1);
+    m.bytes(b"mdat");
+    m.u64(pos - reserva);
+    escrever(&m.buf, reserva)?;
+    f.sync_data()?;
+    Ok(Some(duracao as i64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,5 +962,157 @@ mod tests {
         let nals: Vec<&[u8]> = nal_units(&data).collect();
         assert_eq!(nals, vec![&[0x67, 1, 2][..], &[0x68, 3][..], &[0x65, 4, 5][..]]);
         assert_eq!(avcc_size(&data), 4 + 3);
+    }
+
+    const NAL: u32 = 40;
+
+    /// Sem zeros seguidos, que pareceriam o começo de outra parte do quadro.
+    fn numero(n: u32) -> u32 {
+        0x8080_8080 | n & 127 | (n >> 7 & 127) << 8 | (n >> 14 & 127) << 16
+    }
+
+    fn cabeca(camera: bool) -> Cabeca {
+        let f = |fps| VideoFormat { width: 1280, height: 720, fps, seq_header: vec![] };
+        let (sps, pps) = (vec![0x67, 0x64, 0, 0x1f, 1], vec![0x68, 1]);
+        Cabeca { formato: f(60), sps: sps.clone(), pps: pps.clone(), sons: vec!["Tudo".into(), "Jogo".into()], camera: camera.then(|| (f(30), sps, pps)) }
+    }
+
+    /// Um segundo por pedaço, com um número em cada amostra. `salto` abre um vão antes do quinto.
+    fn gravar(nome: &str, cab: &Cabeca, pedacos: i64, salto: i64) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("afterclutch-{nome}-{}.mp4", std::process::id()));
+        let mut d = crate::deposito::Deposito::em(p.with_extension("partes"));
+        let mut w = BufWriter::new(File::create(&p).unwrap(), 1 << 16);
+        w.write_all(&cab.comeco()).unwrap();
+        for s in 0..pedacos {
+            let t = 7 * SECOND + s * SECOND + if s >= 5 { salto } else { 0 };
+            let video = |fps: i64, d: &mut crate::deposito::Deposito| -> Vec<Guardado> {
+                (0..fps).map(|i| {
+                    let mut b = vec![0, 0, 0, 1, if i == 0 { 0x65 } else { 0x41 }];
+                    b.extend(numero((s * fps + i) as u32).to_be_bytes());
+                    b.resize(NAL as usize, 9);
+                    d.guardar(t + i * SECOND / fps, i == 0, &b, NAL)
+                }).collect()
+            };
+            let mut partes = vec![video(60, &mut d)];
+            for n in 0..cab.sons.len() as u32 {
+                partes.push((0..47u32).map(|i| d.guardar(t + i as i64 * 1024 * SECOND / 48000, true, &vec![n as u8 + 1; 50 + i as usize], 0)).collect());
+            }
+            if cab.camera.is_some() {
+                partes.push(video(30, &mut d));
+            }
+            let fim = t + SECOND + if s == 4 { salto } else { 0 };
+            super::pedaco(&mut w, cab, s as u32 + 1, 7 * SECOND, &partes, Some(fim)).unwrap();
+        }
+        w.flush().unwrap();
+        p
+    }
+
+    /// Confere o arquivo pronto como um programa de vídeo leria: cada amostra está onde o índice diz.
+    fn conferir(p: &std::path::Path, faixas: usize, quadros: usize) {
+        let b = std::fs::read(p).unwrap();
+        let mut pos = 0;
+        let mut moov = None;
+        let mut ordem = vec![];
+        while pos < b.len() {
+            let (t, c) = match n32(&b, pos) {
+                1 => (u64::from_be_bytes(b[pos + 8..pos + 16].try_into().unwrap()) as usize, 16),
+                t => (t as usize, 8),
+            };
+            ordem.push(&b[pos + 4..pos + 8]);
+            if &b[pos + 4..pos + 8] == b"moov" {
+                moov = Some(&b[pos + c..pos + t]);
+            }
+            pos += t;
+        }
+        assert_eq!(ordem, [b"ftyp", b"mdat", b"moov"]);
+        let traks: Vec<_> = caixas(moov.unwrap()).filter(|c| c.0 == b"trak").map(|c| c.1).collect();
+        assert_eq!(traks.len(), faixas);
+        for (f, t) in traks.iter().enumerate() {
+            let achar = |c: &'_ [u8], q: &[u8]| caixas(c).find(|x| x.0 == q).map(|x| x.1.to_vec());
+            let mdia = achar(t, b"mdia").unwrap();
+            let stbl = achar(&achar(&mdia, b"minf").unwrap(), b"stbl").unwrap();
+            let (stsz, stsc, co64) = (achar(&stbl, b"stsz").unwrap(), achar(&stbl, b"stsc").unwrap(), achar(&stbl, b"co64"));
+            let lugar = |i: usize| match &co64 {
+                Some(c) => u64::from_be_bytes(c[8 + i * 8..16 + i * 8].try_into().unwrap()) as usize,
+                None => n32(&achar(&stbl, b"stco").unwrap(), 8 + i * 4) as usize,
+            };
+            let posicoes = n32(co64.as_ref().unwrap_or(&achar(&stbl, b"stco").unwrap_or_default()), 4) as usize;
+            let (mut amostra, mut bloco) = (0usize, 0usize);
+            for i in 0..posicoes {
+                while bloco + 1 < n32(&stsc, 4) as usize && n32(&stsc, 8 + (bloco + 1) * 12) as usize <= i + 1 {
+                    bloco += 1;
+                }
+                let mut em = lugar(i);
+                for _ in 0..n32(&stsc, 12 + bloco * 12) {
+                    let t = n32(&stsz, 12 + amostra * 4) as usize;
+                    if f == 0 {
+                        assert_eq!((n32(&b, em), n32(&b, em + 5)), (NAL - 4, numero(amostra as u32)));
+                    } else if f < 3 {
+                        assert!(b[em..em + t].iter().all(|&x| x == f as u8));
+                    }
+                    em += t;
+                    amostra += 1;
+                }
+            }
+            assert_eq!(amostra, n32(&stsz, 8) as usize);
+            if f == 0 {
+                assert_eq!(amostra, quadros);
+            }
+        }
+    }
+
+    #[test]
+    fn gravacao_longa_vira_um_mp4_normal() {
+        for camera in [false, true] {
+            let cab = cabeca(camera);
+            let p = gravar(&format!("normal{camera}"), &cab, 12, 0);
+            let f = std::fs::OpenOptions::new().read(true).write(true).open(&p).unwrap();
+            assert_eq!(fechar(&f, &cab).unwrap(), Some(12 * SECOND));
+            conferir(&p, 3 + camera as usize, 720);
+            // De novo, não mexe.
+            let antes = std::fs::read(&p).unwrap();
+            assert_eq!(fechar(&f, &cab).unwrap(), Some(0));
+            assert!(antes == std::fs::read(&p).unwrap());
+            drop(f);
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    #[test]
+    fn queda_de_energia_perde_so_o_pedaco_do_fim() {
+        let cab = cabeca(true);
+        let p = gravar("queda", &cab, 9, 0);
+        // As anotações voltam iguais do disco.
+        let cab = Cabeca::de(&serde_json::from_str(&cab.anotar().to_string()).unwrap()).unwrap();
+        let inteiro = std::fs::read(&p).unwrap();
+        for corte in [1, 700, 9_000] {
+            std::fs::write(&p, &inteiro[..inteiro.len() - corte]).unwrap();
+            let f = std::fs::OpenOptions::new().read(true).write(true).open(&p).unwrap();
+            let d = fechar(&f, &cab).unwrap().unwrap();
+            drop(f);
+            assert!(d == 8 * SECOND || corte == 9_000 && d == 7 * SECOND, "{corte}: {d}");
+            conferir(&p, 4, (d / SECOND * 60) as usize);
+        }
+        // Zeros no fim, como o Windows deixa às vezes.
+        std::fs::write(&p, [&inteiro[..], &[0; 5000]].concat()).unwrap();
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(&p).unwrap();
+        assert_eq!(fechar(&f, &cab).unwrap(), Some(9 * SECOND));
+        drop(f);
+        conferir(&p, 4, 540);
+        // Nada aproveitável.
+        std::fs::write(&p, &inteiro[..cab.comeco().len() + 30]).unwrap();
+        assert!(fechar(&std::fs::OpenOptions::new().read(true).write(true).open(&p).unwrap(), &cab).unwrap().is_none());
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn vinte_horas_cabem_e_um_vao_nao_desloca_nada() {
+        let cab = cabeca(false);
+        let p = gravar("vinte", &cab, 10, 20 * 3600 * SECOND);
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(&p).unwrap();
+        assert_eq!(fechar(&f, &cab).unwrap(), Some((20 * 3600 + 10) * SECOND));
+        conferir(&p, 3, 600);
+        drop(f);
+        std::fs::remove_file(&p).unwrap();
     }
 }

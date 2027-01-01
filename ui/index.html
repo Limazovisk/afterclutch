@@ -160,7 +160,7 @@ option { background: var(--alto); color: var(--texto); }
 #l-plataformas > .linha-aj:first-child { border-top: 1px solid var(--linha); } #l-canais-d { padding-top: 0; } #l-plataformas { display: flow-root; }
 #l-detalhe { margin: 0 0 12px; padding: 0 14px; border-radius: 10px; background: #1b1a21; } #l-detalhe .linha-aj:first-child, #l-detalhe #l-com { border-top: 0; }
 #l-detalhe .chave-live { width: 200px; }
-.coluna:has(#aj-live:not([hidden])) { max-width: 1080px; }
+.coluna:has(#aj-live:not([hidden])), .coluna:has(#aj-gravar:not([hidden])) { max-width: 1080px; }
 .duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 0 16px; align-items: start; }
 .cartao > h2.com { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 8px 0; } h2.com .bt { font-weight: 500; }
 .canal { display: grid; grid-template-columns: 16px 104px 1fr 46px 30px; align-items: center; gap: 12px; min-height: 54px; border-top: 1px solid var(--linha); }
@@ -242,6 +242,19 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
 .previa p { position: absolute; inset: 0; display: grid; place-content: center; padding: 0 60px; text-align: center; font-weight: 600; background: #0c0b10b8; }
 #l-tela { aspect-ratio: 16/9; margin: 2px 0 6px; } #l-tela canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
 #l-selo { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--texto); background: #0c0b10c4; } #l-selo.ar { background: #c8324a; color: #fff; }
+#r-tela { aspect-ratio: 16/9; margin: 2px 0 6px; } #r-tela canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+#r-selo { position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 7px; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #0c0b10c4; } #r-selo[hidden] { display: none; } #r-selo.ar { background: #c8324a; color: #fff; } #r-selo.ar::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #fff; }
+#r-cartao { padding-top: 14px; } #r-botao { height: 36px; min-width: 150px; } #r-botao.ao { background: var(--roxo); color: #fff; } #r-botao.ao:hover:enabled { background: #9b55f7; } #r-botao.sai { background: #b3323f; color: #fff; } #r-botao.sai:hover:enabled { background: #c93d4b; }
+#r-t { font-size: 15px; } #r-t.corre { font-size: 22px; line-height: 27px; font-weight: 650; letter-spacing: -.01em; } #r-d.parou { color: #ffb0b0; }
+/* O que aparece: três escolhas e, na terceira, as janelas abertas. */
+.tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-bottom: 12px; }
+.tres button { display: grid; justify-items: start; gap: 2px; min-height: 84px; padding: 12px; border-radius: 10px; background: #1b1a21; text-align: left; box-shadow: inset 0 0 0 1px transparent; transition: background .12s; }
+.tres button:hover:enabled { background: #201f27; } .tres svg { width: 19px; height: 19px; margin-bottom: 7px; color: var(--suave); } .tres b { font-weight: 600; } .tres span { max-width: 100%; color: var(--suave); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tres button[aria-checked=true] { background: #8c40f029; box-shadow: inset 0 0 0 1.5px var(--roxo); } .tres button[aria-checked=true] svg { color: #c39bff; }
+#ap-janelas { margin-bottom: 12px; padding: 6px; border-radius: 10px; background: #1b1a21; max-height: 292px; overflow-y: auto; scrollbar-color: #3a3844 transparent; scrollbar-width: thin; } #ap-janelas .sub { padding: 12px 10px; }
+#ap-janelas button { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 5px 10px; text-align: left; } #ap-janelas button:hover:enabled { background: #ffffff0d; } #ap-janelas button[aria-checked=true] { background: #8c40f02e; }
+#ap-janelas svg { color: var(--suave); } #ap-janelas b { display: block; font-weight: 600; } #ap-janelas span { display: block; color: var(--suave); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #ap-janelas em { font-style: normal; font-size: 11.5px; font-weight: 600; color: #c39bff; }
+.chip.rec { background: #ff6b6b24; color: #ffb9b9; font-weight: 600; } .chip.rec:hover { background: #ff6b6b38; color: #ffd6d6; } .chip.rec i { width: 8px; height: 8px; border-radius: 50%; background: var(--coral); } .chip.rec.calmo i { background: none; box-shadow: inset 0 0 0 1.6px var(--coral); }
 /* Os alertas na prévia: só o contorno, que aparece ao passar o mouse ou ao ajustar. O alerta vem na própria imagem. */
 .caixa-f { outline: 1.5px dashed transparent; border-radius: 2px; } .caixa-f span { position: absolute; left: 0; top: 0; max-width: 100%; padding: 2px 7px; border-radius: 0 0 6px; background: #0c0b10d9; font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .caixa-f i, .caixa-f span { opacity: 0; transition: opacity .12s; } .caixa-f i { right: 2px; bottom: 2px; width: 14px; height: 14px; } #l-tela:hover .caixa-f { outline-color: #ffffff73; }
@@ -301,6 +314,8 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM15.8 9.2a4 4 0 0 1 0 5.6M18.6 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
   <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
   <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/></symbol>
+  <symbol id="i-filme" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.7H8M3.5 14.3H8M16 9.7h4.5M16 14.3h4.5"/></symbol>
+  <symbol id="i-tela" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2.3"/><path d="M12 16.5v3.5M8.5 20h7"/></symbol>
   <symbol id="i-janela" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/></symbol>
   <symbol id="i-seta" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
@@ -336,7 +351,9 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
     <div class="logo" data-arrasta><svg><use href="#i-marca"/></svg><span>After<b>Clutch</b></span></div>
     <nav id="menu-app" aria-label="Aplicativo">
       <button class="ir" data-ir="clipes"><svg><use href="#i-clipes"/></svg>Clipes</button>
+      <button class="ir" data-ir="gravacoes"><svg><use href="#i-filme"/></svg>Gravações</button>
       <button class="ir" data-ir="exportados"><svg><use href="#i-exportar"/></svg>Exportações</button>
+      <button class="ir" data-ir="aj-gravar"><svg><use href="#i-camera"/></svg>Gravar vídeo</button>
       <button class="ir" data-ir="aj-live"><svg><use href="#i-live"/></svg>Transmitir</button>
       <div class="grupo">Seus jogos</div>
       <button class="ir" data-ir="aj-jogos"><svg><use href="#i-mais"/></svg>Adicionar um jogo</button>
@@ -352,6 +369,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
       <button class="ir" data-ir="aj-audio"><svg><use href="#i-som"/></svg>Áudio</button>
       <button class="ir" data-ir="aj-atalhos"><svg><use href="#i-teclado"/></svg>Atalhos</button>
       <button class="ir" data-ir="aj-jogos"><svg><use href="#i-jogo"/></svg>Jogos</button>
+      <button class="ir" data-ir="aj-gravar"><svg><use href="#i-camera"/></svg>Gravar vídeo</button>
       <button class="ir" data-ir="aj-live"><svg><use href="#i-live"/></svg>Transmitir</button>
       <div class="grupo">Aplicativo</div>
       <button class="ir" data-ir="aj-inicio"><svg><use href="#i-janela"/></svg>Inicialização</button>
@@ -362,6 +380,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
     <div class="faixa" data-arrasta>
       <button class="chip" id="estado" aria-haspopup="menu"><i class="luz" id="luz"></i><span id="g-estado">Gravação</span><svg><use href="#i-seta"/></svg></button>
       <button class="chip" data-ir="aj-atalhos" title="Salvar os últimos segundos"><kbd class="g-tecla"></kbd><span id="g-dura"></span></button>
+      <button class="chip rec" id="r-chip" data-ir="aj-gravar" hidden><i></i><span class="num"></span></button>
       <button class="chip ar" id="l-chip" data-ir="aj-live" hidden><i></i><span class="num"></span></button>
       <div class="espaco" data-arrasta></div>
       <button class="bt nova" id="v-aviso" hidden></button>
@@ -446,6 +465,10 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               <div class="linha-aj"><div><b>Segurar para falar</b><span class="sub" id="g-falar-d"></span></div><button class="bt" data-ouvir="falar"></button></div>
               <div class="linha-aj"><div><b>Silenciar o microfone na live</b><span class="sub">Aperte de novo para voltar a falar. O clipe continua com a sua voz.</span></div><button class="bt" data-ouvir="mudo"></button></div>
             </div>
+            <div class="cartao"><h2>Gravador</h2>
+              <div class="linha-aj"><div><b>Usar um atalho para gravar</b><span class="sub">Desligado, a tecla fica livre para os outros programas</span></div><button class="chave" role="switch" data-atalho-gravar aria-label="Usar um atalho para gravar"></button></div>
+              <div class="linha-aj" data-linha-gravar><div><b>Começar e parar a gravação</b><span class="sub">Aperte uma vez para começar e outra para parar</span></div><button class="bt" data-ouvir="gravar"></button></div>
+            </div>
             <div class="cartao"><h2>Na tela de corte</h2>
               <div class="linha-aj"><div><b>Cortar na agulha</b><span class="sub">Divide o clipe no ponto em que ele está parado</span></div><button class="bt" data-ouvir="cortar"></button></div>
             </div>
@@ -458,6 +481,23 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             </div>
             <div class="cartao"><h2>Não apareceu? Adicione um programa aberto</h2><div id="g-abertos"></div></div>
             <div class="cartao"><h2>Sua lista</h2><div id="g-jogos"></div></div>
+          </div>
+          <div id="aj-gravar" data-aj>
+            <h1>Gravar vídeo</h1><p class="sub">Um vídeo normal, do começo ao fim e sem limite de tempo. Os clipes e a live continuam funcionando junto.</p>
+            <p class="erro" id="r-erro" role="alert" hidden></p>
+            <div class="duas"><div>
+            <div class="cartao" id="r-cartao">
+              <div class="previa" id="r-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da gravação" role="img"></canvas><p id="r-tela-d"></p><span id="r-selo" hidden></span></div>
+              <div class="linha-aj"><div><b id="r-t" class="num"></b><span class="sub" id="r-d" role="status"></span></div><button class="bt" id="r-botao"></button></div>
+            </div>
+            </div><div>
+            <div data-ap></div>
+            <div class="cartao">
+              <div class="linha-aj"><div><b>Usar um atalho</b><span class="sub">Começa e para sem sair do jogo</span></div><button class="bt" data-ouvir="gravar" data-linha-gravar></button><button class="chave" role="switch" data-atalho-gravar aria-label="Usar um atalho para gravar"></button></div>
+              <div class="linha-aj"><svg><use href="#i-pasta"/></svg><div><b id="r-pasta" style="overflow-wrap:anywhere"></b><span class="sub" id="r-cabe"></span></div><button class="bt" id="r-abrir">Abrir</button></div>
+              <p class="nota" id="r-nota"></p>
+            </div>
+            </div></div>
           </div>
           <div id="aj-live" data-aj>
             <h1>Transmitir</h1><p class="sub">Mostra o jogo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, enquanto os clipes continuam funcionando.</p>
@@ -482,6 +522,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               <p class="nota" id="l-mixer-d" role="status"></p>
             </div>
             </div><div>
+            <div data-ap></div>
             <div class="cartao"><h2>Canais</h2>
               <p class="nota" id="l-canais-d"></p>
               <div id="l-plataformas"></div>
@@ -496,7 +537,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
               <div class="linha-aj"><div><b>Qualidade</b><span class="sub" id="l-altura-d"></span></div><select id="l-altura" aria-label="Qualidade da live"><option value="1080">1080p, 60 quadros</option><option value="720">720p, 60 quadros</option></select></div>
               <div class="linha-aj"><div><b>Taxa de bits (bitrate)</b><span class="sub" id="l-taxa-d"></span></div><select id="l-taxa" aria-label="Taxa de bits da live"></select></div>
             </div>
-            <div class="cartao"><h2>O que aparece</h2>
+            <div class="cartao"><h2>Como a live funciona</h2>
               <p class="nota" id="l-oque"></p>
             </div>
             <div class="cartao" id="l-cartao-teste"><h2>Teste de conexão</h2>
@@ -576,6 +617,16 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   </footer>
 </div>
 
+<!-- Uma só: fica na página Gravar ou na Transmitir, na que estiver aberta. -->
+<div class="cartao" id="ap-cartao" hidden><h2>O que aparece</h2>
+  <div class="tres" role="radiogroup" aria-label="O que aparece">
+    <button role="radio" data-aparece="jogo"><svg><use href="#i-jogo"/></svg><b>Jogo</b><span></span></button>
+    <button role="radio" data-aparece="tela"><svg><use href="#i-tela"/></svg><b>Tela inteira</b><span></span></button>
+    <button role="radio" data-aparece="janela"><svg><use href="#i-janela"/></svg><b>Uma janela</b><span></span></button>
+  </div>
+  <div id="ap-janelas" role="radiogroup" aria-label="Janelas abertas" hidden></div>
+  <p class="nota" id="ap-nota"></p>
+</div>
 <div id="menu" role="menu" hidden></div>
 <div id="aviso" role="status"></div>
 <dialog id="galeria" aria-labelledby="ga-titulo">
@@ -1188,6 +1239,8 @@ function ir(nova) {
   document.querySelectorAll('.ir[data-ir]').forEach(b => b.setAttribute('aria-current', b.dataset.ir === nova && !(nova === 'clipes' && b.closest('#menu-ajustes'))));
   document.querySelectorAll('[data-aj]').forEach(d => { d.hidden = d.id !== nova; });
   $('painel').scrollTop = 0;
+  const casa = aj && $(nova).querySelector('[data-ap]');
+  $('ap-cartao').hidden = !casa; if (casa) { casa.append($('ap-cartao')); listando = false; telaAparece(); }
   if (nova === 'aj-live') { live.fim = null; telaLive(); mandar('live'); } else $('l-chave').value = '';
   if (aj) { cameras = null; pediu = false; lugarPrevia = null; mandar('gravador_listar'); telaGravador(); } else lista();
 }
@@ -1295,7 +1348,7 @@ function telaAr() {
     : falta.length ? `Guarde a chave ${lista_de(falta, 'da')} em Canais para começar.`
     : !grav.ligado ? 'Ligue a gravação lá em cima: é dela que vem a imagem do jogo.'
     : 'Pode começar antes de abrir o jogo: até lá aparece a tela “Já volto”.';
-  $('l-oque').textContent = grav.tela ? 'O jogo, as fontes e os sons ligados em Áudio. Com “Gravar a tela inteira” ligado, ao sair do jogo entra a tela “Já volto”, sem som.'
+  $('l-oque').textContent = aparece && aparece.qual !== 'jogo' ? 'As fontes ficam por cima da imagem escolhida acima. Só vão para a live: os clipes e a gravação saem sem elas.' : grav.tela ? 'O jogo, as fontes e os sons ligados em Áudio. Com “Gravar a tela inteira” ligado, ao sair do jogo entra a tela “Já volto”, sem som.'
     : 'Só o jogo, as fontes e os sons ligados em Áudio. Ele continua no ar quando você troca de janela, com o microfone aberto. Com o jogo minimizado ou fechado, entra a tela “Já volto”, sem som.';
   $('l-entrar').textContent = on ? (ensaio ? 'Encerrar ensaio' : 'Encerrar live') : ensaia() ? 'Começar ensaio' : 'Entrar ao vivo';
   $('l-entrar').className = `bt ${on ? 'sai' : 'ao'}`; $('l-entrar').disabled = !on && (!ps.length || !!falta.length || !grav.ligado || live.testando);
@@ -1314,7 +1367,8 @@ $('l-entrar').onclick = () => {
   const ps = plats(), varios = ps.length > 1;
   if (noAr()) return live.ensaiando ? mandar('live_sair') : perguntar('Encerrar a live?', `${live.ar.saidas?.filter(s => s.fase !== 'fim').length > 1 ? 'Todos os canais saem' : 'O canal sai'} do ar para quem está assistindo. Os clipes continuam.`, 'Continuar ao vivo', 'Encerrar', () => mandar('live_sair'));
   if (ensaia()) return comecarLive();
-  perguntar(`Entrar ao vivo ${lista_de(ps, 'na')} agora?`, varios ? `Os seus ${ps.length} canais aparecem ao vivo ao mesmo tempo. O título e a categoria são os que estão em cada um.${ps.includes('youtube') ? ' No YouTube, vale a visibilidade do YouTube Studio: confira lá antes.' : ''}` : PLATAFORMAS[ps[0]].entrar, 'Agora não', 'Entrar ao vivo', comecarLive, 'ao');
+  const oque = aparece?.qual === 'tela' ? 'A sua tela inteira vai aparecer, com conversas e notificações. ' : aparece?.qual === 'janela' ? `Vai aparecer a janela ${semExe(aparece.exe)}, e não o jogo. ` : '';
+  perguntar(`Entrar ao vivo ${lista_de(ps, 'na')} agora?`, oque + (varios ? `Os seus ${ps.length} canais aparecem ao vivo ao mesmo tempo. O título e a categoria são os que estão em cada um.${ps.includes('youtube') ? ' No YouTube, vale a visibilidade do YouTube Studio: confira lá antes.' : ''}` : PLATAFORMAS[ps[0]].entrar), 'Agora não', 'Entrar ao vivo', comecarLive, 'ao');
 };
 $('l-mudo').onclick = () => { live.ar.mudo = !live.ar.mudo; mandar('live_mudo', { mudo: live.ar.mudo }); telaAr(); };
 $('l-ensaio').onclick = () => { live.ar = null; salvarGravador({ live_ensaio: !grav.live_ensaio }); telaLive(); };
@@ -1382,12 +1436,12 @@ function telaLive() {
 }
 // A imagem que vai para a live. Só é pedida com esta página aberta e o quadro à vista: fora daqui, ela não existe.
 let telaAVista = false, vendoTela = false, temImagem = false;
-const querTela = () => tela === 'aj-live' && telaAVista && !document.hidden && aberto;
+const querTela = () => ['aj-live', 'aj-gravar'].includes(tela) && telaAVista && !document.hidden && (aberto || gravandoVideo());
 function telaPreviaLive() {
   const on = noAr(), no_ar = live.ar?.fase === 'no_ar' && !live.ensaiando;
   $('l-tela-d').hidden = temImagem;
   $('l-tela-d').textContent = !aberto ? 'Ligue a gravação lá em cima para ver a imagem aqui.' : on ? 'Preparando a imagem…'
-    : grav.tela ? 'Com “Gravar a tela inteira”, a imagem só aparece aqui com o jogo na frente.'
+    : aparece?.qual === 'janela' ? 'Esperando a imagem da janela…' : grav.tela && !aparece ? 'Com “Gravar a tela inteira”, a imagem só aparece aqui com o jogo na frente.'
     : jogoAgora.exe ? 'O jogo está minimizado ou fora da tela. Volte para ele para ver a imagem aqui.' : 'Abra um jogo para ver aqui como a live vai ficar.';
   $('l-selo').hidden = !temImagem; $('l-selo').className = no_ar ? 'ar' : '';
   $('l-selo').textContent = no_ar ? 'No ar' : on ? live.ensaiando ? 'Ensaio' : 'Conectando' : 'Prévia, fora do ar';
@@ -1395,27 +1449,29 @@ function telaPreviaLive() {
 async function verTela() {
   if (vendoTela || !querTela()) return;
   vendoTela = true;
-  const c = $('l-tela').firstChild, d = c.getContext('2d', { alpha: false });
+  const naPagina = tela, c = $(tela === 'aj-gravar' ? 'r-tela' : 'l-tela').firstChild, d = c.getContext('2d', { alpha: false });
   let vazias = 0;
-  while (querTela()) {
+  while (querTela() && tela === naPagina) {
     let espera = 300;
     try {
-      const r = await fetch('/aovivo');
+      const r = await fetch(naPagina === 'aj-gravar' ? '/aovivo/gravacao' : '/aovivo');
       if (r.headers.get('content-type').startsWith('application/')) {
         const b = await r.arrayBuffer(), v = new DataView(b), l = v.getUint16(0, true), a = v.getUint16(2, true);
         if (c.width !== l || c.height !== a) { c.width = l; c.height = a; }
         const q = new VideoFrame(new Uint8Array(b, 4), { format: 'NV12', codedWidth: l, codedHeight: a, timestamp: 0, colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } });
         d.drawImage(q, 0, 0); q.close();
         vazias = 0; espera = 0;
-        if (!temImagem) { temImagem = true; telaPreviaLive(); }
+        if (!temImagem) { temImagem = true; telaPreviaLive(); telaGravar(); }
       } else if (await r.text()) espera = 700; // atrás do jogo: ninguém está vendo
-      else if (++vazias > 1 && temImagem) { temImagem = false; telaPreviaLive(); }
+      else if (++vazias > 1 && temImagem) { temImagem = false; telaPreviaLive(); telaGravar(); }
     } catch {}
     if (espera) await new Promise(ok => setTimeout(ok, espera));
   }
-  vendoTela = temImagem = false; telaPreviaLive();
+  vendoTela = temImagem = false; telaPreviaLive(); telaGravar();
+  if (querTela()) verTela();      // passou de uma página para a outra
 }
-new IntersectionObserver(v => { telaAVista = v.at(-1).isIntersecting; verTela(); }).observe($('l-tela'));
+const olheiro = new IntersectionObserver(() => { const r = $(tela === 'aj-gravar' ? 'r-tela' : 'l-tela').getBoundingClientRect(); telaAVista = r.height > 0 && r.bottom > 0 && r.top < innerHeight; verTela(); });
+olheiro.observe($('l-tela')); olheiro.observe($('r-tela'));
 document.addEventListener('visibilitychange', () => verTela());
 // ---------- fontes externas ----------
 // Alertas que os sites entregam como uma página. O link só vai da tela para o programa, como a chave.
@@ -1620,6 +1676,7 @@ function avancarVersao() {
   if (versao.passo === 'nova') { $('aviso').classList.remove('on'); mudarVersao({ passo: 'baixando', pct: 0 }); mandar('baixar_versao'); }
   else if (versao.passo !== 'pronta') procurarVersao();
   else if (noAr()) aviso('Encerre a live antes', 'Atualizar fecha o programa e tiraria a live do ar.', '', 4000);
+  else if (gravandoVideo()) aviso('Pare a gravação antes', 'Atualizar fecha o programa.', '', 4000);
   else if (exportando) aviso('Espere a exportação terminar', 'Depois clique em atualizar de novo.', '', 4000);
   else perguntar(`Atualizar para a ${versao.nova}?`, `O AfterClutch fecha e abre de novo sozinho em alguns segundos. O trecho guardado que você ainda não salvou se perde${pendente() ? ', e este corte não exportado também' : ''}.`, 'Agora não', 'Atualizar', () => mandar('janela', { acao: 'instalar' }), 'nova');
 }
@@ -1723,7 +1780,7 @@ const tamanho = b => b < 1e6 ? '0 MB' : b < 1e9 ? Math.round(b / 1e6) + ' MB' : 
 const minutos = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 const bonito = n => n.replace(/(\d{4}-\d\d-\d\d) (\d\d)-(\d\d)-(\d\d)/, '$1 $2:$3');
 const jogoDe = n => n.match(/^(.+?) \d{4}-\d\d-\d\d \d\d-\d\d/)?.[1] || '';
-const quantos = n => n === 1 ? '1 clipe' : `${n} clipes`;
+const quantos = n => tela === 'gravacoes' ? (n === 1 ? '1 gravação' : `${n} gravações`) : n === 1 ? '1 clipe' : `${n} clipes`;
 function faz(t) {
   const m = Math.floor((Date.now() / 1000 - t) / 60);
   return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.floor(m / 60)} h` : m < 2880 ? 'há 1 dia' : `há ${Math.floor(m / 1440)} dias`;
@@ -1799,10 +1856,10 @@ function cartao(c, simples, acao) {
   el.innerHTML = '<div class="capa"><i class="num"></i></div><b></b><small><svg><use/></svg><span></span></small>';
   el.querySelector('.capa').style.backgroundImage = `url(/capa/${c.id})`;
   const i = el.querySelector('i');
-  c.duracao ? i.textContent = minutos(c.duracao) : i.remove();
+  c.duracao ? i.textContent = c.duracao >= 3600 ? relogio(Math.round(c.duracao)) : minutos(c.duracao) : i.remove();
   el.querySelector('b').textContent = bonito(c.nome);
-  el.querySelector('use').setAttribute('href', { AfterClutch: '#i-gravar', Ascent: '#i-clipes', Exportado: '#i-tesoura' }[c.origem]);
-  el.querySelector('small span').textContent = `${c.origem === 'Exportado' ? tamanho(c.bytes) : c.origem} · ${faz(c.quando)}` + (filtro.visual === 'lista' && c.origem !== 'Exportado' && !simples ? ` · ${tamanho(c.bytes)}` : '');
+  el.querySelector('use').setAttribute('href', { AfterClutch: '#i-gravar', Ascent: '#i-clipes', Exportado: '#i-tesoura', 'Gravação': '#i-filme' }[c.origem]);
+  el.querySelector('small span').textContent = `${['Exportado', 'Gravação'].includes(c.origem) ? tamanho(c.bytes) : c.origem} · ${faz(c.quando)}` + (filtro.visual === 'lista' && !['Exportado', 'Gravação'].includes(c.origem) && !simples ? ` · ${tamanho(c.bytes)}` : '');
   const abrir = acao || (() => { if (exportando) return; vistos.add(c.id); if (clipe?.id === c.id) ir('editor'); else sair(() => mandar('abrir', { id: c.id })); });
   const usar = e => !simples && (escolhendo || e.ctrlKey || e.shiftKey) ? alternar(c, e.shiftKey) : abrir();
   el.onclick = usar;
@@ -1835,13 +1892,13 @@ function cartao(c, simples, acao) {
   return el;
 }
 function lista() {
-  const exp = tela === 'exportados', q = $('busca').value.trim().toLowerCase();
-  const meus = itens.filter(c => (c.origem === 'Exportado') === exp);
+  const exp = tela === 'exportados', rec = tela === 'gravacoes', q = $('busca').value.trim().toLowerCase();
+  const meus = itens.filter(c => exp ? c.origem === 'Exportado' : rec ? c.origem === 'Gravação' : !['Exportado', 'Gravação'].includes(c.origem));
   const jogos = [...new Set(itens.map(c => jogoDe(c.nome)).filter(Boolean))].sort();
   if (!jogos.includes(filtro.jogo)) filtro.jogo = '';
   $('f-jogo').replaceChildren(new Option('Jogo', ''), ...jogos.map(j => new Option(j)));
   $('f-jogo').value = filtro.jogo; $('f-origem').value = filtro.origem; $('ordem').value = filtro.ordem;
-  $('f-origem').hidden = exp;
+  $('f-origem').hidden = exp || rec; $('busca').placeholder = rec ? 'Pesquise suas gravações' : 'Pesquise seus clipes';
   document.querySelectorAll('#visual button').forEach(b => b.setAttribute('aria-checked', b.dataset.v === filtro.visual));
   $('menu-jogos').replaceChildren(...jogos.map(j => {
     const b = document.createElement('button');
@@ -1852,8 +1909,8 @@ function lista() {
   }));
   if (filtro.jogo && tela === 'clipes') document.querySelector('#menu-app [data-ir=clipes]').setAttribute('aria-current', false);
   $('espaco').textContent = tamanho(itens.filter(c => c.origem !== 'Ascent').reduce((s, c) => s + c.bytes, 0));
-  $('b-titulo').textContent = exp ? 'Exportações' : filtro.jogo || 'Clipes';
-  const v = meus.filter(c => (!filtro.jogo || jogoDe(c.nome) === filtro.jogo) && (exp || !filtro.origem || c.origem === filtro.origem) && (!q || bonito(c.nome).toLowerCase().includes(q)));
+  $('b-titulo').textContent = exp ? 'Exportações' : rec ? 'Gravações' : filtro.jogo || 'Clipes';
+  const v = meus.filter(c => (!filtro.jogo || jogoDe(c.nome) === filtro.jogo) && (exp || rec || !filtro.origem || c.origem === filtro.origem) && (!q || bonito(c.nome).toLowerCase().includes(q)));
   v.sort({ novo: (a, b) => b.quando - a.quando, velho: (a, b) => a.quando - b.quando, grande: (a, b) => b.bytes - a.bytes }[filtro.ordem]);
   $('b-conta').textContent = `${quantos(v.length)} · ${tamanho(v.reduce((s, c) => s + c.bytes, 0))}`;
   avista = v;
@@ -1868,12 +1925,13 @@ function lista() {
     gr.className = 'grade' + (filtro.visual === 'lista' ? ' lista' : ''); gr.append(...cs.map(c => cartao(c)));
     return [d, gr];
   }));
-  if (v.length) el.insertAdjacentHTML('beforeend', '<p class="fim-lista">Os clipes são mantidos até você excluí-los</p>');
+  if (v.length) el.insertAdjacentHTML('beforeend', '<p class="fim-lista">' + (rec ? 'As gravações são mantidas até você excluí-las' : 'Os clipes são mantidos até você excluí-los') + '</p>');
   else {
-    const [t, x] = meus.length ? ['Nada encontrado', 'Mude a busca ou os filtros.'] : exp ? ['Nada exportado ainda', 'Abra um clipe, corte e exporte. O resultado aparece aqui.'] : ['Nenhum clipe ainda', `Ligue a gravação, abra o jogo e aperte ${grav.nome_tecla} no momento que quiser guardar.`];
+    const [t, x] = meus.length ? ['Nada encontrado', 'Mude a busca ou os filtros.'] : exp ? ['Nada exportado ainda', 'Abra um clipe, corte e exporte. O resultado aparece aqui.'] : rec ? ['Nenhuma gravação ainda', 'Quando você parar uma gravação, ela aparece aqui.'] : ['Nenhum clipe ainda', `Ligue a gravação, abra o jogo e aperte ${grav.nome_tecla} no momento que quiser guardar.`];
     el.innerHTML = '<div class="vazio"><b></b><span></span></div>';
     el.querySelector('b').textContent = t; el.querySelector('span').textContent = x;
-    if (!meus.length && !exp && !aberto) {
+    if (!meus.length && rec) { const b = botao('Gravar vídeo', () => ir('aj-gravar')); b.classList.add('forte'); el.firstChild.append(b); }
+    else if (!meus.length && !exp && !aberto) {
       const b = document.createElement('button'); b.className = 'bt forte'; b.textContent = 'Ligar a gravação'; b.onclick = ligar; el.firstChild.append(b);
     }
   }
@@ -2094,7 +2152,7 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, fontes: [], mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9' };
+const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, fontes: [], mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9', gravar_atalho: false, gravar_tecla: 121, gravar_modificadores: 2, nome_gravar_tecla: 'Ctrl + F10' };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
@@ -2158,9 +2216,12 @@ function telaGravador() {
   document.querySelectorAll('.g-tecla').forEach(k => { k.textContent = grav.nome_tecla; });
   document.querySelectorAll('[data-ouvir]').forEach(b => {
     const q = b.dataset.ouvir, on = ouvindo === q;
-    b.textContent = on ? (q === 'falar' ? 'Aperte a tecla ou o botão…' : 'Aperte a tecla…') : { salvar: grav.nome_tecla, falar: grav.nome_mic_tecla, mudo: grav.nome_mudo_tecla, cortar: corte.nome }[q];
+    b.textContent = on ? (q === 'falar' ? 'Aperte a tecla ou o botão…' : 'Aperte a tecla…') : { salvar: grav.nome_tecla, falar: grav.nome_mic_tecla, mudo: grav.nome_mudo_tecla, gravar: grav.nome_gravar_tecla, cortar: corte.nome }[q];
     b.classList.toggle('ouvindo', on);
   });
+  document.querySelectorAll('[data-atalho-gravar]').forEach(b => b.setAttribute('aria-checked', grav.gravar_atalho));
+  document.querySelectorAll('[data-linha-gravar]').forEach(l => { l.hidden = !grav.gravar_atalho; });
+  telaGravar(); telaAparece();
   $('dividir').title = `Cortar na agulha (${corte.nome})`;
   $('g-modo').value = grav.mic_segurar ? '1' : ''; $('g-linha-falar').hidden = !grav.mic_segurar;
   $('g-modo-d').textContent = grav.mic_segurar ? 'Fora disso, o microfone fica mudo no clipe' : 'O microfone fica aberto durante o clipe todo';
@@ -2214,11 +2275,13 @@ function mostrarGravador(m) {
   $('g-pasta').textContent = m.pasta;
   $('g-livre').textContent = m.livre == null ? 'O disco dessa pasta não está ligado: os clipes vão para Vídeos\\Clipes até ele voltar' : `${tamanho(m.livre)} livres nesse disco`;
   $('g-livre').style.color = m.livre == null ? 'var(--coral)' : '';
+  chegouGravar(m);
   $('luz').className = 'luz ' + (!on ? '' : e.gravando ? 'on' : 'espera');
-  $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Gravando ${e.tela ? 'a tela' : e.jogo} · ${minutos(e.guardados)}` : e.tela ? 'Começando a gravar a tela' : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
+  $('g-estado').textContent = !on ? 'Gravação desligada' : e.gravando ? `Pronto para clipar ${e.tela ? 'a tela' : e.jogo} · ${minutos(e.guardados)}` : e.tela ? 'Começando a gravar a tela' : e.jogo ? `${e.jogo} aberto, volte para o jogo` : 'Aguardando um jogo';
   $('g-detalhe').textContent = !on ? 'Desligado' : e.gravando ? `${minutos(e.guardados)} prontos para salvar com ${grav.nome_tecla}` : 'Ligado. Começa sozinho quando o jogo abrir.';
   $('g-ligar').setAttribute('aria-checked', on);
-  if (tela === 'aj-live') { telaPreviaLive(); verTela(); }
+  if (tela === 'aj-live') telaPreviaLive();
+  verTela();
   const erro = e.erro ? 'A gravação não conseguiu capturar a tela. ' + e.erro.replace('Video error: ', '')
     : on && e.tecla_ok === false ? `A tecla ${grav.nome_tecla} já está sendo usada por outro programa. Escolha outra em Atalhos.`
     : e.disco_cheio ? `O disco do Windows está quase cheio: só dá para guardar os últimos ${porExtenso(e.guardados) || 'segundos'}. Libere espaço para voltar ao tempo escolhido.` : '';
@@ -2257,11 +2320,13 @@ function escolher(codigo, mods, nome) {
   nome = [mods & 2 && 'Ctrl', mods & 1 && 'Alt', mods & 4 && 'Shift', nome].filter(Boolean).join(' + ');
   const salvar = [grav.modificadores, grav.tecla] + '', falar = [grav.mic_modificadores, grav.mic_tecla] + '', nova = [mods, codigo] + '';
   const mudo = [grav.mudo_modificadores, grav.mudo_tecla] + '';
-  const doJogo = { salvar, mudo, ...(grav.mic_segurar && { falar }) };
+  const gravar = [grav.gravar_modificadores, grav.gravar_tecla] + '';
+  const doJogo = { salvar, mudo, ...(grav.gravar_atalho && { gravar }), ...(grav.mic_segurar && { falar }) };
   if (qual !== 'cortar' && Object.entries(doJogo).some(([q, t]) => q !== qual && t === nova)) aviso('Tecla já usada', `${nome} já está em outro atalho do jogo. Escolha outra.`, '', 4000);
   else if (qual === 'cortar' && OCUPADAS.includes(`${mods}-${codigo}`)) aviso('Tecla já usada', `${nome} já faz outra coisa na tela de corte. Escolha outra.`, '', 4000);
   else if (qual === 'salvar') return salvarGravador({ tecla: codigo, modificadores: mods, nome_tecla: nome });
   else if (qual === 'mudo') return salvarGravador({ mudo_tecla: codigo, mudo_modificadores: mods, nome_mudo_tecla: nome });
+  else if (qual === 'gravar') return salvarGravador({ gravar_atalho: true, gravar_tecla: codigo, gravar_modificadores: mods, nome_gravar_tecla: nome });
   else if (qual === 'falar') return salvarGravador({ mic_segurar: true, mic_tecla: codigo, mic_modificadores: mods, nome_mic_tecla: nome });
   else { corte = { codigo, mods, nome }; localStorage.corte = JSON.stringify(corte); }
   telaGravador();
@@ -2290,6 +2355,95 @@ document.addEventListener('keydown', e => {
   escolher(e.keyCode, modificadores(e), nome);
 }, true);
 setInterval(() => { if (!document.hidden) mandar('gravador'); }, 1500);
+
+// ---------- gravar um vídeo ----------
+let rec = { fase: 'parado' }, aparece = null, janelas = null, listando = false, relogioRec = 0;
+const gravandoVideo = () => rec.fase !== 'parado';
+function pedirGravar(sim) {
+  rec = { fase: sim ? 'esperando' : 'salvando', motivo: '', espera: Date.now() };
+  mandar('gravar', { sim }); telaGravar();
+  for (const t of [250, 700, 1400, 2400]) setTimeout(() => mandar('gravador'), t);
+}
+$('r-botao').onclick = () => pedirGravar(!gravandoVideo());
+$('r-abrir').onclick = () => mandar('pasta', { gravacoes: true });
+document.querySelectorAll('[data-atalho-gravar]').forEach(b => { b.onclick = () => salvarGravador({ gravar_atalho: !grav.gravar_atalho }); });
+function chegouGravar(m) {
+  const r = m.gravacao || { fase: 'parado' }, antes = rec.fase;
+  // Logo depois do clique, a resposta ainda pode ser a de antes dele.
+  if (!(rec.espera && Date.now() - rec.espera < 600 && r.fase === 'parado' && rec.fase === 'esperando')) {
+    rec = { ...r, comecou: r.segundos ? Math.abs(Date.now() - r.segundos * 1000 - rec.comecou) < 1500 ? rec.comecou : Date.now() - r.segundos * 1000 : 0 };
+  }
+  if (['gravando', 'salvando'].includes(antes) && ['parado', 'esperando'].includes(rec.fase)) mandar('listar');
+  const mudou = JSON.stringify(aparece) !== JSON.stringify(m.aparece ?? null);
+  aparece = m.aparece ?? null;
+  if (m.nao_veio) aviso('Essa janela não deu imagem', 'Ela pode estar minimizada ou não deixar ser copiada. Continua aparecendo o que estava antes.', '', 6000);
+  if (mudou) { telaAparece(); telaAr(); }
+  rec.pasta = m.gravacoes; rec.livre = m.livre;
+  telaGravar();
+}
+function telaGravar() {
+  const f = rec.fase, on = f === 'gravando', s = on && rec.comecou ? Math.max(0, Math.floor((Date.now() - rec.comecou) / 1000)) : 0;
+  clearTimeout(relogioRec); if (on) relogioRec = setTimeout(telaGravar, 1000 - (Date.now() - rec.comecou) % 1000 + 5);
+  const nada = !gravandoVideo() && aberto && !jogoAgora.exe && !grav.tela && !aparece;
+  $('r-t').textContent = on ? relogio(s).padStart(5, '0') : { parado: 'Pronto para gravar', esperando: 'Começando…', salvando: 'Terminando o arquivo…' }[f];
+  $('r-t').classList.toggle('corre', on);
+  $('r-d').textContent = on ? `Gravando · ${tamanho(rec.bytes || 0)}` : f === 'esperando' ? 'Se o jogo está atrás de outra janela, volte para ele: a gravação começa sozinha.'
+    : f === 'salvando' ? '' : nada ? 'Abra um jogo ou escolha o que aparece.' : 'O tempo todo que você quiser, com cada som em uma faixa.';
+  $('r-botao').textContent = f === 'salvando' ? 'Terminando…' : gravandoVideo() ? 'Parar' : 'Começar a gravar'; $('r-botao').className = `bt ${gravandoVideo() ? 'sai' : 'ao'}`;
+  $('r-botao').disabled = f === 'salvando' || nada;
+  const erro = rec.motivo || (grav.gravar_atalho && rec.tecla_ok === false ? `${grav.nome_gravar_tecla} já está sendo usada por outro programa. Escolha outra.` : '');
+  $('r-erro').hidden = !erro; $('r-erro').textContent = erro;
+  $('r-chip').hidden = !gravandoVideo(); $('r-chip').classList.toggle('calmo', !on);
+  $('r-chip').lastChild.textContent = on ? `Gravando ${relogio(s)}` : f === 'salvando' ? 'Terminando' : 'Esperando o jogo';
+  $('r-tela-d').hidden = temImagem;
+  $('r-tela-d').textContent = aparece?.qual === 'janela' ? 'Esperando a imagem da janela…' : !aberto && !gravandoVideo() ? 'A imagem aparece aqui quando a gravação começar.' : jogoAgora.exe ? 'O jogo está minimizado ou fora da tela. Volte para ele para ver a imagem aqui.' : 'Abra um jogo, ou escolha a tela ou uma janela.';
+  $('r-selo').hidden = !temImagem; $('r-selo').className = on ? 'ar' : ''; $('r-selo').textContent = on ? 'Gravando' : 'Prévia';
+  const q = qualidade(), porHora = (q.mbps + .8 + (grav.camera && !grav.camera_dentro ? 4 : 0)) / 8 * 3600e6;
+  $('r-pasta').textContent = rec.pasta || ''; $('r-cabe').textContent = rec.livre == null ? 'O disco dessa pasta não está ligado' : `Cabem umas ${Math.max(0, Math.floor((rec.livre - 1e9) / porHora))} horas neste disco`;
+  $('r-nota').textContent = `Na qualidade de agora, ${q.h}p a ${q.fps} quadros, cada hora ocupa uns ${tamanho(porHora)}. O vídeo vai para o disco durante a gravação: se o PC desligar, só os últimos segundos se perdem. Com o disco quase cheio, ela para sozinha e fica salva.`;
+}
+
+// ---------- o que aparece ----------
+// Sem escolha, vale o ajuste "O que gravar". Na live, a tela inteira do ajuste só vai ao ar com o jogo na frente.
+const qualAparece = () => listando ? 'janela' : aparece?.qual || (grav.tela && tela !== 'aj-live' ? 'tela' : 'jogo');
+function telaAparece() {
+  if ($('ap-cartao').hidden) return;
+  const q = qualAparece(), [jogo, inteira, janela] = document.querySelectorAll('[data-aparece]');
+  for (const b of [jogo, inteira, janela]) b.setAttribute('aria-checked', b.dataset.aparece === q);
+  jogo.disabled = !jogoAgora.exe && q !== 'jogo'; jogo.querySelector('span').textContent = jogoAgora.exe ? jogoAgora.jogo : 'Nenhum aberto';
+  inteira.querySelector('span').textContent = 'O monitor principal';
+  janela.querySelector('span').textContent = aparece?.qual === 'janela' ? semExe(aparece.exe) : 'Navegador, vídeo…';
+  const el = $('ap-janelas'); el.hidden = q !== 'janela';
+  if (!el.hidden) {
+    const v = (janelas || []).filter(j => j.id !== aparece?.id);
+    if (aparece?.qual === 'janela') v.unshift(aparece);
+    el.replaceChildren(...v.map(j => {
+      const b = document.createElement('button'), esta = aparece?.id === j.id;
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', esta); b.disabled = j.minimizada && !esta;
+      b.innerHTML = '<svg><use href="#i-janela"/></svg><div><b></b><span></span></div><em></em>';
+      b.querySelector('b').textContent = semExe(j.exe); b.querySelector('span').textContent = j.minimizada ? 'Minimizada: abra ela antes' : j.titulo; b.querySelector('em').textContent = esta ? 'Aparecendo' : '';
+      b.title = j.titulo; b.onclick = () => { if (!esta) trocarImagem('janela', j); };
+      return b;
+    }));
+    if (!v.length) el.innerHTML = `<p class="sub">${janelas ? 'Nenhuma outra janela aberta.' : 'Procurando janelas…'}</p>`;
+  }
+  $('ap-nota').textContent = (q === 'janela' ? `${grav.jogo ? 'O som dela entra junto.' : 'O som do jogo está desligado em Áudio, então o dela também não entra.'} No navegador, aparece a aba que estiver aberta. ` : q === 'tela' ? 'Aparece tudo o que estiver no monitor principal. ' : '')
+    + 'Dá para trocar durante a gravação ou a live. Vale para a gravação, a live e os clipes, e volta ao normal quando você para.';
+}
+function trocarImagem(qual, j) {
+  const ja = () => { listando = false; aparece = qual ? { qual, ...(j && { id: j.id, exe: j.exe, titulo: j.titulo }) } : null; mandar('aparecer', { qual, id: j?.id || 0 }); telaAparece(); telaGravar(); telaAr(); };
+  if (qual === 'tela' && noAr() && !live.ensaiando) return perguntar('Mostrar a tela inteira na live?', 'Quem assiste passa a ver tudo o que estiver no monitor: conversas, notificações e senhas.', 'Agora não', 'Mostrar', ja, 'ao');
+  ja();
+}
+document.querySelectorAll('[data-aparece]').forEach(b => { b.onclick = () => {
+  const q = b.dataset.aparece;
+  if (q === 'janela') { listando = true; mandar('janelas'); return telaAparece(); }
+  if (q === aparece?.qual || q === 'jogo' && !aparece && !(grav.tela && tela !== 'aj-live')) { listando = false; return telaAparece(); }
+  // Voltar ao ajuste é não ter escolha nenhuma.
+  trocarImagem(q === 'jogo' && !grav.tela || q === 'tela' && grav.tela && tela !== 'aj-live' ? '' : q);
+}; });
+// A lista acompanha as janelas que abrem e fecham, só enquanto está à vista.
+setInterval(() => { if (!document.hidden && !$('ap-cartao').hidden && !$('ap-janelas').hidden) mandar('janelas'); }, 3000);
 
 // ---------- mensagens do programa ----------
 function receber(m) {
@@ -2348,6 +2502,8 @@ function receber(m) {
   else if (m.tipo === 'pasta_ruim') aviso('Não dá para usar essa pasta', m.texto, `<div class="acoes">${FECHAR}</div>`);
   else if (m.tipo === 'cameras') { cameras = m.itens || []; telaGravador(); }
   else if (m.tipo === 'gravador') mostrarGravador(m);
+  else if (m.tipo === 'janelas') { const t = JSON.stringify(m.itens); if (t !== JSON.stringify(janelas)) { janelas = m.itens; telaAparece(); } }
+  else if (m.tipo === 'aparece') { aparece = m.v; if (!m.ok) { aviso('Essa janela já fechou', '', '', 3000); mandar('janelas'); } telaAparece(); telaGravar(); telaAr(); }
   else if (m.tipo === 'gravador_erro') aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
   else if (m.tipo === 'gravador_lista') {
     programas = m.programas || [];

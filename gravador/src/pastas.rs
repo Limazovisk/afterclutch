@@ -34,6 +34,11 @@ pub fn escolhidas(ajustes: &Value) -> (PathBuf, PathBuf) {
     }
 }
 
+/// Onde ficam as gravações longas: ao lado dos clipes ou, com uma pasta escolhida, dentro dela.
+pub fn gravacoes(ajustes: &Value) -> PathBuf {
+    ajustes["pasta"].as_str().filter(|p| !p.is_empty()).map_or_else(videos, PathBuf::from).join("Gravações")
+}
+
 /// Bytes livres no disco dessa pasta, mesmo que ela ainda não exista. `None` se o disco não responde.
 pub fn livre(p: &Path) -> Option<u64> {
     let p = p.ancestors().find(|p| p.is_dir())?;
