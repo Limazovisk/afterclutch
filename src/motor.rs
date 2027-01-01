@@ -618,8 +618,11 @@ fn exportar_normal(
     let p = &partes[0];
     entradas(&mut c, partes, saida.fps());
     if partes.len() == 1 && p.trechos == [(0, quadros_em(&p.fonte.info, saida))] && p.fonte.sons.is_none() && p.fonte.info.camera_em_pixels(saida).is_none() {
-        // Nada foi cortado: copia sem recomprimir.
+        // Nada foi cortado: copia sem recomprimir. Com várias faixas, só o som é refeito, para a mistura ter a maior taxa.
         c.args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy"]);
+        if saida.faixas.len() > 1 {
+            c.args(SOM);
+        }
     } else {
         c.args(["-filter_complex", &filtro(saida, partes, saida.faixas.len(), None)]);
         c.args(SEM_MARCAS);
@@ -631,11 +634,14 @@ fn exportar_normal(
         c.args(["-c:v", "libx264", "-preset", "medium", "-crf", "18"]);
         // O áudio mais longo faria o último quadro se repetir.
         c.args(["-frames:v", &saida.quadros.to_string()]);
-        c.args(["-c:a", "aac", "-b:a", "192k"]);
+        c.args(SOM);
     }
     c.args(["-movflags", "+faststart"]).arg(arquivo);
     exportar_passo(&mut c, saida.quadros as f64 / saida.fps(), (0.0, 1.0), ctl, avisar)
 }
+
+/// O player do Windows toca a faixa de maior taxa, e não a que está ligada: a primeira, com todos os sons, leva mais.
+const SOM: [&str; 6] = ["-c:a", "aac", "-b:a", "160k", "-b:a:0", "192k"];
 
 fn exportar_limitado(
     saida: &Info,

@@ -18,7 +18,15 @@ use crate::ring::{Clip, VideoFormat};
 
 pub const AUDIO_RATE: u32 = 48_000;
 pub const AUDIO_CHANNELS: u16 = 2;
-pub const AUDIO_BITRATE: u32 = 192_000;
+/// A mistura precisa da maior taxa: o player do Windows ignora qual faixa está ligada e toca a de maior taxa
+/// (no empate, a última, que pode ser só um Discord em silêncio).
+const TAXA_DA_MISTURA: u32 = 192_000;
+const TAXA_DAS_OUTRAS: u32 = 160_000;
+
+/// A taxa de cada faixa de som. A primeira é a mistura.
+pub fn taxa_do_som(faixa: usize) -> u32 {
+    if faixa == 0 { TAXA_DA_MISTURA } else { TAXA_DAS_OUTRAS }
+}
 const AAC_FRAME: u32 = 1024;
 
 const MOVIE_TIMESCALE: u32 = 1000;
@@ -480,7 +488,7 @@ fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(
     write_video(&mut m, f, sps, pps, video, "VideoHandler");
 
     // --- audio tracks
-    for (audio, name) in audio {
+    for (i, (audio, name)) in audio.iter().enumerate() {
         m.begin(b"trak");
         audio.write_header(&mut m, 0, 0);
         m.begin(b"mdia");
@@ -514,8 +522,8 @@ fn write_moov(f: &VideoFormat, sps: &[u8], pps: &[u8], video: &Track, audio: &[(
         m.u8(0x15); // audio stream
         m.u8(0);
         m.u16(0); // buffer size
-        m.u32(AUDIO_BITRATE);
-        m.u32(AUDIO_BITRATE);
+        m.u32(taxa_do_som(i)); // máxima
+        m.u32(taxa_do_som(i)); // média
         // DecoderSpecificInfo: AudioSpecificConfig for AAC-LC
         m.u8(0x05);
         m.u8(2);
@@ -1026,6 +1034,9 @@ mod tests {
         }
         assert_eq!(ordem, [b"ftyp", b"mdat", b"moov"]);
         let traks: Vec<_> = caixas(moov.unwrap()).filter(|c| c.0 == b"trak").map(|c| c.1).collect();
+        // Só a mistura declara a maior taxa: é por ela que o player do Windows escolhe o que tocar.
+        let taxas: Vec<_> = traks.iter().filter_map(|t| t.windows(4).position(|w| w == b"esds").map(|i| (n32(t, i + 20), n32(t, i + 24)))).collect();
+        assert!(taxas[0] == (192_000, 192_000) && taxas[1..].iter().all(|&t| t == (160_000, 160_000)), "{taxas:?}");
         assert_eq!(traks.len(), faixas);
         for (f, t) in traks.iter().enumerate() {
             let achar = |c: &'_ [u8], q: &[u8]| caixas(c).find(|x| x.0 == q).map(|x| x.1.to_vec());

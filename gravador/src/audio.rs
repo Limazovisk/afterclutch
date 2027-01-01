@@ -27,7 +27,7 @@ use windows::core::{HSTRING, Interface, Result};
 
 use crate::clock::{self, SECOND};
 use crate::mostrar::Uso;
-use crate::mux::{AUDIO_BITRATE, AUDIO_CHANNELS, AUDIO_RATE};
+use crate::mux::{taxa_do_som, AUDIO_CHANNELS, AUDIO_RATE};
 use crate::ring::{Packet, Ring};
 
 const CH: usize = AUDIO_CHANNELS as usize;
@@ -822,7 +822,7 @@ fn session(
     pos: &mut i64,
 ) -> Result<()> {
     let tracks = cfg.tracks();
-    let mut encoders = tracks.iter().filter(|_| ring.is_some()).map(|_| AacEncoder::new(AUDIO_BITRATE)).collect::<Result<Vec<_>>>()?;
+    let mut encoders = (0..tracks.len()).filter(|_| ring.is_some()).map(|i| AacEncoder::new(taxa_do_som(i))).collect::<Result<Vec<_>>>()?;
     // Os clipes saem sempre no volume normal.
     let mesa = crate::mixer::de(cfg.uso);
     // A live começa e termina com a prévia dela já andando.

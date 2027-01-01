@@ -66,6 +66,7 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - **Três usos separados** (`Uso`, em `mostrar.rs`): clipe, gravação e live. Cada um tem a sua `Captura` (`lib.rs`), com imagem, som, codificador e ajustes próprios, e só existe enquanto é usado.
   Nada do que muda em um recomeça o outro. Os ajustes dos clipes ficam soltos em `gravador.json`; os da gravação, em `gravar`; os da live, em `transmitir`. `ajustes::atualizar` copia os antigos uma vez.
   Microfone (aparelho, volume e tecla), câmera escolhida e lista de jogos valem para os três.
+- O player do Windows toca a faixa de som de maior taxa declarada (no empate, a última) e ignora a marca de faixa ligada. Por isso a mistura, sempre a primeira, leva 192 kbps e as outras 160 (`taxa_do_som`, em `mux.rs`, e `SOM`, em `motor.rs`). Com taxas iguais, um Discord em silêncio deixava o clipe mudo.
 - O Windows só deixa copiar a tela uma vez por programa: `Tela` (`capture.rs`) faz essa cópia e cada captura lê a dela (`Leitor`). A câmera também tem uma leitura só (`camera.rs`), dividida entre quem pedir.
 - Gravando ou no ar, o que não dá para mudar andando (qualidade e faixas do arquivo) espera a próxima vez. Imagem, volumes e webcam dentro da imagem valem na hora.
 - Sem ajuste nenhum salvo, os clipes já vêm ligados e a tela abre o tutorial (`PASSOS`, em `ui/index.html`). Fechar o tutorial salva os ajustes, e ele não volta sozinho.
