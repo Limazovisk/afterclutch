@@ -536,6 +536,34 @@ struct Transmissao {
     proximo: i64,
 }
 
+/// Ligar o codificador da live leva mais de 100 ms. Em uma linha à parte, o clipe não perde quadros enquanto isso.
+struct Preparo(std::thread::JoinHandle<Leva<Result<Transmissao>>>);
+
+/// Os objetos da placa e do codificador aceitam qualquer linha (`SetMultithreadProtected` e COM em MTA).
+struct Leva<T>(T);
+unsafe impl<T> Send for Leva<T> {}
+
+impl Preparo {
+    fn comecar(
+        live: &Arc<crate::live::Live>,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        placa: LUID,
+        pool: &[ID3D11Texture2D],
+        clipe: (u32, u32),
+        fps: u32,
+    ) -> Self {
+        let tudo = Leva((live.clone(), device.clone(), context.clone(), pool.to_vec()));
+        Self(std::thread::spawn(move || {
+            let Leva((live, device, context, pool)) = { tudo };
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
+            Leva(Transmissao::nova(&live, Fonte::Jogo, &device, &context, placa, &pool, clipe, fps))
+        }))
+    }
+}
+
 impl Transmissao {
     fn nova(
         live: &Arc<crate::live::Live>,
@@ -874,6 +902,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
     let settings = EncoderSettings { width: out_w, height: out_h, fps: cfg.fps, bitrate: cfg.bitrate, gop: cfg.fps, firme: false };
     let mut encoder = H264Encoder::new(&device, adapter_luid, &settings)?;
     let mut live: Option<Transmissao> = None;
+    let mut preparo: Option<Preparo> = None;
     let mut da_live: Option<Arc<crate::live::Live>> = None;
     let mut previa = crate::previa::Copia::default();
 
@@ -948,12 +977,12 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
         // A live pode começar e terminar com a gravação andando. Um problema nela não derruba o clipe.
         let agora = crate::live::atual();
         if agora.as_ref().map(Arc::as_ptr) != da_live.as_ref().map(Arc::as_ptr) {
-            live = agora.as_ref().and_then(|l| {
-                Transmissao::nova(l, Fonte::Jogo, &device, &context, adapter_luid, &pool, (out_w, out_h), cfg.fps)
-                    .inspect_err(|e| log!("live: nao comecou: {e}"))
-                    .ok()
-            });
+            live = None;
+            preparo = agora.as_ref().map(|l| Preparo::comecar(l, &device, &context, adapter_luid, &pool, (out_w, out_h), cfg.fps));
             da_live = agora;
+        }
+        if let Some(Preparo(linha)) = preparo.take_if(|p| p.0.is_finished()) {
+            live = linha.join().ok().and_then(|Leva(r)| r.inspect_err(|e| log!("live: nao comecou: {e}")).ok());
         }
 
         let vista = olhar.as_mut().map(|o| o.olhar(&device, &context, &pool, (out_w, out_h), cfg.fps));

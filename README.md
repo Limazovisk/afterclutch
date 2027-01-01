@@ -58,7 +58,7 @@ Medido em 31/12/2026, jogando de verdade, em um único PC: Ryzen 7 7800X3D, Rade
 
 A primeira linha é de uma versão anterior; as outras duas são da 1.3.0. Os números são do `AfterClutch.exe`, e o processador é a parte usada do PC inteiro. Com a janela do programa aberta, o WebView2 do Windows gasta memória à parte. O trabalho mais pesado fica com o codificador de vídeo da placa.
 
-Lives feitas no mesmo dia, todas a 60 quadros por segundo e sem cair. As duas primeiras são da versão de teste que virou a 1.3.0:
+Lives feitas no mesmo dia, todas a 60 quadros por segundo e sem cair. As duas primeiras são da versão de teste que virou a 1.3.0, e a última, da que virou a 1.5.0:
 
 | Onde | Jogo | Duração | Envio | Quadros perdidos depois de conectar |
 | --- | --- | --- | --- | --- |
@@ -66,8 +66,9 @@ Lives feitas no mesmo dia, todas a 60 quadros por segundo e sem cair. As duas pr
 | YouTube | ROB RUN | 5 min 54 s | 9 Mbps | 0 de 21.236 |
 | YouTube | RedM | 2 min 31 s | 9 Mbps | 0 de 8.983 |
 | YouTube | RedM e depois ROB RUN | 4 min 51 s | 9 Mbps | 4 de 17.393 |
+| Twitch, Kick e YouTube juntos | ROB RUN | 5 min 35 s | 6 Mbps em cada | 0 |
 
-- **Alt+Tab:** foram 20 nessas quatro lives, e o jogo continuou no ar em todos.
+- **Alt+Tab:** foram 20 nas quatro primeiras lives, e o jogo continuou no ar em todos.
 - **Clipe durante a live:** 2 minutos do RedM em 1080p60 ficaram com 189 MB, com o som do jogo e o microfone em faixas separadas.
 
 Ainda não medimos quanto o FPS do jogo muda, nem o uso em placas NVIDIA e Intel ou em PCs mais simples. Se você testar em outro PC, conte o resultado em [Issues](https://github.com/Limazovisk/afterclutch/issues).

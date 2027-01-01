@@ -36,6 +36,7 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - `gravador/src/rtmp.rs`: o envio (RTMP), escrito aqui. `gravador/src/tls.rs`: a criptografia e a conferência do certificado, feitas pelo Windows (SChannel).
   O FFmpeg não participa: na linha de comando dele, qualquer programa do PC leria a chave.
 - `gravador/src/chave.rs`: cada chave fica em um arquivo (`transmissao.chave`, `transmissao-kick.chave`, `transmissao-youtube.chave`), protegida pelo Windows (DPAPI). Ela nunca volta para a tela nem entra em registro.
+- O codificador da live liga em uma linha à parte (`Preparo`, em `capture.rs`): leva mais de 100 ms, e na linha da captura o clipe congelava nesse instante.
 - Prévia (`gravador/src/previa.rs`): a página Transmitir pede `/aovivo`, e a placa de vídeo encolhe para 360p a mesma textura que vai para o codificador. Vai em NV12 e a
   própria tela desenha (`VideoFrame`), sem conversão. Um segundo sem pedido e tudo é solto: outra página, janela minimizada ou coberta (`coberta`, em `main.rs`) não custam nada.
   Antes da live, mostra o que iria ao ar; durante ela, só o que está indo, com a "Já volto". `CORTA_COBERTA=1` liga a regra da janela coberta nos testes com `CORTA_FORA`.
