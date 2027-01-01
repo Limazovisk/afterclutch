@@ -745,8 +745,12 @@ pub fn listar() {
     let mics: Vec<_> = audio::list_microphones().into_iter().map(|m| json!({"id": m.id, "nome": m.name})).collect();
     let pc = capture::pc();
     let (altura, fps) = pc.recomendado();
+    // Um navegador ou Discord aberto já pode ser escolhido, mesmo antes de tocar alguma coisa.
+    let mut programas = audio::apps_with_audio();
+    let abertos = util::processes();
+    programas.extend(ajustes::NAVEGADORES.iter().chain(&ajustes::DISCORD).filter(|n| abertos.iter().any(|p| p.exe.eq_ignore_ascii_case(n))).map(|n| n.to_string()));
     println!("{}", json!({
-        "microfones": mics, "programas": audio::apps_with_audio(),
+        "microfones": mics, "mic_padrao": audio::mic_padrao(), "programas": programas,
         "pc": {"placa": pc.placa, "memoria": pc.memoria_mb, "largura": pc.largura, "altura": pc.altura,
                "codificador": pc.codificador, "rec_altura": altura, "rec_fps": fps},
     }));
@@ -796,6 +800,7 @@ static GRAVAR_OK: AtomicBool = AtomicBool::new(true);
 
 pub use gravacao::aberta as sendo_gravado;
 pub use mux::idioma;
+pub use jogo::abertos as jogos_abertos;
 pub use mostrar::{estado as o_que_aparece, janelas, nao_veio as janela_nao_veio};
 
 /// O que aparece na gravação ou na live, a partir de agora: "jogo", "tela", "janela" ou, vazio, o ajuste dela.

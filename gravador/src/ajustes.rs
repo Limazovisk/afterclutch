@@ -5,9 +5,10 @@ use crate::mostrar::Uso;
 use serde_json::Value;
 use std::path::PathBuf;
 
-const NAVEGADORES: [&str; 7] =
+/// Juntos na faixa "Navegador", ou cada um na sua, quando escolhido em `outros`.
+pub const NAVEGADORES: [&str; 7] =
     ["brave.exe", "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "vivaldi.exe", "zen.exe"];
-const DISCORD: [&str; 4] = ["discord.exe", "discordptb.exe", "discordcanary.exe", "vesktop.exe"];
+pub const DISCORD: [&str; 4] = ["discord.exe", "discordptb.exe", "discordcanary.exe", "vesktop.exe"];
 const JOGOS: [&str; 7] =
     ["redm*", "rdr2.exe", "fivem*", "gta5*", "rustclient.exe", "league of legends.exe", "robrun*"];
 
@@ -24,6 +25,11 @@ pub struct Escolhas {
     pub jogo: bool,
     pub discord: bool,
     pub microfone: bool,
+    /// Outros microfones além do principal: (identificação no Windows, nome).
+    pub mics: Vec<(String, String)>,
+    /// Com mais de um jogo aberto: os que têm faixa própria e os que ficam sem som. Os demais entram juntos em "Jogo".
+    pub jogos_separados: Vec<String>,
+    pub jogos_fora: Vec<String>,
     pub navegador: bool,
     /// Outros programas com som, pelo nome do executável.
     pub outros: Vec<String>,
@@ -141,6 +147,9 @@ impl Escolhas {
             jogo: sim("jogo", true),
             discord: sim("discord", true),
             microfone: sim("microfone", true),
+            mics: v["mics"].as_array().into_iter().flatten().filter_map(|m| Some((m["id"].as_str()?.to_string(), m["nome"].as_str()?.to_string()))).collect(),
+            jogos_separados: minusculas(&v["jogos_separados"]),
+            jogos_fora: minusculas(&v["jogos_fora"]),
             navegador: sim("navegador", false),
             outros: minusculas(&v["outros"]),
             tela: sim("tela", false),
@@ -223,12 +232,17 @@ impl Ajustes {
         let mut apps = Vec::new();
         if e.jogo {
             apps.push(faixa("Jogo", Vec::new()));
+            for j in e.jogos_separados.iter().filter(|j| !e.jogos_fora.contains(j)) {
+                apps.push(faixa(crate::rt::path::file_stem(j).trim_end_matches('*'), vec![j.clone()]));
+            }
         }
+        // Quem tem faixa própria não entra de novo na do grupo: o som dele sairia dobrado.
+        let grupo = |l: &[&str]| textos(l).into_iter().filter(|n| !e.outros.contains(n)).collect::<Vec<_>>();
         if e.discord {
-            apps.push(faixa("Discord", textos(&DISCORD)));
+            apps.push(faixa("Discord", grupo(&DISCORD)));
         }
         if e.navegador {
-            apps.push(faixa("Navegador", textos(&NAVEGADORES)));
+            apps.push(faixa("Navegador", grupo(&NAVEGADORES)));
         }
         for exe in &e.outros {
             apps.push(faixa(crate::rt::path::file_stem(exe), vec![exe.clone()]));
@@ -243,6 +257,8 @@ impl Ajustes {
             mic_key: self.mic_segurar.then_some((self.mic_tecla, self.mic_modificadores)),
             separate: true,
             apps,
+            mics: e.mics.clone(),
+            jogos_fora: e.jogos_fora.clone(),
         }
     }
 }
@@ -261,6 +277,13 @@ mod testes {
             nomes(json!({"discord": false, "navegador": true, "outros": ["Spotify.exe"]})),
             ["Tudo", "Microfone", "Jogo", "Navegador", "spotify"]
         );
+        // Um navegador só, e nunca duas vezes.
+        assert_eq!(nomes(json!({"discord": false, "outros": ["opera.exe", "Brave.exe"]})), ["Tudo", "Microfone", "Jogo", "opera", "brave"]);
+        let dois = Ajustes::de(&json!({"navegador": true, "outros": ["Brave.exe"]})).som(Uso::Clipe).apps;
+        assert_eq!(dois.iter().filter(|a| a.exes.contains(&"brave.exe".to_string())).count(), 1);
+        // Dois jogos e dois microfones.
+        assert_eq!(nomes(json!({"discord": false, "jogos_separados": ["redm*", "a.exe"], "jogos_fora": ["a.exe"], "mics": [{"id": "x", "nome": "USB"}, {"id": 1}]})), ["Tudo", "Microfone", "USB", "Jogo", "redm"]);
+        assert_eq!(nomes(json!({"jogo": false, "discord": false, "microfone": false, "jogos_separados": ["a.exe"], "mics": [{"id": "x", "nome": "USB"}]})), ["Tudo", "USB"]);
         assert!(nomes(json!({"jogo": false, "discord": false, "microfone": false})).is_empty());
         let a = Ajustes::de(&json!({"segundos": 99999, "mbps": 0, "jogos": [" Doom.exe "]}));
         assert_eq!((a.segundos, a.clipe.mbps), (1800, 0));

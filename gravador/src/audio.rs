@@ -78,9 +78,13 @@ pub struct AudioConfig {
     pub mic_volume: f32,
     /// Tecla e modificadores que abrem o microfone. Nenhuma: sempre aberto.
     pub mic_key: Option<(u32, u32)>,
+    /// Outros microfones, como (endpoint, nome). Cada um tem a faixa dele.
+    pub mics: Vec<(String, String)>,
     /// Give each source its own track after the mix.
     pub separate: bool,
     pub apps: Vec<AppTrack>,
+    /// Jogos que ficam sem som.
+    pub jogos_fora: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -88,6 +92,7 @@ enum TrackKind {
     Mix,
     System,
     Mic,
+    OutroMic(usize),
     App(usize),
 }
 
@@ -95,7 +100,7 @@ impl AudioConfig {
     fn tracks(&self) -> Vec<TrackKind> {
         let apps = if self.separate && app_capture_supported() { self.apps.len() } else { 0 };
         let mut tracks = Vec::new();
-        if self.system || self.mic || apps > 0 {
+        if self.system || self.mic || !self.mics.is_empty() || apps > 0 {
             tracks.push(TrackKind::Mix);
         }
         if self.separate {
@@ -105,6 +110,7 @@ impl AudioConfig {
             if self.mic {
                 tracks.push(TrackKind::Mic);
             }
+            tracks.extend((0..self.mics.len()).map(TrackKind::OutroMic));
             tracks.extend((0..apps).map(TrackKind::App));
         }
         tracks
@@ -120,6 +126,7 @@ impl AudioConfig {
                 TrackKind::Mix => "Tudo".to_string(),
                 TrackKind::System => "PC inteiro".to_string(),
                 TrackKind::Mic => "Microfone".to_string(),
+                TrackKind::OutroMic(i) => self.mics[*i].1.clone(),
                 TrackKind::App(i) => self.apps[*i].name.clone(),
             })
             .collect()
@@ -129,9 +136,10 @@ impl AudioConfig {
     /// chosen source; apps are left out only when the whole PC is already in.
     fn feeds(&self, track: TrackKind, source: Kind) -> bool {
         match (track, source) {
-            (TrackKind::Mix, Kind::System | Kind::Mic) => true,
+            (TrackKind::Mix, Kind::System | Kind::Mic | Kind::OutroMic(_)) => true,
             (TrackKind::Mix, Kind::App { .. }) => !self.system,
             (TrackKind::System, Kind::System) | (TrackKind::Mic, Kind::Mic) => true,
+            (TrackKind::OutroMic(t), Kind::OutroMic(i)) => t == i,
             (TrackKind::App(t), Kind::App { track, .. }) => t == track,
             _ => false,
         }
@@ -231,6 +239,8 @@ pub fn apps_with_audio() -> Vec<String> {
 enum Kind {
     System,
     Mic,
+    /// Um de `AudioConfig::mics`.
+    OutroMic(usize),
     /// One app's process tree, for app track `track`.
     App { track: usize, pid: u32 },
     /// As páginas de alerta. Só existe na live: o clipe não leva este som.
@@ -238,10 +248,15 @@ enum Kind {
 }
 
 impl Kind {
+    fn voz(self) -> bool {
+        matches!(self, Kind::Mic | Kind::OutroMic(_))
+    }
+
     fn describe(self) -> String {
         match self {
             Kind::System => "system audio".into(),
             Kind::Mic => "microphone".into(),
+            Kind::OutroMic(i) => format!("microphone {}", i + 2),
             Kind::App { pid, .. } => format!("app audio (pid {pid})"),
             Kind::Alertas { pid } => format!("alertas (pid {pid})"),
         }
@@ -258,6 +273,8 @@ struct Source {
     gain: f32,
     /// Volume com que ela está saindo no mixer. Nenhum: assume o escolhido, sem subida.
     nivel: Option<f32>,
+    /// Quanto o microfone por tecla está aberto.
+    aberto: f32,
     /// Interleaved stereo samples; `fifo[0]` is frame number `start`.
     fifo: VecDeque<f32>,
     start: i64,
@@ -305,11 +322,12 @@ fn start_client(client: &IAudioClient, loopback: bool) -> Result<IAudioCaptureCl
 impl Source {
     fn open(kind: Kind, cfg: &AudioConfig) -> Result<Self> {
         let (client, device) = match kind {
-            Kind::System | Kind::Mic => unsafe {
+            Kind::System | Kind::Mic | Kind::OutroMic(_) => unsafe {
                 let e = enumerator()?;
                 let device = match kind {
                     Kind::System if cfg.system_device.is_empty() => e.GetDefaultAudioEndpoint(eRender, eConsole)?,
                     Kind::System => e.GetDevice(&HSTRING::from(&cfg.system_device))?,
+                    Kind::OutroMic(i) => e.GetDevice(&HSTRING::from(&cfg.mics[i].0))?,
                     _ if cfg.mic_device.is_empty() => e.GetDefaultAudioEndpoint(eCapture, eConsole)?,
                     _ => e.GetDevice(&HSTRING::from(&cfg.mic_device))?,
                 };
@@ -317,7 +335,7 @@ impl Source {
             },
             Kind::App { pid, .. } | Kind::Alertas { pid } => (process_loopback::activate(pid)?, String::new()),
         };
-        let capture = start_client(&client, kind != Kind::Mic)?;
+        let capture = start_client(&client, !kind.voz())?;
         Ok(Self {
             kind,
             device,
@@ -325,6 +343,7 @@ impl Source {
             capture,
             gain: if kind == Kind::Mic { cfg.mic_volume } else { 1.0 },
             nivel: None,
+            aberto: 0.0,
             fifo: VecDeque::new(),
             start: 0,
             block: vec![0.0; FRAME * CH],
@@ -569,15 +588,18 @@ fn canal(cfg: &AudioConfig, k: Kind) -> &str {
         Kind::Alertas { .. } => crate::fontes::CANAL,
         Kind::System => "PC inteiro",
         Kind::Mic => "Microfone",
+        Kind::OutroMic(i) => &cfg.mics[i].1,
         Kind::App { track, .. } => &cfg.apps[track].name,
     }
 }
 
-/// Os testes conferem o som sem tocar nada: com `CORTA_TOM`, cada programa vira um tom feito aqui dentro.
+/// Os testes conferem o som sem tocar nada: com `CORTA_TOM`, cada programa e cada microfone vira um tom feito aqui dentro.
 fn tom_de_teste(s: &mut Source, pos: i64) {
     let hz = match s.kind {
         Kind::App { track, .. } => 500.0 * (track + 1) as f64,
         Kind::Alertas { .. } => 3500.0,
+        Kind::Mic => 4100.0,
+        Kind::OutroMic(i) => 4200.0 + 300.0 * i as f64,
         _ => return,
     };
     for (i, q) in s.block.chunks_exact_mut(CH).enumerate() {
@@ -711,6 +733,10 @@ pub fn run(cfg: AudioConfig, ring: Option<Arc<Mutex<Ring>>>, stop: Arc<AtomicBoo
     }
 }
 
+pub fn mic_padrao() -> Option<String> {
+    default_device(Kind::Mic)
+}
+
 fn default_device(kind: Kind) -> Option<String> {
     let flow = if kind == Kind::Mic { eCapture } else { eRender };
     unsafe { enumerator().ok()?.GetDefaultAudioEndpoint(flow, eConsole).ok().map(|d| device_id(&d)) }
@@ -768,6 +794,18 @@ impl Sources {
         }
     }
 
+    /// Os outros microfones. O que já é o principal não entra de novo: a voz sairia dobrada.
+    fn update_mics(&mut self, cfg: &AudioConfig) {
+        let principal = self.list.iter().find(|s| s.kind == Kind::Mic).map(|s| s.device.clone());
+        self.list.retain(|s| !matches!(s.kind, Kind::OutroMic(_)) || !s.lost && Some(&s.device) != principal.as_ref());
+        for (i, (id, _)) in cfg.mics.iter().enumerate() {
+            let kind = Kind::OutroMic(i);
+            if Some(id) != principal.as_ref() && !self.list.iter().any(|s| s.kind == kind) {
+                self.open(kind, cfg);
+            }
+        }
+    }
+
     /// O som das páginas de alerta. Só vai para a live.
     fn update_alertas(&mut self, cfg: &AudioConfig) {
         let quero = crate::fontes::processo().map(|pid| Kind::Alertas { pid });
@@ -785,8 +823,11 @@ impl Sources {
             let TrackKind::App(track) = t else { continue };
             // Na faixa do jogo entram também os reconhecidos depois do começo e a janela escolhida para aparecer.
             let exes = &if cfg.apps[track].name == "Jogo" {
-                let tem = |e: &String| cfg.apps.iter().any(|a| a.name != "Jogo" && crate::util::combina(&a.exes, e));
-                crate::jogo::todos().into_iter().chain(crate::mostrar::com_som(cfg.uso).filter(|e| !tem(e))).collect()
+                // Menos os que têm faixa própria e os que ficam sem som.
+                let sai = |e: &String| {
+                    crate::util::combina(&cfg.jogos_fora, e) || cfg.apps.iter().any(|a| a.name != "Jogo" && crate::util::combina(&a.exes, e))
+                };
+                crate::jogo::todos().into_iter().chain(crate::mostrar::com_som(cfg.uso)).filter(|e| !sai(e)).collect()
             } else {
                 cfg.apps[track].exes.clone()
             };
@@ -832,6 +873,7 @@ fn session(
     let tudo_e_voz = cfg!(debug_assertions) && std::env::var_os("CORTA_VOZ").is_some();
     let mut sources = Sources { list: Vec::new(), failed: Vec::new() };
     sources.update_devices(cfg);
+    sources.update_mics(cfg);
     sources.update_apps(cfg, &tracks);
     log!("audio ({}): {} track(s), {} source(s)", cfg.uso.id(), tracks.len(), sources.list.len());
 
@@ -858,6 +900,7 @@ fn session(
         if now - last_device_check > SECOND {
             last_device_check = now;
             sources.update_devices(cfg);
+            sources.update_mics(cfg);
         }
         let agora_e = crate::mostrar::vez(cfg.uso);
         if now - last_app_check > 2 * SECOND || troca != agora_e {
@@ -886,12 +929,12 @@ fn session(
                 if tom {
                     tom_de_teste(s, *pos);
                 }
-                if let (Kind::Mic, Some(p)) = (s.kind, &mut portao) {
-                    p.aplicar(*pos, &mut s.block, CH);
+                if let (true, Some(p)) = (s.kind.voz(), &mut portao) {
+                    p.aplicar(*pos, &mut s.block, CH, &mut s.aberto);
                 }
                 let Some(mesa) = mesa else { continue };
                 let canal = canal(cfg, s.kind);
-                let alvo = if mudo && (s.kind == Kind::Mic || tudo_e_voz) { 0.0 } else { mesa.ganho(canal) };
+                let alvo = if mudo && (s.kind.voz() || tudo_e_voz) { 0.0 } else { mesa.ganho(canal) };
                 volume(&mut s.block, s.nivel.get_or_insert(alvo), alvo);
                 if let Some(m) = medindo {
                     m.medir(canal, &s.block);

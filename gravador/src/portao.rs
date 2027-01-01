@@ -13,12 +13,11 @@ pub struct Portao {
     tecla: (u32, u32),
     /// Apertos em amostras (início, fim). Fim no máximo: ainda apertada.
     apertos: VecDeque<(i64, i64)>,
-    nivel: f32,
 }
 
 impl Portao {
     pub fn novo(tecla: (u32, u32)) -> Self {
-        Self { tecla, apertos: VecDeque::new(), nivel: 0.0 }
+        Self { tecla, apertos: VecDeque::new() }
     }
 
     pub fn olhar(&mut self, agora: i64) {
@@ -41,8 +40,8 @@ impl Portao {
         }
     }
 
-    /// Silencia o que foi captado fora dos apertos, com uma rampa de 8 ms para não estalar.
-    pub fn aplicar(&mut self, pos: i64, bloco: &mut [f32], canais: usize) {
+    /// Silencia o que foi captado fora dos apertos, com uma rampa de 8 ms para não estalar. Cada microfone guarda o `nivel` dele.
+    pub fn aplicar(&mut self, pos: i64, bloco: &mut [f32], canais: usize, nivel: &mut f32) {
         while self.apertos.front().is_some_and(|a| a.1.saturating_add(DEPOIS) < pos) {
             self.apertos.pop_front();
         }
@@ -50,9 +49,9 @@ impl Portao {
         for (i, quadro) in bloco.chunks_exact_mut(canais).enumerate() {
             let t = pos + i as i64;
             let aberto = self.apertos.iter().any(|a| t >= a.0 - ANTES && t < a.1.saturating_add(DEPOIS));
-            self.nivel = (self.nivel + if aberto { passo } else { -passo }).clamp(0.0, 1.0);
+            *nivel = (*nivel + if aberto { passo } else { -passo }).clamp(0.0, 1.0);
             for s in quadro {
-                *s *= self.nivel;
+                *s *= *nivel;
             }
         }
     }
@@ -70,7 +69,7 @@ mod testes {
             p.anotar(apertada, t);
         }
         let mut b = vec![1.0f32; (5 * s) as usize * 2];
-        p.aplicar(0, &mut b, 2);
+        p.aplicar(0, &mut b, 2, &mut 0.0);
         let em = |t: f64| b[(t * s as f64) as usize * 2];
         assert_eq!((em(0.5), em(0.94), em(1.0), em(1.9), em(2.19)), (0.0, 0.0, 1.0, 1.0, 1.0));
         assert_eq!((em(2.25), em(3.9), em(4.0), em(4.9)), (0.0, 0.0, 1.0, 1.0));

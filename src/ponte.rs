@@ -39,7 +39,8 @@ fn perguntar(o_que: &str) -> Option<Value> {
 /// Microfones, programas com som agora e o que este PC aguenta.
 pub fn listar() -> Value {
     let v = perguntar("--listar").unwrap_or(json!({}));
-    json!({"tipo": "gravador_lista", "microfones": v["microfones"], "programas": v["programas"], "pc": v["pc"]})
+    json!({"tipo": "gravador_lista", "microfones": v["microfones"], "mic_padrao": v["mic_padrao"], "programas": v["programas"], "pc": v["pc"],
+        "jogos": gravador::jogos_abertos().into_iter().map(|(c, n)| json!({"chave": c, "nome": n})).collect::<Vec<_>>()})
 }
 
 pub fn salvar(pasta: &Path, ajustes: &Value) -> Result<(), String> {

@@ -84,6 +84,24 @@ pub fn todos() -> Vec<String> {
     r.lista.iter().chain(&r.descobertos).filter(|x| !r.ignorados.contains(x)).cloned().collect()
 }
 
+/// Os jogos abertos agora, como (o que os identifica nos ajustes, nome). Os vários processos do RedM são um só.
+pub fn abertos() -> Vec<(String, String)> {
+    let r = REGRAS.lock();
+    let mut v: Vec<(String, String)> = vec![];
+    for p in util::processes() {
+        let exe = p.exe.to_lowercase();
+        let Some(chave) = r.lista.iter().chain(&r.descobertos).find(|x| combina(std::slice::from_ref(x), &exe)) else { continue };
+        if v.iter().any(|(c, _)| c == chave) {
+            continue;
+        }
+        let caminho = util::process_path(p.pid).unwrap_or(p.exe);
+        if let Some(nome) = reconhecer(&r, &caminho, || false) {
+            v.push((chave.clone(), nome));
+        }
+    }
+    v
+}
+
 fn nome_da_loja(caminho: &str) -> Option<String> {
     let c = caminho.to_lowercase();
     if let Some((_, nome)) = CONHECIDOS.iter().find(|(p, _)| c.contains(p)) {

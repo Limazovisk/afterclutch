@@ -141,6 +141,7 @@ option { background: var(--alto); color: var(--texto); }
 .linha-aj > div { flex: 1; min-width: 0; }
 .linha-aj b { display: block; font-weight: 600; }
 .linha-aj > svg { color: var(--suave); }
+.linha-aj.filho { padding-left: 32px; }
 .chave { position: relative; width: 34px; height: 20px; border-radius: 10px; background: #46434f; flex: none; transition: background .15s; }
 .chave::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .chave[aria-checked=true] { background: var(--roxo); }
@@ -452,11 +453,12 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
           <div id="aj-audio" data-aj>
             <h1>Áudio</h1><p class="sub">O que entra nos clipes. Cada som também fica guardado em uma faixa própria. Os sons da gravação e da live são escolhidos no Mixer de cada uma.</p>
             <div class="cartao"><h2>Sons dos clipes</h2><div id="g-sons"></div></div>
-            <div class="cartao"><h2>Microfone, para clipes, gravação e live</h2>
+            <div class="cartao"><h2>Microfone principal, para clipes, gravação e live</h2>
               <div class="linha-aj"><div><b>Dispositivo</b></div><select id="g-mic" aria-label="Microfone"></select></div>
               <div class="linha-aj"><div><b>Volume</b></div><input type="range" id="g-volume" aria-label="Volume do microfone" min="0" max="200" step="5"><span class="valor num" id="g-volume-v"></span></div>
               <div class="linha-aj"><div><b>Quando gravar a minha voz</b><span class="sub" id="g-modo-d"></span></div><select id="g-modo" aria-label="Quando gravar a minha voz"><option value="">O tempo todo</option><option value="1">Só enquanto eu segurar</option></select></div>
               <div class="linha-aj" id="g-linha-falar"><div><b>Segurar para falar</b><span class="sub">Clique e aperte uma tecla, um atalho ou um botão do mouse</span></div><button class="bt" data-ouvir="falar"></button></div>
+              <p class="nota">Outros microfones são adicionados em cada lista de sons. A tecla de falar e o mudo da live valem para todos.</p>
             </div>
             <div class="cartao"><h2>Outros programas nos clipes</h2><div id="g-outros"></div></div>
           </div>
@@ -1638,11 +1640,16 @@ const MESAS = {
   'aj-live': { caixa: 'l-canais', nota: 'l-mixer-d', sons: 'l-sons', guarda: 'live_sons', uso: 'live', na: 'na live', muda: 'Só muda a live, na hora. Os clipes e a gravação ficam como estão.', parada: 'Só muda a live. As barras se mexem com um jogo aberto.' },
   'aj-gravar': { caixa: 'r-canais', nota: 'r-mixer-d', sons: 'r-sons', guarda: 'gravar_sons', uso: 'gravacao', na: 'na gravação', muda: 'Só muda a gravação, na hora. Os clipes e a live ficam como estão.', parada: 'Só muda a gravação. As barras se mexem com um jogo aberto.' },
 };
-const canais = m => [...SONS.filter(([k]) => escolhas(m.uso)[k]).map(([k, nome]) => ({ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] })), ...escolhas(m.uso).outros.map(p => ({ nome: p.replace(/\.[^.]*$/, ''), rotulo: semExe(p), icone: 'som' })), ...(m.uso === 'live' && grav.fontes.some(f => f.liga) ? [{ nome: 'Alertas', icone: 'alerta' }] : [])];
+const canais = m => {
+  const e = escolhas(m.uso), um = (p, icone) => ({ nome: semFim(p), rotulo: semExe(p), icone });
+  return [...SONS.flatMap(([k, nome]) => [...(e[k] ? [{ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] }] : []),
+    ...(k === 'jogo' && e.jogo ? e.jogos_separados.filter(j => !e.jogos_fora.includes(j)).map(j => um(j, 'jogo')) : k === 'microfone' ? e.mics.map(x => ({ nome: x.nome, icone: 'mic' })) : [])]),
+  ...e.outros.map(p => um(p, ICONES[grupoDe(p)] || 'som')), ...(m.uso === 'live' && grav.fontes.some(f => f.liga) ? [{ nome: 'Alertas', icone: 'alerta' }] : [])];
+};
 const canal = (m, n) => ({ v: 1, m: false, ...grav[m.guarda]?.[n] });
-// Na live, o microfone tem um mudo próprio, com tecla, que não fica guardado.
+// Na live, o microfone tem um mudo próprio, com tecla, que não fica guardado. Ele cala também os microfones a mais.
 const micDaLive = (m, n) => m.uso === 'live' && n === 'Microfone';
-const mudoDe = (m, n) => micDaLive(m, n) ? noAr() && !!live.ar.mudo : canal(m, n).m;
+const mudoDe = (m, n) => micDaLive(m, n) ? noAr() && !!live.ar.mudo : canal(m, n).m || m.uso === 'live' && noAr() && !!live.ar.mudo && escolhas('live').mics.some(x => x.nome === n);
 const decibeis = v => v ? `${v > 1 ? '+' : v < 1 ? '−' : ''}${Math.abs(20 * Math.log10(v)).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dB` : 'Sem som';
 let barras = {}, estouro = 0, guardaVolume = 0;
 function mudarCanal(m, n, muda) {
@@ -1653,7 +1660,7 @@ function mudarCanal(m, n, muda) {
   clearTimeout(guardaVolume); guardaVolume = setTimeout(() => salvarGravador({}), 250);
 }
 let sonsAbertos = false;
-document.querySelectorAll('[data-sons]').forEach(b => { b.onclick = () => { sonsAbertos = !sonsAbertos; telaMixer(MESAS[tela]); }; });
+document.querySelectorAll('[data-sons]').forEach(b => { b.onclick = () => { sonsAbertos = !sonsAbertos; if (sonsAbertos) mandar('gravador_listar'); telaMixer(MESAS[tela]); }; });
 function telaMixer(m = MESAS['aj-live']) {
   // As faixas do arquivo são decididas no começo dele. Na live, os sons podem mudar no ar.
   const preso = m.uso === 'gravacao' && gravandoVideo(), abre = document.querySelector(`[data-sons=${m.uso}]`), lista = $(m.sons), vendo = sonsAbertos && !preso && MESAS[tela] === m;
@@ -2150,22 +2157,31 @@ function interruptor(ligado, nome, clique) {
 }
 const TRADUZ = { Master: 'Tudo', Game: 'Jogo', Microphone: 'Microfone', Desktop: 'Computador' };
 const ICONES = { jogo: 'jogo', discord: 'discord', microfone: 'mic', navegador: 'globo' };
+// Programas do mesmo tipo, os mesmos de ajustes.rs: entram juntos, ou cada um com o seu som e o seu volume.
+const GRUPOS = {
+  navegador: { brave: 'Brave', chrome: 'Google Chrome', msedge: 'Microsoft Edge', firefox: 'Firefox', opera: 'Opera', vivaldi: 'Vivaldi', zen: 'Zen' },
+  discord: { discord: 'Discord', discordptb: 'Discord PTB', discordcanary: 'Discord Canary', vesktop: 'Vesktop' },
+};
+const NOMES = { ...GRUPOS.navegador, ...GRUPOS.discord, redm: 'RedM', rdr2: 'Red Dead Redemption 2', fivem: 'FiveM', gta5: 'GTA V', rustclient: 'Rust', robrun: 'ROB RUN' };
+const semFim = p => p.replace(/\.[^.]*$/, '').replace(/\*$/, '');
+const grupoDe = p => Object.keys(GRUPOS).find(g => Object.hasOwn(GRUPOS[g], semFim(p).toLowerCase()));
 // A primeira faixa é a mistura; as outras são os sons separados. Na montagem, o nome vale para todos os clipes.
 function sonsDe(f) {
   const v = f.faixas || [], nomes = [];
   if (v.length > 2) for (const n of v.slice(1)) {
-    let nome = TRADUZ[n] || n[0].toUpperCase() + n.slice(1);
+    let nome = TRADUZ[n] || semExe(n);
     for (let k = 2, base = nome; nomes.includes(nome); k++) nome = `${base} ${k}`;
     nomes.push(nome);
   }
   return nomes;
 }
+const iconeDe = nome => { const k = Object.keys(NOMES).find(k => NOMES[k] === nome); return !k ? (/^(microfone|mic|microphone)\b/i.test(nome) ? 'mic' : 'som') : ICONES[grupoDe(k)] || 'jogo'; };
 function telaSons() {
   const nomes = [...new Set(usados().flatMap(sonsDe))];
   $('b-sons').hidden = !nomes.length;
   $('e-sons').replaceChildren(...nomes.map(nome => {
     const l = document.createElement('div');
-    l.className = 'som'; l.innerHTML = `<svg><use href="#i-${ICONES[nome.toLowerCase()] || 'som'}"/></svg>`; l.append(nome);
+    l.className = 'som'; l.innerHTML = `<svg><use href="#i-${ICONES[nome.toLowerCase()] || iconeDe(nome)}"/></svg>`; l.append(nome);
     l.append(interruptor(!mudos.has(nome), nome, () => { mudos.has(nome) ? mudos.delete(nome) : mudos.add(nome); telaSons(); }));
     return l;
   }));
@@ -2264,12 +2280,12 @@ const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
 // O que cada aba escolhe sozinha. As dos clipes ficam soltas em `grav`; as da gravação e as da live, em `gravar` e `transmitir`.
-const ESCOLHAS = { altura: 0, fps: 0, mbps: 0, jogo: true, discord: true, microfone: true, navegador: false, outros: [], tela: false, camera: false, camera_dentro: true, camera_lugar: null };
+const ESCOLHAS = { altura: 0, fps: 0, mbps: 0, jogo: true, discord: true, microfone: true, navegador: false, outros: [], mics: [], jogos_separados: [], jogos_fora: [], tela: false, camera: false, camera_dentro: true, camera_lugar: null };
 const PADRAO = { ...ESCOLHAS, gravar: { ...ESCOLHAS }, transmitir: { ...ESCOLHAS }, ligado: true, segundos: 120, pasta: '', pastas_antigas: [], tecla: 121, modificadores: 0, nome_tecla: 'F10', mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, camera_id: '', live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, fontes: [], mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9', gravar_atalho: false, gravar_tecla: 121, gravar_modificadores: 2, nome_gravar_tecla: 'Ctrl + F10' };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
-let grav = { ...PADRAO }, programas = [], pc = { altura: 1080, rec_altura: 1080, rec_fps: 60 }, jogoAgora = {}, ouvindo = '', lidos = false, aberto = false;
+let grav = { ...PADRAO }, programas = [], microfones = [], micPadrao = '', jogosAbertos = [], pc = { altura: 1080, rec_altura: 1080, rec_fps: 60 }, jogoAgora = {}, ouvindo = '', lidos = false, aberto = false;
 // Mesma conta do gravador (qualidade.rs).
 const taxa = (h, fps) => (h <= 720 ? [5, 8] : h <= 1200 ? [8, 12] : h <= 1600 ? [14, 20] : [25, 40])[+(fps > 30)];
 function qualidade(u) {
@@ -2282,7 +2298,7 @@ const escolhas = (u = uso()) => CHAVE[u] ? grav[CHAVE[u]] : grav;
 function mudarEm(u, muda) { salvarGravador(CHAVE[u] ? { [CHAVE[u]]: { ...escolhas(u), ...muda } } : muda); }
 // O que aparece na gravação ou na live: a janela escolhida agora ou o ajuste dela.
 const mostra = u => aparece[u]?.qual || (escolhas(u).tela ? 'tela' : 'jogo');
-const semExe = p => { const n = p.replace(/\.exe$/i, ''); return n[0].toUpperCase() + n.slice(1); };
+const semExe = p => { const n = p.replace(/\.exe$/i, '').replace(/\*$/, ''), k = n.toLowerCase(); return Object.hasOwn(NOMES, k) ? NOMES[k] : n[0].toUpperCase() + n.slice(1); };
 const porExtenso = s => [s >= 60 && `${Math.floor(s / 60)} min`, s % 60 && `${s % 60} s`].filter(Boolean).join(' ');
 let livreTempo = false, cameras = null, estadoCam = '';
 function tempoLivre() {
@@ -2315,9 +2331,53 @@ function linhaAj(icone, nome, desc, fim) {
 function botao(texto, clique) { const b = document.createElement('button'); b.className = 'bt'; b.textContent = texto; b.onclick = clique; return b; }
 const vazioAj = t => { const p = document.createElement('p'); p.className = 'sub'; p.style.padding = '2px 0 16px'; p.textContent = t; return p; };
 const livres = () => [...new Set(programas.map(p => p.toLowerCase()))].filter(p => !CONHECIDOS.test(p) && !grav.jogos.includes(p));
-const listaDeSons = u => SONS.map(([k, nome, desc]) => linhaAj(ICONES[k], nome, k === 'microfone' && grav.mic_segurar ? `Só enquanto você segura ${grav.nome_mic_tecla}` : desc, interruptor(escolhas(u)[k], nome, () => mudarEm(u, { [k]: !escolhas(u)[k] }))));
+const filho = l => { l.classList.add('filho'); return l; };
+const listaDeSons = u => SONS.flatMap(([k, nome, desc]) => {
+  const e = escolhas(u), liga = !e[k], filhos = k === 'jogo' ? listaDeJogos(u) : k === 'microfone' ? listaDeMics(u) : listaDoGrupo(u, k);
+  const t = k === 'navegador' ? 'Todos os navegadores' : k === 'discord' && filhos.length ? 'Todos os Discords' : nome;
+  return [linhaAj(ICONES[k], t, k === 'microfone' && grav.mic_segurar ? `Só enquanto você segura ${grav.nome_mic_tecla}` : GRUPOS[k] && filhos.length ? 'Todos juntos, em um som só' : desc,
+    interruptor(e[k], t, () => mudarEm(u, liga && GRUPOS[k] ? { [k]: true, outros: escolhas(u).outros.filter(p => grupoDe(p) !== k) } : { [k]: liga }))), ...filhos];
+});
+// Navegadores e Discords, um por um. Escolher um desliga o "todos", e o contrário também.
+function listaDoGrupo(u, g) {
+  const ja = escolhas(u).outros.filter(p => grupoDe(p) === g), abertos = [...new Set(programas.map(p => p.toLowerCase()).filter(p => grupoDe(p) === g))];
+  // Com um Discord só, não há o que escolher.
+  if (g === 'discord' && !ja.length && abertos.length < 2) return [];
+  return [...new Set([...ja, ...abertos])].sort().map(p => {
+    const tem = ja.includes(p), t = semExe(p);
+    return filho(linhaAj(ICONES[g], t, abertos.includes(p) ? 'Aberto agora' : 'Fechado agora', interruptor(tem, t, () => mudarEm(u, tem ? { outros: escolhas(u).outros.filter(x => x !== p) } : { [g]: false, outros: [...escolhas(u).outros, p] }))));
+  });
+}
+// Com dois jogos abertos. Os que ninguém escolheu entram juntos, para um jogo novo nunca ficar sem som.
+function listaDeJogos(u) {
+  const e = escolhas(u), mexidos = [...new Set([...e.jogos_separados, ...e.jogos_fora])];
+  if (!e.jogo || !mexidos.length && jogosAbertos.length < 2) return [];
+  return [...new Set([...jogosAbertos.map(j => j.chave), ...mexidos])].map(c => {
+    const nome = jogosAbertos.find(j => j.chave === c)?.nome || semExe(c), s = document.createElement('select');
+    s.append(new Option('Junto com os jogos', ''), new Option('Em um som só dele', 'separado'), new Option('Sem som', 'fora'));
+    s.value = e.jogos_fora.includes(c) ? 'fora' : e.jogos_separados.includes(c) ? 'separado' : ''; s.setAttribute('aria-label', `Som de ${nome}`);
+    s.onchange = () => { const v = s.value, x = escolhas(u), sem = l => l.filter(y => y !== c); mudarEm(u, { jogos_separados: v === 'separado' ? [...sem(x.jogos_separados), c] : sem(x.jogos_separados), jogos_fora: v === 'fora' ? [...sem(x.jogos_fora), c] : sem(x.jogos_fora) }); };
+    return filho(linhaAj('jogo', nome, jogosAbertos.some(j => j.chave === c) ? 'Aberto agora' : 'Fechado agora', s));
+  });
+}
+// Cada microfone a mais tem o seu som e o seu volume. O nome é o do canal: não pode repetir.
+function listaDeMics(u) {
+  const principal = grav.mic || micPadrao, ja = escolhas(u).mics, livre = microfones.filter(x => x.id !== principal && !ja.some(y => y.id === x.id));
+  const l = ja.map(x => filho(linhaAj('mic', x.nome, microfones.length && !microfones.some(y => y.id === x.id) ? 'Desligado deste PC agora' : x.id === principal ? 'Já é o microfone principal' : 'Microfone a mais', botao('Tirar', () => mudarEm(u, { mics: escolhas(u).mics.filter(y => y.id !== x.id) })))));
+  if (livre.length) {
+    const s = document.createElement('select'); s.setAttribute('aria-label', 'Adicionar outro microfone');
+    s.append(new Option('Escolher…', ''), ...livre.map(x => new Option(x.nome, x.id)));
+    s.onchange = () => {
+      const x = microfones.find(y => y.id === s.value), usados = ['Tudo', 'Microfone', 'Jogo', 'Discord', 'Navegador', 'Alertas', ...escolhas(u).mics.map(y => y.nome)]; if (!x) return;
+      let nome = x.nome; for (let k = 2; usados.includes(nome); k++) nome = `${x.nome} ${k}`;
+      mudarEm(u, { mics: [...escolhas(u).mics, { id: x.id, nome }] });
+    };
+    l.push(filho(linhaAj('mic', 'Adicionar outro microfone', 'Para duas pessoas no mesmo PC, por exemplo', s)));
+  }
+  return l;
+}
 function listaDeOutros(u) {
-  const ja = escolhas(u).outros, abertos = livres();
+  const ja = escolhas(u).outros.filter(p => !grupoDe(p)), abertos = livres();
   return [...new Set([...ja, ...abertos])].map(p => {
     const tem = ja.includes(p);
     return linhaAj('som', semExe(p), abertos.includes(p) ? 'Aberto agora' : 'Fechado agora', interruptor(tem, semExe(p), () => mudarEm(u, { outros: tem ? escolhas(u).outros.filter(x => x !== p) : [...escolhas(u).outros, p] })));
@@ -2643,9 +2703,9 @@ function receber(m) {
   else if (m.tipo === 'aparece') { aparece = m.v; if (!m.ok) { aviso('Essa janela já fechou', '', '', 3000); mandar('janelas'); } telaAparece(); telaGravar(); telaAr(); }
   else if (m.tipo === 'gravador_erro') aviso('Não deu certo', m.texto, `<div class="acoes">${FECHAR}</div>`);
   else if (m.tipo === 'gravador_lista') {
-    programas = m.programas || [];
+    programas = m.programas || []; microfones = m.microfones || []; micPadrao = m.mic_padrao || ''; jogosAbertos = m.jogos || [];
     if (m.pc) pc = m.pc;
-    $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...(m.microfones || []).map(x => new Option(x.nome, x.id)));
+    $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...microfones.map(x => new Option(x.nome, x.id)));
     telaGravador();
   } else if (m.tipo.startsWith('live') || m.tipo.startsWith('fonte') || m.tipo === 'niveis') { chegouLive(m);
   } else if (m.tipo === 'novidades') { if (!$('novidades').open && !$('tutorial').open) abrirNovidades(m.desde);

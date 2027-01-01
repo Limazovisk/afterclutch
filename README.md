@@ -27,6 +27,7 @@ A tecla, a duração, a pasta, a qualidade e os sons podem ser trocados em **Con
 
 - Guarda os últimos segundos do jogo, de 10 segundos a 30 minutos, usando pouca memória.
 - Grava o jogo, o Discord e o microfone em faixas separadas. O microfone pode gravar só enquanto você segura uma tecla.
+- Separa o que tem mais de um: dois jogos abertos, dois microfones, cada navegador e cada Discord podem ter o próprio som, com volume e mudo no mixer e faixa própria no arquivo.
 - Se você quiser, grava a tela inteira em vez de só o jogo, com os mesmos sons à sua escolha.
 - Se você quiser, grava a webcam junto. Você vê a câmera ao vivo em Configurações e escolhe onde ela aparece. O vídeo salvo já sai com ela. Se preferir decidir depois, grave separada e mude o lugar e o tamanho na hora de cortar.
 - Tira pedaços de qualquer parte do clipe, inclusive do meio.

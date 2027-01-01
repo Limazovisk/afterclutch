@@ -109,6 +109,11 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
   depois vem uma faixa por escolha.
 - Jogos: reconhece sozinho pela pasta da loja, pela lista do Modo de Jogo do Windows ou pela tela cheia exclusiva. O que
   errar se resolve em Configurações > Jogos (`Não é um jogo` ou `Adicionar`). Regras em `gravador/src/jogo.rs`.
+- Um som para cada: navegadores e Discords (`NAVEGADORES` e `DISCORD` em `ajustes.rs`, `GRUPOS` na tela) entram juntos ou um por
+  um, por `outros`. Jogos entram juntos em "Jogo", a não ser os de `jogos_separados` (faixa própria) e `jogos_fora` (sem som): assim
+  um jogo novo nunca fica mudo sem querer. Microfones a mais ficam em `mics`. Quem tem faixa própria sai da faixa do grupo, para o
+  som não entrar dobrado na mistura, e o aparelho que já é o microfone principal não abre de novo. A tecla de falar e o mudo da live
+  valem para todos os microfones. O nome do canal na tela tem que ser igual ao da faixa (`track_names`).
 - Microfone por tecla: opcional; a voz entra de 50 ms antes do aperto até 200 ms depois. Se o jogo rodar como
   administrador, o AfterClutch pode não enxergar a tecla.
 - Qualidade: zero em altura, fps ou mbps significa recomendado para o PC (`gravador/src/qualidade.rs`).
