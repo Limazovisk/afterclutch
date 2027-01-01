@@ -539,6 +539,8 @@ struct Transmissao {
     context: ID3D11DeviceContext,
     passo: i64,
     proximo: i64,
+    /// Quadros prontos à espera do codificador: o lugar no rodízio, a hora, e se a imagem é a cópia com os alertas.
+    fila: std::collections::VecDeque<(usize, i64, bool)>,
 }
 
 /// Ligar o codificador da live leva mais de 100 ms. Em uma linha à parte, o clipe não perde quadros enquanto isso.
@@ -604,7 +606,7 @@ impl Transmissao {
             live.cabeca(fonte, c);
         }
         log!("live: {w}x{h} @ {fps_live} fps, {} kbps", live.bitrate / 1000);
-        Ok(Self { live: live.clone(), fonte, na_frente: None, encoder, menor, proprias: Vec::new(), device: device.clone(), context: context.clone(), passo: SECOND / fps_live as i64, proximo: 0 })
+        Ok(Self { live: live.clone(), fonte, na_frente: None, encoder, menor, proprias: Vec::new(), device: device.clone(), context: context.clone(), passo: SECOND / fps_live as i64, proximo: 0, fila: Default::default() })
     }
 
     fn ler(&mut self) -> Result<()> {
@@ -635,14 +637,16 @@ impl Transmissao {
         if self.fonte == Fonte::Jogo {
             self.live.visto.store(clock::now(), Ordering::Relaxed);
         }
-        if !self.encoder.wants_input() {
+        // A placa cheia de jogo atrasa um pouco o desenho. O quadro espera a vez, e só se perde se a espera for longa.
+        if self.fila.len() >= ESPERA {
+            self.fila.pop_front();
             let n = self.live.perdidos.fetch_add(1, Ordering::Relaxed) + 1;
             if n.is_power_of_two() {
                 log!("live: placa ocupada, {n} quadros perdidos");
             }
-            return Ok(());
         }
         let cola = cola.filter(|_| crate::fontes::a_vista());
+        let copia = cola.is_some();
         let imagem = match &self.menor {
             Some((texturas, c)) => {
                 c.convert(vez, vez)?;
@@ -661,7 +665,27 @@ impl Transmissao {
         if let Some(c) = cola {
             c.colar(&self.device, &self.context, imagem, self.live.tamanho);
         }
-        self.encoder.submit(imagem, pts, self.passo)
+        self.fila.push_back((vez, pts, copia));
+        self.entregar(pool)
+    }
+
+    /// Entrega ao codificador o que ele já aceita.
+    fn entregar(&mut self, pool: &[ID3D11Texture2D]) -> Result<()> {
+        self.ler()?;
+        while self.encoder.wants_input() {
+            let Some((vez, pts, copia)) = self.fila.pop_front() else { break };
+            let imagem = match &self.menor {
+                Some((texturas, _)) => &texturas[vez],
+                None if copia => &self.proprias[vez],
+                None => &pool[vez],
+            };
+            self.encoder.submit(imagem, pts, self.passo)?;
+        }
+        Ok(())
+    }
+
+    fn esperando(&self) -> bool {
+        !self.fila.is_empty()
     }
 }
 
@@ -785,9 +809,16 @@ fn volto(live: &Arc<crate::live::Live>) -> Result<()> {
             previa.quadro(&device, &context, &pool, (w, h), vez, &mut cola);
         }
         n = (n + 1).max((clock::now() - inicio) / passo);
-        let falta = inicio + n * passo - clock::now();
-        if falta > 0 {
-            std::thread::sleep(std::time::Duration::from_nanos(falta as u64 * 100));
+        loop {
+            let falta = inicio + n * passo - clock::now();
+            if falta <= 0 {
+                break;
+            }
+            let espera = if t.esperando() { falta.min(SECOND / 1000) } else { falta };
+            std::thread::sleep(std::time::Duration::from_nanos(espera as u64 * 100));
+            if t.esperando() {
+                t.entregar(&pool)?;
+            }
         }
     }
     Ok(())
@@ -809,6 +840,8 @@ fn duplicate(output: &IDXGIOutput1, device: &ID3D11Device) -> Result<IDXGIOutput
 /// Small pool of encoder input surfaces so the encoder can hold on to a few
 /// frames while we keep converting new ones.
 const POOL: usize = 8;
+/// Quantos quadros da live podem esperar pelo codificador. Bem menos que o rodízio, para nenhum ser redesenhado antes.
+const ESPERA: usize = 3;
 
 /// Thread entry point. Restarts the session on errors until `stop` is set.
 pub fn run(cfg: VideoConfig, ring: Arc<Mutex<Ring>>, stop: Arc<AtomicBool>, status: Arc<Mutex<String>>) {
@@ -1011,7 +1044,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
         let da_janela = vista.is_some_and(|v| v.0);
 
         // 2. Feed the encoder.
-        let mut encode = |encoder: &mut H264Encoder, pts: i64| -> Result<()> {
+        let mut encode = |encoder: &mut H264Encoder, live: &mut Option<Transmissao>, pts: i64| -> Result<()> {
             match mouse.as_ref().filter(|m| m.lugar.is_some()) {
                 Some(m) => {
                     m.desenhar(&context, &frame)?;
@@ -1038,7 +1071,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                     Ok(v) => aparece = v && !l.live.volto(),
                     Err(e) => {
                         log!("live: a imagem parou: {e}");
-                        live = None;
+                        *live = None;
                     }
                 }
             }
@@ -1060,7 +1093,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
                 }
             }
             if encoder.wants_input() {
-                encode(&mut encoder, pts)?;
+                encode(&mut encoder, &mut live, pts)?;
             } else {
                 pending = Some(pts);
             }
@@ -1082,15 +1115,19 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
             if pending.is_some() {
                 encoder.poll(&mut on_packet, &mut on_seq)?;
                 if encoder.wants_input() {
-                    encode(&mut encoder, pending.take().unwrap())?;
+                    encode(&mut encoder, &mut live, pending.take().unwrap())?;
                     encoder.poll(&mut on_packet, &mut on_seq)?;
                 }
+            }
+            if let Some(Err(e)) = live.as_mut().filter(|l| l.esperando()).map(|l| l.entregar(&pool)) {
+                log!("live: a imagem parou: {e}");
+                live = None;
             }
             let wait = due - clock::now();
             if wait <= 0 {
                 break;
             }
-            let step = if pending.is_some() { wait.min(SECOND / 2000) } else { wait };
+            let step = if pending.is_some() || live.as_ref().is_some_and(Transmissao::esperando) { wait.min(SECOND / 2000) } else { wait };
             unsafe {
                 // Negative = relative time in 100ns units.
                 SetWaitableTimer(timer, &-step, 0, None, None, false)?;
