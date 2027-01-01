@@ -186,6 +186,42 @@ pub fn devolver_memoria() {
     let _ = unsafe { EmptyWorkingSet(GetCurrentProcess()) };
 }
 
+/// O mesmo para o navegador embutido: estes processos e os que eles abriram. A memória volta sozinha no próximo uso.
+pub fn aparar(raizes: &[u32]) {
+    use windows::Win32::System::Threading::{PROCESS_SET_QUOTA, SetProcessWorkingSetSize};
+    let todos = processes();
+    let mut ids: Vec<u32> = raizes.iter().copied().filter(|p| *p != 0).collect();
+    let mut i = 0;
+    while i < ids.len() {
+        let pai = ids[i];
+        let filhos: Vec<u32> = todos.iter().filter(|p| p.parent == pai && p.exe.eq_ignore_ascii_case(NAVEGADOR) && !ids.contains(&p.pid)).map(|p| p.pid).collect();
+        ids.extend(filhos);
+        i += 1;
+    }
+    for id in ids {
+        unsafe {
+            if let Ok(p) = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, false, id) {
+                let _ = SetProcessWorkingSetSize(p, usize::MAX, usize::MAX);
+                let _ = CloseHandle(p);
+            }
+        }
+    }
+}
+
+const NAVEGADOR: &str = "msedgewebview2.exe";
+
+/// O navegador da janela do programa: o que este processo abriu, menos o dos alertas, que se cuida sozinho.
+/// Devolve se vale repetir daqui a pouco: a janela está aberta, mas quem está na frente é outro programa.
+pub fn aparar_janela() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let (eu, alertas) = (std::process::id(), crate::fontes::processo());
+    let r: Vec<u32> = processes().iter().filter(|p| p.parent == eu && p.exe.eq_ignore_ascii_case(NAVEGADOR) && Some(p.pid) != alertas).map(|p| p.pid).collect();
+    aparar(&r);
+    let mut na_frente = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut na_frente)) };
+    !r.is_empty() && na_frente != eu
+}
+
 /// "2026-12-31 02-30-15"
 pub fn agora() -> String {
     let t = unsafe { GetLocalTime() };

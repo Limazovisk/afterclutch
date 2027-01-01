@@ -31,6 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{CURSORINFO, DI_NORMAL, DrawIconEx,
 use windows::core::{Interface, PCWSTR, Result};
 
 use crate::clock::{self, SECOND};
+use crate::fontes::Cola;
 use crate::encoder::{EncoderSettings, H264Encoder};
 use crate::live::Fonte;
 use crate::ring::{Ring, VideoFormat};
@@ -532,6 +533,10 @@ struct Transmissao {
     encoder: H264Encoder,
     /// Só quando a live é menor que o clipe. Do mesmo tamanho, os dois leem a mesma textura.
     menor: Option<(Vec<ID3D11Texture2D>, Converter)>,
+    /// Com um alerta à vista, a live do tamanho do clipe precisa da imagem dela: o alerta não entra no clipe.
+    proprias: Vec<ID3D11Texture2D>,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
     passo: i64,
     proximo: i64,
 }
@@ -564,6 +569,12 @@ impl Preparo {
     }
 }
 
+/// Uma imagem que o codificador lê direto, quando a placa aceita.
+fn do_codificador(device: &ID3D11Device, w: u32, h: u32) -> Result<ID3D11Texture2D> {
+    texture(device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER)
+        .or_else(|_| texture(device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET))
+}
+
 impl Transmissao {
     fn nova(
         live: &Arc<crate::live::Live>,
@@ -581,10 +592,7 @@ impl Transmissao {
             None
         } else {
             let texturas: Vec<_> = (0..pool.len())
-                .map(|_| {
-                    texture(device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER)
-                        .or_else(|_| texture(device, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET))
-                })
+                .map(|_| do_codificador(device, w, h))
                 .collect::<Result<_>>()?;
             let entradas: Vec<_> = pool.iter().collect();
             let c = Converter::new(device, context, &entradas, clipe, &texturas, (w, h), fps, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709)?;
@@ -596,7 +604,7 @@ impl Transmissao {
             live.cabeca(fonte, c);
         }
         log!("live: {w}x{h} @ {fps_live} fps, {} kbps", live.bitrate / 1000);
-        Ok(Self { live: live.clone(), fonte, na_frente: None, encoder, menor, passo: SECOND / fps_live as i64, proximo: 0 })
+        Ok(Self { live: live.clone(), fonte, na_frente: None, encoder, menor, proprias: Vec::new(), device: device.clone(), context: context.clone(), passo: SECOND / fps_live as i64, proximo: 0 })
     }
 
     fn ler(&mut self) -> Result<()> {
@@ -617,7 +625,8 @@ impl Transmissao {
         dentro
     }
 
-    fn quadro(&mut self, pool: &[ID3D11Texture2D], vez: usize, pts: i64) -> Result<()> {
+    /// `cola`: os alertas. O teste de conexão não leva nenhum.
+    fn quadro(&mut self, pool: &[ID3D11Texture2D], vez: usize, pts: i64, cola: Option<&mut Cola>) -> Result<()> {
         if pts < self.proximo - self.passo / 4 {
             return Ok(());
         }
@@ -633,13 +642,26 @@ impl Transmissao {
             }
             return Ok(());
         }
-        match &self.menor {
+        let cola = cola.filter(|_| crate::fontes::a_vista());
+        let imagem = match &self.menor {
             Some((texturas, c)) => {
                 c.convert(vez, vez)?;
-                self.encoder.submit(&texturas[vez], pts, self.passo)
+                &texturas[vez]
             }
-            None => self.encoder.submit(&pool[vez], pts, self.passo),
+            None if cola.is_some() => {
+                if self.proprias.is_empty() {
+                    let (w, h) = self.live.tamanho;
+                    self.proprias = (0..pool.len()).map(|_| do_codificador(&self.device, w, h)).collect::<Result<_>>()?;
+                }
+                unsafe { self.context.CopyResource(&self.proprias[vez], &pool[vez]) };
+                &self.proprias[vez]
+            }
+            None => &pool[vez],
+        };
+        if let Some(c) = cola {
+            c.colar(&self.device, &self.context, imagem, self.live.tamanho);
         }
+        self.encoder.submit(imagem, pts, self.passo)
     }
 }
 
@@ -695,7 +717,7 @@ pub fn ensaio(live: &Arc<crate::live::Live>, parar: &AtomicBool) -> Result<()> {
         }
         let vez = n as usize % POOL;
         cores.convert(0, vez)?;
-        t.quadro(&pool, vez, pts)?;
+        t.quadro(&pool, vez, pts, None)?;
         tom.ate(clock::now(), live)?;
         n = (n + 1).max((clock::now() - inicio) * 60 / SECOND);
         let falta = inicio + n * SECOND / 60 - clock::now();
@@ -748,7 +770,7 @@ fn volto(live: &Arc<crate::live::Live>) -> Result<()> {
     let cores = Converter::new(&device, &context, &[&quadro], (w, h), &pool, (w, h), live.fps, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)?;
     let mut t = Transmissao::nova(live, Fonte::Volto, &device, &context, placa, &pool, (w, h), live.fps)?;
     let (inicio, passo, mut n) = (clock::now(), SECOND / live.fps as i64, 0i64);
-    let mut previa = crate::previa::Copia::default();
+    let (mut previa, mut cola) = (crate::previa::Copia::default(), Cola::default());
     // Fica até o jogo voltar com um quadro inteiro.
     while !live.parar.load(Ordering::Relaxed) && (live.sumiu() || live.volto()) {
         // A luz atravessa a linha a cada dois segundos e meio, saindo e chegando devagar.
@@ -758,9 +780,9 @@ fn volto(live: &Arc<crate::live::Live>) -> Result<()> {
         unsafe { context.CopySubresourceRegion(&quadro, 0, x, y, 0, &linha, 0, Some(&parte)) };
         let vez = n as usize % POOL;
         cores.convert(0, vez)?;
-        t.quadro(&pool, vez, inicio + n * passo)?;
+        t.quadro(&pool, vez, inicio + n * passo, Some(&mut cola))?;
         if live.volto() {
-            previa.quadro(&device, &context, &pool, (w, h), vez);
+            previa.quadro(&device, &context, &pool, (w, h), vez, &mut cola);
         }
         n = (n + 1).max((clock::now() - inicio) / passo);
         let falta = inicio + n * passo - clock::now();
@@ -904,7 +926,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
     let mut live: Option<Transmissao> = None;
     let mut preparo: Option<Preparo> = None;
     let mut da_live: Option<Arc<crate::live::Live>> = None;
-    let mut previa = crate::previa::Copia::default();
+    let (mut previa, mut cola) = (crate::previa::Copia::default(), Cola::default());
 
     ring.lock().set_format(VideoFormat {
         width: out_w,
@@ -1011,7 +1033,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
             // Antes da live, a prévia mostra o que iria ao ar; durante ela, só o que está indo.
             let mut aparece = da_live.is_none() && vista.map_or_else(crate::jogo::na_frente, |v| v.1);
             if let Some(l) = live.as_mut() {
-                let r = if l.vigiar(pts, vista.map(|v| v.1)) { l.quadro(&pool, next_surface, pts).map(|()| true) } else { Ok(false) };
+                let r = if l.vigiar(pts, vista.map(|v| v.1)) { l.quadro(&pool, next_surface, pts, Some(&mut cola)).map(|()| true) } else { Ok(false) };
                 match r {
                     Ok(v) => aparece = v && !l.live.volto(),
                     Err(e) => {
@@ -1022,7 +1044,7 @@ fn session(cfg: &VideoConfig, ring: &Mutex<Ring>, stop: &AtomicBool, status: &Mu
             }
             // Sem ninguém olhando, a chamada só solta o que a prévia usava.
             if aparece || !crate::previa::querem() {
-                previa.quadro(&device, &context, &pool, (out_w, out_h), next_surface);
+                previa.quadro(&device, &context, &pool, (out_w, out_h), next_surface, &mut cola);
             }
             next_surface = (next_surface + 1) % POOL;
             Ok(())

@@ -231,8 +231,8 @@ input[type=range]:disabled { opacity: .4; }
 .quatro button:hover { background: #0d0c12; }
 .quatro button::before { content: ''; position: absolute; inset: 7px calc(50% - 17px); border: 1.5px solid var(--suave); border-radius: 3px; }
 .quatro button::after { content: ''; position: absolute; width: 11px; height: 7px; border-radius: 1.5px; background: #fff; left: calc(50% - 14px); top: 10px; }
-.quatro [data-c^="1"]::after, .quatro [data-p^="1"]::after { left: calc(50% + 3px); }
-.quatro [data-c$="1"]::after, .quatro [data-p$="1"]::after { top: auto; bottom: 10px; }
+.quatro [data-c^="1"]::after, .quatro [data-p^="1"]::after, .quatro [data-f^="1"]::after { left: calc(50% + 3px); }
+.quatro [data-c$="1"]::after, .quatro [data-p$="1"]::after, .quatro [data-f$="1"]::after { top: auto; bottom: 10px; }
 video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .geral { width: 256px; border-left: 1px solid var(--linha); background: var(--painel); padding: 14px 10px; overflow-y: auto; scrollbar-width: none; }
 .bloco { background: var(--cartao); border-radius: 8px; padding: 12px; margin-bottom: 8px; }
@@ -242,6 +242,12 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
 .previa p { position: absolute; inset: 0; display: grid; place-content: center; padding: 0 60px; text-align: center; font-weight: 600; background: #0c0b10b8; }
 #l-tela { aspect-ratio: 16/9; margin: 2px 0 6px; } #l-tela canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
 #l-selo { position: absolute; left: 10px; top: 10px; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--texto); background: #0c0b10c4; } #l-selo.ar { background: #c8324a; color: #fff; }
+/* Os alertas na prévia: só o contorno, que aparece ao passar o mouse ou ao ajustar. O alerta vem na própria imagem. */
+.caixa-f { outline: 1.5px dashed transparent; border-radius: 2px; } .caixa-f span { position: absolute; left: 0; top: 0; max-width: 100%; padding: 2px 7px; border-radius: 0 0 6px; background: #0c0b10d9; font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.caixa-f i, .caixa-f span { opacity: 0; transition: opacity .12s; } .caixa-f i { right: 2px; bottom: 2px; width: 14px; height: 14px; } #l-tela:hover .caixa-f { outline-color: #ffffff73; }
+#l-tela .caixa-f:hover, #l-tela .caixa-f.pega, .caixa-f.ajusta { outline: 2px dashed #b98bff; } .caixa-f:hover i, .caixa-f.pega i, .caixa-f.ajusta i, #l-tela:hover .caixa-f span, .caixa-f.ajusta span { opacity: 1; }
+.caixa-aj { margin: 0 0 12px; padding: 0 14px; border-radius: 10px; background: #1b1a21; } .caixa-aj .linha-aj:first-child { border-top: 0; } .caixa-aj .linha-aj + .linha-aj { border-top: 1px solid var(--linha); } .caixa-aj .chave-live { width: 230px; } #f-lista { display: flow-root; } #f-lista > .linha-aj { border-top: 1px solid var(--linha); }
+#f-lista .quatro.fila, #f-nova-caixa .quatro.fila { flex: none; } #f-nova-caixa { margin-top: 4px; } #f-nova-caixa .erro { color: #ffb0b0; }
 .previa .cam { overflow: visible; transition: opacity .15s; } .previa.parada .cam { opacity: .45; }
 .volume { display: flex; align-items: center; gap: 10px; }
 .volume input { flex: 1; min-width: 0; }
@@ -290,6 +296,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   <symbol id="i-ajustes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M12 3v2.6M12 18.4V21M3 12h2.6M18.4 12H21M5.6 5.6l1.9 1.9M16.5 16.5l1.9 1.9M5.6 18.4l1.9-1.9M16.5 7.5l1.9-1.9"/></symbol>
   <symbol id="i-voltar" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
   <symbol id="i-gravar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+  <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.6 2H4.9Z"/><path d="M10 21h4M12 3v2.5"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2.6"/><path d="m15.5 11 5.5-3v8l-5.5-3"/></symbol>
   <symbol id="i-som" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM15.8 9.2a4 4 0 0 1 0 5.6M18.6 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
   <symbol id="i-teclado" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
@@ -456,9 +463,18 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             <h1>Transmitir</h1><p class="sub">Mostra o jogo na Twitch, no Kick e no YouTube, em um ou em todos ao mesmo tempo, enquanto os clipes continuam funcionando.</p>
             <div class="duas"><div>
             <div class="cartao" id="l-cartao"><h2>Ao vivo</h2>
-              <div class="previa" id="l-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da live" role="img"></canvas><p id="l-tela-d"></p><span id="l-selo" hidden></span></div>
+              <div class="previa" id="l-tela"><canvas width="640" height="360" aria-label="Prévia da imagem da live" role="img"></canvas><p id="l-tela-d"></p><span id="l-selo" hidden></span><div id="f-caixas"></div></div>
               <div class="linha-aj"><div><b id="l-ar-t"></b><span class="sub" id="l-ar-d" role="status"></span></div><button class="bt" id="l-mudo" hidden></button><button class="bt" id="l-entrar"></button></div>
               <div class="linha-aj" id="l-linha-ensaio"><div><b>Ensaio</b><span class="sub" id="l-ensaio-d"></span></div><button class="chave" role="switch" id="l-ensaio" aria-label="Ensaio"></button></div>
+            </div>
+            <div class="cartao" id="f-cartao"><h2 class="com">Fontes<button class="bt" id="f-nova">Adicionar</button></h2>
+              <p class="nota" id="f-nota"></p>
+              <div class="caixa-aj" id="f-nova-caixa" hidden>
+                <div class="linha-aj"><div><b>Nome</b></div><input type="text" class="chave-live" id="f-nome" maxlength="40" placeholder="Doações" aria-label="Nome da fonte" autocomplete="off" spellcheck="false"></div>
+                <div class="linha-aj"><div><b>Link do alerta</b><span class="sub" id="f-erro" role="status"></span></div><input type="password" class="chave-live" id="f-link" placeholder="Cole o link aqui" aria-label="Link do alerta" autocomplete="off" spellcheck="false"></div>
+                <div class="linha-aj"><div></div><button class="bt" id="f-cancelar">Cancelar</button><button class="bt" id="f-guardar">Adicionar</button></div>
+              </div>
+              <div id="f-lista"></div>
             </div>
             <div class="cartao"><h2 class="com">Mixer<button class="bt" data-ir="aj-audio">Escolher os sons</button></h2>
               <div id="l-canais"></div>
@@ -900,7 +916,7 @@ function acertarCam() {
 // Lugar e tamanho da webcam em cima de uma imagem: vale para a tela de corte e para a prévia dos ajustes.
 // o: lugar(), tela() e cam() (largura dividida pela altura), mostrar(), antes() e guardar(antes).
 function posicao(o) {
-  const altura = l => l * o.tela() / o.cam(), maior = () => Math.min(.6, 1 / altura(1));
+  const altura = l => l * o.tela() / o.cam(), maior = () => Math.min(o.max || .6, 1 / altura(1));
   function por(x, y, l) {
     l = limitar(l, .08, maior());
     Object.assign(o.lugar(), { l, x: limitar(x, 0, 1 - l), y: limitar(y, 0, Math.max(0, 1 - altura(l))) });
@@ -1267,7 +1283,7 @@ const porque = (p, motivo) => (PAROU[motivo] || PAROU.caiu)(PLATAFORMAS[p] || PL
 const saidaDe = p => live.ar?.saidas?.find(s => s.plataforma === p), noCanal = p => noAr() && !!saidaDe(p) && saidaDe(p).fase !== 'fim';
 const semChave = () => plats().filter(p => !live.chaves[p]);
 function telaAr() {
-  telaMixer(); telaPreviaLive(); verTela();
+  telaMixer(); telaPreviaLive(); telaFontes(); verTela();
   const a = live.ar, on = noAr(), ensaio = live.ensaiando, fase = a?.fase, ps = plats(), falta = semChave();
   const s = a?.saidas || [], vivos = s.filter(x => x.fase === 'no_ar').map(x => x.plataforma), fora = s.filter(x => x.fase === 'fim' && x.motivo || x.fase === 'religando').map(x => x.plataforma);
   const oQue = { conectando: 'Conectando…', religando: 'A conexão caiu. Tentando voltar…', no_ar: ensaio ? 'Ensaio em andamento' : `Você está ao vivo ${lista_de(vivos, 'na')}` }[fase];
@@ -1279,8 +1295,8 @@ function telaAr() {
     : falta.length ? `Guarde a chave ${lista_de(falta, 'da')} em Canais para começar.`
     : !grav.ligado ? 'Ligue a gravação lá em cima: é dela que vem a imagem do jogo.'
     : 'Pode começar antes de abrir o jogo: até lá aparece a tela “Já volto”.';
-  $('l-oque').textContent = grav.tela ? 'O jogo e os sons ligados em Áudio. Com “Gravar a tela inteira” ligado, ao sair do jogo entra a tela “Já volto”, sem som.'
-    : 'Só o jogo e os sons ligados em Áudio. Ele continua no ar quando você troca de janela, com o microfone aberto. Com o jogo minimizado ou fechado, entra a tela “Já volto”, sem som.';
+  $('l-oque').textContent = grav.tela ? 'O jogo, as fontes e os sons ligados em Áudio. Com “Gravar a tela inteira” ligado, ao sair do jogo entra a tela “Já volto”, sem som.'
+    : 'Só o jogo, as fontes e os sons ligados em Áudio. Ele continua no ar quando você troca de janela, com o microfone aberto. Com o jogo minimizado ou fechado, entra a tela “Já volto”, sem som.';
   $('l-entrar').textContent = on ? (ensaio ? 'Encerrar ensaio' : 'Encerrar live') : ensaia() ? 'Começar ensaio' : 'Entrar ao vivo';
   $('l-entrar').className = `bt ${on ? 'sai' : 'ao'}`; $('l-entrar').disabled = !on && (!ps.length || !!falta.length || !grav.ligado || live.testando);
   $('l-mudo').hidden = !on || !grav.microfone; $('l-mudo').textContent = a?.mudo ? 'Abrir microfone' : 'Silenciar microfone';
@@ -1401,6 +1417,108 @@ async function verTela() {
 }
 new IntersectionObserver(v => { telaAVista = v.at(-1).isIntersecting; verTela(); }).observe($('l-tela'));
 document.addEventListener('visibilitychange', () => verTela());
+// ---------- fontes externas ----------
+// Alertas que os sites entregam como uma página. O link só vai da tela para o programa, como a chave.
+const PAGINAS = [[800, 600, 'Alerta comum'], [1920, 1080, 'Tela inteira'], [600, 200, 'Barra ou meta'], [400, 600, 'Chat ou lista']];
+const ESTADO_FONTE = { abrindo: 'Abrindo…', pronta: 'Pronta', falhou: 'Não abriu. Tentando de novo…', sem_link: 'O link não abriu neste PC. Remova e adicione de novo.' };
+let alertas = { nova: 0, ajusta: 0, estados: {}, marca: '' };
+const formaLive = () => pc.largura / pc.altura || 16 / 9;
+const naLive = {};
+// A fonte vem sempre dos ajustes de agora: salvar troca a lista.
+const fonteDe = id => grav.fontes.find(f => f.id === id);
+function lugarFonte(id) {
+  return naLive[id] ||= posicao({
+    max: 1, lugar: () => fonteDe(id), tela: formaLive, cam: () => fonteDe(id).largura / fonteDe(id).altura,
+    mostrar: () => { const { x, y, l } = fonteDe(id); mandar('fonte_lugar', { id, x, y, l }); telaCaixas(); telaAjusteFonte(); }, antes: () => 0, guardar: () => salvarGravador({}),
+  });
+}
+function mudarFonte(id, muda) { Object.assign(fonteDe(id), muda); salvarGravador({}); }
+function telaCaixas() {
+  const c = $('f-caixas'), ligadas = grav.fontes.filter(f => f.liga), marca = ligadas.map(f => f.id).join();
+  if (c.dataset.marca !== marca) {
+    c.dataset.marca = marca;
+    c.replaceChildren(...ligadas.map(f => {
+      const e = document.createElement('div'); e.className = 'cam caixa-f'; e.dataset.fonte = f.id; e.innerHTML = '<span></span><i></i>';
+      lugarFonte(f.id).arrastar(e);
+      return e;
+    }));
+  }
+  // O quadro é 16:9. Em outra tela, a imagem fica no meio dele, com sobra dos lados ou em cima.
+  const w = Math.min(1, formaLive() / (16 / 9)), h = Math.min(1, 16 / 9 / formaLive());
+  for (const e of c.children) {
+    const f = fonteDe(+e.dataset.fonte);
+    e.firstChild.textContent = f.nome; e.classList.toggle('ajusta', alertas.ajusta === f.id);
+    e.style.left = `${((1 - w) / 2 + f.x * w) * 100}%`; e.style.top = `${((1 - h) / 2 + f.y * h) * 100}%`; e.style.width = `${f.l * w * 100}%`; e.style.height = `${lugarFonte(f.id).altura(f.l) * h * 100}%`;
+  }
+}
+function telaAjusteFonte() {
+  const f = fonteDe(alertas.ajusta), r = $('f-lista').querySelector('input[type=range]');
+  if (f && r) { r.max = lugarFonte(f.id).maior() * 100; r.value = f.l * 100; }
+}
+function ajusteFonte(f) {
+  const d = document.createElement('div'), p = lugarFonte(f.id);
+  d.className = 'caixa-aj';
+  d.innerHTML = `<div class="linha-aj"><div><b>Tamanho na live</b></div><input type="range" min="8" max="100" step="0.5"></div>
+    <div class="linha-aj"><div><b>Lugar</b><span class="sub">Ou arraste na prévia</span></div><div class="quatro fila"><button data-f="00" aria-label="Canto de cima, à esquerda"></button><button data-f="10" aria-label="Canto de cima, à direita"></button><button data-f="01" aria-label="Canto de baixo, à esquerda"></button><button data-f="11" aria-label="Canto de baixo, à direita"></button></div><button class="bt" data-meio>Centralizar</button></div>
+    <div class="linha-aj"><div><b>Tamanho da página</b><span class="sub">Use o que o site recomenda. Se o alerta sair cortado, troque aqui.</span></div><select></select></div>
+    <div class="linha-aj"><div><b>Remover esta fonte</b><span class="sub">O link guardado é apagado deste PC</span></div><button class="bt" data-remover>Remover</button></div>`;
+  const r = d.querySelector('input'), s = d.querySelector('select');
+  r.setAttribute('aria-label', `Tamanho de ${f.nome} na live`); r.oninput = () => p.tamanho(r.value / 100); r.onchange = () => salvarGravador({});
+  d.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => { p.canto(b.dataset.f); salvarGravador({}); }; });
+  d.querySelector('[data-meio]').onclick = () => { const g = fonteDe(f.id); p.por((1 - g.l) / 2, g.y, g.l); salvarGravador({}); };
+  s.setAttribute('aria-label', `Tamanho da página de ${f.nome}`);
+  s.replaceChildren(...PAGINAS.map(([l, a, n]) => new Option(`${n} (${l} × ${a})`, `${l}x${a}`))); s.value = `${f.largura}x${f.altura}`;
+  s.onchange = () => { const [largura, altura] = s.value.split('x').map(Number); mudarFonte(f.id, { largura, altura }); const g = fonteDe(f.id); p.por(g.x, g.y, g.l); salvarGravador({}); };
+  d.querySelector('[data-remover]').onclick = () => perguntar(`Remover “${f.nome}”?`, 'Ela deixa de aparecer na live. Para usar de novo, você vai precisar colar o link.', 'Manter', 'Remover', () => {
+    alertas.ajusta = 0; mandar('fonte_apagar', { id: f.id }); salvarGravador({ fontes: grav.fontes.filter(x => x.id !== f.id) });
+  });
+  return d;
+}
+function telaFontes() {
+  const fs = grav.fontes, marca = JSON.stringify([fs.map(f => [f.id, f.nome, f.site, f.liga, f.largura, f.altura]), alertas.ajusta, formaLive()]);
+  $('f-nota').textContent = fs.some(f => f.liga) ? 'Aparecem na live e nesta prévia, mas não no clipe. Você também ouve o som deles aqui. Na tela “Já volto”, saem sem som.'
+    : fs.length ? 'Todas desligadas: nada é aberto e nada pesa.' : 'Mostre na live os alertas de doação e de seguidores. No site que você usa, copie o link feito para o OBS (“Browser Source”) e cole aqui.';
+  $('f-nova').hidden = !!alertas.nova || fs.length >= 6; $('f-nova-caixa').hidden = !alertas.nova;
+  // Refazer a lista no meio de um ajuste tiraria o controle da mão.
+  if (alertas.marca !== marca) {
+    alertas.marca = marca;
+    $('f-lista').replaceChildren(...fs.flatMap(f => {
+      const b = botao(alertas.ajusta === f.id ? 'Fechar' : 'Ajustar', () => { alertas.ajusta = alertas.ajusta === f.id ? 0 : f.id; telaFontes(); });
+      b.setAttribute('aria-expanded', alertas.ajusta === f.id); b.setAttribute('aria-label', `${b.textContent} ${f.nome}`);
+      const l = linhaAj('alerta', f.nome, '', b); l.dataset.fonte = f.id;
+      l.append(interruptor(f.liga, `Mostrar ${f.nome} na live`, () => { if (f.liga && alertas.ajusta === f.id) alertas.ajusta = 0; mudarFonte(f.id, { liga: !fonteDe(f.id).liga }); }));
+      return alertas.ajusta === f.id ? [l, ajusteFonte(f)] : [l];
+    }));
+  }
+  for (const l of $('f-lista').querySelectorAll('[data-fonte]')) {
+    const f = fonteDe(+l.dataset.fonte), e = f.liga && alertas.estados[f.id], s = l.querySelector('.sub'), t = `${f.site}${f.liga ? e ? ` · ${ESTADO_FONTE[e]}` : '' : ' · Desligada'}`;
+    if (s.textContent !== t) s.textContent = t;
+    s.classList.toggle('parou', e === 'falhou' || e === 'sem_link'); s.classList.toggle('no-ar', e === 'pronta');
+  }
+  telaCaixas(); telaAjusteFonte();
+}
+function erroDaFonte(e) {
+  $('f-erro').textContent = { formato: 'Isso não parece um link. Ele começa com https://', windows: 'O Windows não conseguiu proteger o link.', disco: 'Não consegui guardar o link.' }[e] || 'Não mostre este link a ninguém. Ele fica protegido pelo Windows.';
+  $('f-erro').classList.toggle('erro', !!e);
+}
+function guardarFonte() {
+  const link = $('f-link').value; $('f-link').value = '';
+  if (link.trim()) mandar('fonte_guardar', { id: alertas.nova, link }); else erroDaFonte('formato');
+}
+function chegouFonte(m) {
+  if (m.tipo === 'fontes') { alertas.estados = m.v; return telaFontes(); }
+  if (m.erro || m.id !== alertas.nova) return erroDaFonte(m.erro);
+  const [largura, altura] = PAGINAS[0], l = .35;
+  const f = { id: m.id, nome: $('f-nome').value.trim() || 'Alertas', site: m.site, liga: true, x: (1 - l) / 2, y: .03, l, largura, altura };
+  Object.assign(alertas, { nova: 0, ajusta: m.id });
+  salvarGravador({ fontes: [...grav.fontes, f] });
+}
+$('f-nova').onclick = () => { alertas.nova = Math.max(Date.now() % 2 ** 31, ...grav.fontes.map(f => f.id + 1)); $('f-nome').value = $('f-link').value = ''; erroDaFonte(); telaFontes(); $('f-nome').focus(); };
+$('f-cancelar').onclick = () => { alertas.nova = 0; $('f-link').value = ''; telaFontes(); };
+$('f-guardar').onclick = guardarFonte;
+$('f-link').onkeydown = e => { if (e.key === 'Enter') guardarFonte(); };
+setInterval(() => { if (tela === 'aj-live' && !document.hidden && grav.fontes.some(f => f.liga)) mandar('fontes'); }, 1000);
+
 function guardarChave() {
   const chave = $('l-chave').value, plataforma = live.aberta; $('l-chave').value = '';
   if (chave.trim() && plataforma) mandar('live_chave', { plataforma, chave, servidor: plataforma === 'kick' ? $('l-servidor').value : '' });
@@ -1420,7 +1538,7 @@ const TAXAS = [2500, 3500, 4500, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 17
 
 // ---------- mixer da live ----------
 // Cada canal tem o nome da faixa do clipe. O volume daqui só vale na live.
-const canais = () => [...SONS.filter(([k]) => grav[k]).map(([k, nome]) => ({ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] })), ...grav.outros.map(p => ({ nome: p.replace(/\.[^.]*$/, ''), rotulo: semExe(p), icone: 'som' }))];
+const canais = () => [...SONS.filter(([k]) => grav[k]).map(([k, nome]) => ({ nome: k === 'microfone' ? 'Microfone' : nome, icone: ICONES[k] })), ...grav.outros.map(p => ({ nome: p.replace(/\.[^.]*$/, ''), rotulo: semExe(p), icone: 'som' })), ...(grav.fontes.some(f => f.liga) ? [{ nome: 'Alertas', icone: 'alerta' }] : [])];
 const canal = n => ({ v: 1, m: false, ...grav.live_sons?.[n] });
 const mudoDe = n => n === 'Microfone' ? noAr() && !!live.ar.mudo : canal(n).m;
 const decibeis = v => v ? `${v > 1 ? '+' : v < 1 ? '−' : ''}${Math.abs(20 * Math.log10(v)).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} dB` : 'Sem som';
@@ -1475,6 +1593,7 @@ function erroDaChave(e) {
 }
 function chegouLive(m) {
   if (m.tipo === 'live_niveis') return chegouNivel(m.n);
+  if (m.tipo === 'fontes' || m.tipo === 'fonte') return chegouFonte(m);
   if (m.tipo === 'live_ar') { live.ar = m.v; return telaLive(); }
   if (m.tipo === 'live_nao_juntou') return aviso(`${frase(PLATAFORMAS[m.plataforma].a)} não entrou na live`, m.motivo === 'sem_chave' ? porque(m.plataforma, m.motivo) : 'Espere um instante e tente de novo.', '', 5000);
   if (m.tipo === 'live') { live.chaves = m.tem; if (m.ar && (noAr() || m.ar.fase !== 'fim')) { live.ar = m.ar; live.ensaiando = m.ar.ensaio; } erroDaChave(m.erro); }
@@ -1975,7 +2094,7 @@ $('aviso').addEventListener('click', e => {
 const FECHAR = '<button class="bt" data-f="fechar">Fechar</button>';
 
 // ---------- gravador ----------
-const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9' };
+const PADRAO = { ligado: true, segundos: 120, pasta: '', pastas_antigas: [], altura: 0, fps: 0, mbps: 0, tecla: 121, modificadores: 0, nome_tecla: 'F10', jogo: true, discord: true, microfone: true, navegador: false, outros: [], mic: '', volume_mic: 1, mic_segurar: false, mic_tecla: 86, mic_modificadores: 0, nome_mic_tecla: 'V', jogos: [], automatico: true, ignorados: [], com_windows: false, tela: false, camera: false, camera_id: '', camera_dentro: true, camera_lugar: null, live_altura: 1080, live_ensaio: true, live_plataforma: 'twitch', live_plataformas: null, live_taxas: {}, live_sons: {}, fontes: [], mudo_tecla: 120, mudo_modificadores: 2, nome_mudo_tecla: 'Ctrl + F9' };
 const CONHECIDOS = /^(redm|rdr2|fivem|gta5|rustclient|league of legends|robrun|discord|vesktop|brave|chrome|msedge|firefox|opera|vivaldi|zen|ascent|obs|medal|afterclutch|corta-clipe|gravador|msedgewebview2)/i;
 const DE_FABRICA = ['RedM', 'Red Dead Redemption 2', 'FiveM', 'GTA V', 'Rust', 'League of Legends', 'ROB RUN'];
 const SONS = [['jogo', 'Jogo', 'O som do jogo que está aberto'], ['discord', 'Discord', 'A voz dos seus amigos'], ['microfone', 'Meu microfone', 'A sua voz'], ['navegador', 'Navegador', 'Brave, Chrome, Edge, Firefox e outros']];
@@ -2235,7 +2354,7 @@ function receber(m) {
     if (m.pc) pc = m.pc;
     $('g-mic').replaceChildren(new Option('Padrão do Windows', ''), ...(m.microfones || []).map(x => new Option(x.nome, x.id)));
     telaGravador();
-  } else if (m.tipo.startsWith('live')) { chegouLive(m);
+  } else if (m.tipo.startsWith('live') || m.tipo.startsWith('fonte')) { chegouLive(m);
   } else if (m.tipo === 'novidades') { if (!$('novidades').open) abrirNovidades(m.desde);
   } else if (m.tipo === 'versao') {
     if (m.erro) mudarVersao({ atual: m.atual, passo: versao.nova ? 'nova' : '', nota: 'Não consegui consultar agora. Confira a internet e tente de novo.' });

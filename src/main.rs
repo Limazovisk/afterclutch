@@ -584,6 +584,19 @@ fn receber(app: &Arc<App>, texto: &str) {
         "live_mudo" => gravador::silenciar(Some(m["mudo"].as_bool().unwrap_or(true))),
         "live_volume" => gravador::volume_na_live(m["nome"].as_str().unwrap_or(""), &m["canal"]),
         "live_niveis" => app.mandar(json!({"tipo": "live_niveis", "n": gravador::niveis_da_live()})),
+        "fontes" => app.mandar(json!({"tipo": "fontes", "v": gravador::estado_das_fontes()})),
+        "fonte_guardar" => {
+            let id = m["id"].as_u64().unwrap_or(0) as u32;
+            app.mandar(match gravador::guardar_fonte(id, m["link"].as_str().unwrap_or("")) {
+                Ok(site) => json!({"tipo": "fonte", "id": id, "site": site}),
+                Err(e) => json!({"tipo": "fonte", "id": id, "erro": e}),
+            });
+        }
+        "fonte_apagar" => gravador::apagar_fonte(m["id"].as_u64().unwrap_or(0) as u32),
+        "fonte_lugar" => {
+            let n = |c: &str| m[c].as_f64().unwrap_or(-1.0);
+            gravador::mover_fonte(m["id"].as_u64().unwrap_or(0) as u32, n("x"), n("y"), n("l"));
+        }
         "live_chave" => {
             let r = gravador::guardar_chave(plataforma(&m), m["chave"].as_str().unwrap_or(""), m["servidor"].as_str().unwrap_or(""));
             app.mandar(json!({"tipo": "live", "tem": chaves(), "erro": r.err()}));
@@ -919,6 +932,7 @@ fn main() {
                             Ok(a) => {
                                 app.janela.store(a.janela.hwnd() as isize, Ordering::Relaxed);
                                 aberta = Some(a);
+                                gravador::aparar_janela(8);
                             }
                             Err(e) => {
                                 unica::dizer(&format!("Não consegui abrir a janela do AfterClutch.\n\n{e}"));
@@ -965,6 +979,8 @@ fn main() {
                     }
                 }
             }
+            // Fora de uso, a janela devolve a memória que não está usando. O que fizer falta volta sozinho.
+            Event::WindowEvent { event: WindowEvent::Focused(false), .. } => gravador::aparar_janela(3),
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
                 if let Some(a) = &aberta {
                     let _ = a.tela.evaluate_script(&format!("window.maximizada?.({})", a.janela.is_maximized()));

@@ -20,6 +20,7 @@ mod capture;
 mod clock;
 mod deposito;
 mod encoder;
+mod fontes;
 mod janela;
 mod jogo;
 mod live;
@@ -93,6 +94,8 @@ static LINHA: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static SALVANDO: Mutex<()> = Mutex::new(());
 /// Segundos até devolver memória ao Windows; zero quando não há o que devolver.
 static DEVOLVER: AtomicU32 = AtomicU32::new(0);
+/// O mesmo, para o navegador da janela.
+static APARAR: AtomicU32 = AtomicU32::new(0);
 
 pub fn anotar(t: &str) {
     static ARQUIVO: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
@@ -137,7 +140,8 @@ impl Gravacao {
         preparar();
         let (r, p, e) = (anel.clone(), parar.clone(), estado.clone());
         linhas.push(std::thread::spawn(move || capture::run(video, r, p, e)));
-        if !faixas.is_empty() {
+        // Sem nenhum som escolhido, a live ainda pode levar o dos alertas.
+        if !faixas.is_empty() || !a.fontes.is_empty() {
             let (r, p) = (anel.clone(), parar.clone());
             linhas.push(std::thread::spawn(move || audio::run(som, r, p)));
         }
@@ -200,6 +204,7 @@ impl App {
         }
         LIGADO.store(novos.ligado, Ordering::Relaxed);
         mixer::definir(novos.sons_na_live.clone());
+        fontes::definir(novos.fontes.clone());
         self.ajustes = novos;
         // Recomeça com as escolhas novas; o que estava guardado era das antigas.
         self.gravacao = None;
@@ -224,8 +229,18 @@ impl App {
         if self.gravacao.is_some() != gravava {
             devolver_memoria();
         }
+        fontes::conferir();
+        let chegou = |c: &AtomicU32| c.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)) == Ok(1);
+        if chegou(&APARAR) {
+            // Com a prévia da live à vista, a janela está em uso mesmo atrás de outro programa: confere logo mais.
+            if previa::querem() {
+                aparar_janela(5);
+            } else if util::aparar_janela() {
+                aparar_janela(60);
+            }
+        }
         // Quem estiver nesta conta chega a zero uma vez só.
-        if DEVOLVER.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)) == Ok(1) {
+        if chegou(&DEVOLVER) {
             util::devolver_memoria();
         }
         let (guardados, bytes, apertado) = {
@@ -253,6 +268,7 @@ impl App {
                 if self.ajustes.continua_gravando(&novos) {
                     *camera::LUGAR.lock() = novos.camera_lugar;
                     mixer::definir(novos.sons_na_live.clone());
+                    fontes::definir(novos.fontes.clone());
                     self.anel.lock().set_keep(novos.segundos);
                     self.ajustes = novos;
                 } else {
@@ -800,6 +816,29 @@ pub fn devolver_memoria() {
     DEVOLVER.store(5, Ordering::Relaxed);
 }
 
+/// O mesmo para a janela do programa, daqui a estes segundos.
+pub fn aparar_janela(em: u32) {
+    APARAR.store(em, Ordering::Relaxed);
+}
+
+/// Guarda o link de uma fonte e responde com o site dele. O link nunca volta para a tela nem entra em registro.
+pub fn guardar_fonte(id: u32, link: &str) -> Result<String, &'static str> {
+    fontes::guardar(id, link)
+}
+
+pub fn apagar_fonte(id: u32) {
+    fontes::apagar(id)
+}
+
+/// O lugar na live, enquanto a pessoa arrasta.
+pub fn mover_fonte(id: u32, x: f64, y: f64, l: f64) {
+    fontes::mudar(id, x as f32, y as f32, l as f32);
+}
+
+pub fn estado_das_fontes() -> Value {
+    fontes::estados()
+}
+
 /// Se a gravação está ligada nos ajustes.
 pub fn ligado() -> bool {
     LIGADO.load(Ordering::Relaxed)
@@ -836,6 +875,7 @@ fn terminar_live() {
 /// Para a gravação e tira o ícone. Chamar antes de sair do programa.
 pub fn encerrar() {
     terminar_live();
+    fontes::encerrar();
     let Some(l) = LINHA.lock().take() else { return };
     let j = HWND(JANELA.load(Ordering::Relaxed) as _);
     if !j.is_invalid() && unsafe { PostMessageW(Some(j), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() {

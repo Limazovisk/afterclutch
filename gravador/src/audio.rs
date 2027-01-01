@@ -230,6 +230,8 @@ enum Kind {
     Mic,
     /// One app's process tree, for app track `track`.
     App { track: usize, pid: u32 },
+    /// As páginas de alerta. Só existe na live: o clipe não leva este som.
+    Alertas { pid: u32 },
 }
 
 impl Kind {
@@ -238,6 +240,7 @@ impl Kind {
             Kind::System => "system audio".into(),
             Kind::Mic => "microphone".into(),
             Kind::App { pid, .. } => format!("app audio (pid {pid})"),
+            Kind::Alertas { pid } => format!("alertas (pid {pid})"),
         }
     }
 }
@@ -309,7 +312,7 @@ impl Source {
                 };
                 (device.Activate::<IAudioClient>(CLSCTX_ALL, None)?, device_id(&device))
             },
-            Kind::App { pid, .. } => (process_loopback::activate(pid)?, String::new()),
+            Kind::App { pid, .. } | Kind::Alertas { pid } => (process_loopback::activate(pid)?, String::new()),
         };
         let capture = start_client(&client, kind != Kind::Mic)?;
         Ok(Self {
@@ -733,6 +736,17 @@ impl Sources {
         }
     }
 
+    /// O som das páginas de alerta, na live ou com o mixer à vista.
+    fn update_alertas(&mut self, cfg: &AudioConfig, usar: bool) {
+        let quero = crate::fontes::processo().filter(|_| usar).map(|pid| Kind::Alertas { pid });
+        let meu = |k: Kind| matches!(k, Kind::Alertas { .. });
+        self.list.retain(|s| !meu(s.kind) || !s.lost && Some(s.kind) == quero);
+        self.failed.retain(|k| !meu(*k) || Some(*k) == quero);
+        if let Some(k) = quero.filter(|k| !self.failed.contains(k) && !self.list.iter().any(|s| s.kind == *k)) {
+            self.open(k, cfg);
+        }
+    }
+
     fn update_apps(&mut self, cfg: &AudioConfig, tracks: &[TrackKind]) {
         let processes = crate::util::processes();
         for &t in tracks {
@@ -817,6 +831,9 @@ fn session(
             da_live = live.map(|l| AacEncoder::new(SOM_DA_LIVE).map(|e| (l, e))).transpose()?;
             sources.list.iter_mut().for_each(|s| s.na_live = None);
         }
+        if app_capture_supported() {
+            sources.update_alertas(cfg, da_live.is_some() || crate::mixer::medindo());
+        }
         let target = agora - MIX_DELAY as i128;
         while *pos + FRAME as i64 <= target as i64 {
             for s in sources.list.iter_mut() {
@@ -843,8 +860,9 @@ fn session(
             if da_live.is_some() || medindo {
                 let mudo = da_live.as_ref().is_some_and(|(l, _)| l.mudo.load(Ordering::Relaxed));
                 mix.fill(0.0);
-                for s in sources.list.iter_mut().filter(|s| cfg.feeds(tracks[0], s.kind)) {
+                for s in sources.list.iter_mut().filter(|s| matches!(s.kind, Kind::Alertas { .. }) || tracks.first().is_some_and(|t| cfg.feeds(*t, s.kind))) {
                     let canal = match s.kind {
+                        Kind::Alertas { .. } => crate::fontes::CANAL,
                         Kind::System => "PC inteiro",
                         Kind::Mic => "Microfone",
                         Kind::App { track, .. } => cfg.apps[track].name.as_str(),

@@ -25,6 +25,11 @@ pub fn querem() -> bool {
     clock::now() - PEDIDO.load(Relaxed) < SECOND
 }
 
+/// Há quanto tempo a página Transmitir olhou pela última vez.
+pub fn visto_ha() -> i64 {
+    clock::now() - PEDIDO.load(Relaxed)
+}
+
 /// Espera a próxima imagem. Nada, se o jogo não está aparecendo e não há live.
 pub fn buscar() -> Option<Vec<u8>> {
     for _ in 0..50 {
@@ -58,7 +63,7 @@ struct Pronta {
 }
 
 impl Copia {
-    pub fn quadro(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize) {
+    pub fn quadro(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize, cola: &mut crate::fontes::Cola) {
         if !querem() {
             self.pronta = None;
             return;
@@ -67,13 +72,13 @@ impl Copia {
             return;
         }
         // Um problema aqui não pode chegar na live nem no clipe.
-        if let Err(e) = self.copiar(device, context, pool, tamanho, vez) {
+        if let Err(e) = self.copiar(device, context, pool, tamanho, vez, cola) {
             log!("previa da live: {e}");
             (self.pronta, self.falhou) = (None, true);
         }
     }
 
-    fn copiar(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize) -> Result<()> {
+    fn copiar(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, pool: &[ID3D11Texture2D], tamanho: (u32, u32), vez: usize, cola: &mut crate::fontes::Cola) -> Result<()> {
         if self.pronta.is_none() {
             self.pronta = Some(Pronta::nova(device, context, pool, tamanho)?);
         }
@@ -86,6 +91,7 @@ impl Copia {
             return Ok(());
         }
         p.converter.convert(vez, 0)?;
+        cola.colar(device, context, &p.pequena, p.tamanho);
         unsafe {
             context.CopyResource(&p.ponte, &p.pequena);
             // Sem isto, a cópia pode ficar parada até a próxima ordem para a placa.

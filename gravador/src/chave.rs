@@ -34,7 +34,7 @@ fn limpar_servidor(t: &str) -> Option<&str> {
     (s.len() < 120 && s.ends_with(".live-video.net") && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')).then_some(s)
 }
 
-fn passar(b: &[u8], fechar: bool) -> Option<Vec<u8>> {
+pub fn passar(b: &[u8], fechar: bool) -> Option<Vec<u8>> {
     let e = CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as _ };
     let mut s = CRYPT_INTEGER_BLOB::default();
     unsafe {
