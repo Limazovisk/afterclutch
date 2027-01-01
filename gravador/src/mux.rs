@@ -23,6 +23,20 @@ pub const AUDIO_CHANNELS: u16 = 2;
 const TAXA_DA_MISTURA: u32 = 192_000;
 const TAXA_DAS_OUTRAS: u32 = 160_000;
 
+/// O idioma do Windows, em três letras ("por"). O Windows Media Player antigo não olha a taxa: toca a faixa no idioma
+/// da pessoa e, sem nenhuma, a última. Por isso só a mistura leva o idioma.
+pub fn idioma() -> String {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocaleInfoEx(nome: *const u16, tipo: u32, saida: *mut u16, tamanho: i32) -> i32;
+    }
+    const LOCALE_SISO639LANGNAME2: u32 = 0x67;
+    let mut b = [0u16; 9];
+    let n = unsafe { GetLocaleInfoEx(std::ptr::null(), LOCALE_SISO639LANGNAME2, b.as_mut_ptr(), b.len() as i32) };
+    let t = String::from_utf16_lossy(&b[..(n - 1).clamp(0, 8) as usize]);
+    if t.len() == 3 && t.bytes().all(|c| c.is_ascii_lowercase()) { t } else { "und".into() }
+}
+
 /// A taxa de cada faixa de som. A primeira é a mistura.
 pub fn taxa_do_som(faixa: usize) -> u32 {
     if faixa == 0 { TAXA_DA_MISTURA } else { TAXA_DAS_OUTRAS }
@@ -374,7 +388,8 @@ impl Track {
             m.u32(self.timescale);
             m.u64(self.duration);
         }
-        m.u16(0x55c4); // "und"
+        let idioma = if self.audio && self.id == VIDEO_TRACK + 1 { idioma() } else { "und".into() };
+        m.u16(idioma.bytes().fold(0, |v, c| v << 5 | (c - 0x60) as u16));
         m.u16(0);
         m.end();
 
@@ -1037,6 +1052,13 @@ mod tests {
         // Só a mistura declara a maior taxa: é por ela que o player do Windows escolhe o que tocar.
         let taxas: Vec<_> = traks.iter().filter_map(|t| t.windows(4).position(|w| w == b"esds").map(|i| (n32(t, i + 20), n32(t, i + 24)))).collect();
         assert!(taxas[0] == (192_000, 192_000) && taxas[1..].iter().all(|&t| t == (160_000, 160_000)), "{taxas:?}");
+        // E só ela leva o idioma do Windows, que é por onde o Windows Media Player antigo escolhe.
+        let idiomas: Vec<_> = traks.iter().map(|t| {
+            let i = t.windows(4).position(|w| w == b"mdhd").unwrap();
+            let v = n32(t, i + if t[i + 4] == 1 { 36 } else { 24 }) >> 16;
+            [10, 5, 0].map(|d| ((v >> d & 31) as u8 + 0x60) as char).iter().collect::<String>()
+        }).collect();
+        assert!(idiomas.iter().enumerate().all(|(i, x)| *x == if i == 1 { idioma() } else { "und".into() }), "{idiomas:?}");
         assert_eq!(traks.len(), faixas);
         for (f, t) in traks.iter().enumerate() {
             let achar = |c: &'_ [u8], q: &[u8]| caixas(c).find(|x| x.0 == q).map(|x| x.1.to_vec());

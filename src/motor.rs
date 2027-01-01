@@ -636,11 +636,14 @@ fn exportar_normal(
         c.args(["-frames:v", &saida.quadros.to_string()]);
         c.args(SOM);
     }
+    if saida.faixas.len() > 1 {
+        c.args(["-metadata:s:a:0", &format!("language={}", gravador::idioma())]);
+    }
     c.args(["-movflags", "+faststart"]).arg(arquivo);
     exportar_passo(&mut c, saida.quadros as f64 / saida.fps(), (0.0, 1.0), ctl, avisar)
 }
 
-/// O player do Windows toca a faixa de maior taxa, e não a que está ligada: a primeira, com todos os sons, leva mais.
+/// O player do Windows (o Fotos, por exemplo) toca a faixa de maior taxa, e não a que está ligada: a primeira, com todos os sons, leva mais.
 const SOM: [&str; 6] = ["-c:a", "aac", "-b:a", "160k", "-b:a:0", "192k"];
 
 fn exportar_limitado(

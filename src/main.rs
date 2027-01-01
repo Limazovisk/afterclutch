@@ -527,6 +527,13 @@ fn chaves() -> Value {
 fn receber(app: &Arc<App>, texto: &str) {
     let Ok(m) = serde_json::from_str::<Value>(texto) else { return };
     let app = app.clone();
+    // Na ordem em que a tela mandou: em linhas separadas, um ajuste antigo podia chegar por último.
+    if m["cmd"] == "gravador_salvar" {
+        if let Err(e) = ponte::salvar(&pasta_dados(), &m["ajustes"]) {
+            app.mandar(json!({"tipo": "gravador_erro", "texto": e}));
+        }
+        return;
+    }
     std::thread::spawn(move || match m["cmd"].as_str().unwrap_or("") {
         "inicio" => {
             listar(&app);
@@ -556,11 +563,6 @@ fn receber(app: &Arc<App>, texto: &str) {
         "cameras" => app.mandar(ponte::cameras()),
         "largar" => apagar_cameras(None),
         "gravador_listar" => app.mandar(ponte::listar()),
-        "gravador_salvar" => {
-            if let Err(e) = ponte::salvar(&pasta_dados(), &m["ajustes"]) {
-                app.mandar(json!({"tipo": "gravador_erro", "texto": e}));
-            }
-        }
         "versao" => procurar_versao(&app),
         "baixar_versao" => baixar_versao(&app),
         "live" => app.mandar(json!({"tipo": "live", "tem": chaves(), "ar": gravador::estado_da_live()})),

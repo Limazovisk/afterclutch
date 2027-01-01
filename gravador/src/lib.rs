@@ -266,6 +266,9 @@ struct App {
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
 
+/// Dois ajustes salvos no mesmo instante ficam com a mesma hora no arquivo: quem salva avisa.
+static RELER: AtomicBool = AtomicBool::new(false);
+
 fn mudou() -> Option<SystemTime> {
     std::fs::metadata(ajustes::pasta().join("gravador.json")).and_then(|m| m.modified()).ok()
 }
@@ -485,7 +488,7 @@ impl App {
     /// Ajustes novos e o jogo de agora. Responde se ele está na frente.
     fn conferir(&mut self, janela: HWND) -> bool {
         let agora = mudou();
-        if agora != self.lido {
+        if RELER.swap(false, Ordering::AcqRel) || agora != self.lido {
             self.lido = agora;
             let novos = Ajustes::ler();
             if novos != self.ajustes {
@@ -792,6 +795,7 @@ pub fn estado_da_gravacao() -> Value {
 static GRAVAR_OK: AtomicBool = AtomicBool::new(true);
 
 pub use gravacao::aberta as sendo_gravado;
+pub use mux::idioma;
 pub use mostrar::{estado as o_que_aparece, janelas, nao_veio as janela_nao_veio};
 
 /// O que aparece na gravação ou na live, a partir de agora: "jogo", "tela", "janela" ou, vazio, o ajuste dela.
@@ -1105,6 +1109,7 @@ pub fn estado() -> Value {
 
 /// Lê os ajustes novos agora, sem esperar a volta de um segundo.
 pub fn reler() {
+    RELER.store(true, Ordering::Release);
     let j = HWND(JANELA.load(Ordering::Relaxed) as _);
     if !j.is_invalid() {
         let _ = unsafe { PostMessageW(Some(j), WM_TIMER, WPARAM(1), LPARAM(0)) };
