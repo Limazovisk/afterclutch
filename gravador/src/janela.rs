@@ -15,13 +15,13 @@ use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{ERROR_SERVICE_DISABLED, HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
-use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic};
+use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WindowFromPoint};
 use windows::core::{Interface, Result, factory};
 
 /// Uma imagem nova do jogo.
@@ -256,6 +256,23 @@ fn borda(hwnd: isize) -> Option<RECT> {
     let mut r = RECT::default();
     unsafe { DwmGetWindowAttribute(HWND(hwnd as _), DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).ok()? };
     Some(r)
+}
+
+/// A janela está mesmo à mostra, com o meio da tela sendo dela? Enquanto um jogo carrega, a janela dele pode já ter o
+/// tamanho certo e estar na frente, mas ainda invisível: quem aparece é o que está atrás.
+pub fn a_mostra(hwnd: isize, tela: &RECT) -> bool {
+    let h = HWND(hwnd as _);
+    let (mut escondida, mut dela, mut do_meio) = (0u32, 0u32, 0u32);
+    unsafe {
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut escondida as *mut _ as _, size_of::<u32>() as u32);
+        if escondida != 0 || !IsWindowVisible(h).as_bool() || minimizada(hwnd) {
+            return false;
+        }
+        GetWindowThreadProcessId(h, Some(&mut dela));
+        let meio = POINT { x: (tela.left + tela.right) / 2, y: (tela.top + tela.bottom) / 2 };
+        GetWindowThreadProcessId(WindowFromPoint(meio), Some(&mut do_meio));
+    }
+    dela != 0 && dela == do_meio
 }
 
 /// O jogo ocupa esta tela inteira?

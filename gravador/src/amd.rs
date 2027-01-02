@@ -21,6 +21,7 @@ use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_
 use windows::Win32::System::Threading::{CreateEventW, GetCurrentThread, SetEvent, SetThreadPriority, THREAD_PRIORITY_HIGHEST, WaitForSingleObject};
 use windows::core::{Error, Interface, PCWSTR, Result, s, w};
 
+use crate::clock::{self, SECOND};
 use crate::rt::Mutex;
 
 const AMD: u32 = 0x1002;
@@ -265,6 +266,8 @@ struct Mural {
     nova: usize,
     lendo: Option<usize>,
     numero: u64,
+    /// Quando a mais nova foi pedida à placa.
+    quando: i64,
     erro: Option<Error>,
 }
 
@@ -356,6 +359,10 @@ impl Direta {
                 return Ok(false);
             }
             self.visto = m.numero;
+            // Parada desde a última vez que alguém quis a tela: pode mostrar o que entrou na frente do jogo.
+            if clock::now() - m.quando > SECOND / 10 {
+                return Ok(false);
+            }
             m.lendo = Some(m.nova);
             (m.nova, (m.troca != self.troca).then_some((m.troca, m.enderecos)))
         };
@@ -386,6 +393,7 @@ fn capturar(c: &Comum, mut captura: Captura, device: &ID3D11Device, context: &ID
         if c.parar.load(Ordering::Relaxed) {
             break;
         }
+        let quando = clock::now();
         captura.ler(|t| {
             let mut d = D3D11_TEXTURE2D_DESC::default();
             unsafe { t.GetDesc(&mut d) };
@@ -411,6 +419,7 @@ fn capturar(c: &Comum, mut captura: Captura, device: &ID3D11Device, context: &ID
             }
             m.nova = livre;
             m.numero += 1;
+            m.quando = quando;
             Ok(())
         })?;
         c.chegou.dar();

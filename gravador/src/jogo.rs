@@ -5,8 +5,9 @@ use crate::rt::Mutex;
 use crate::rt::path::{file_name, file_stem};
 use crate::util::{self, combina};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use windows::Win32::Foundation::HWND;
+use crate::clock::{self, SECOND};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, Ordering};
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, GetWindowThreadProcessId};
 
@@ -184,6 +185,40 @@ pub fn na_frente() -> bool {
     ERA_JOGO.store(sim, Ordering::Relaxed);
     ULTIMA.store(id, Ordering::Relaxed);
     sim
+}
+
+/// Desde quando o jogo ocupa a tela (`FORA`: não ocupa), e a última vez que alguém conferiu.
+static OCUPA_DESDE: AtomicI64 = AtomicI64::new(FORA);
+static CONFERIDO: AtomicI64 = AtomicI64::new(0);
+const FORA: i64 = i64::MAX;
+
+/// O jogo está na frente, à mostra e ocupando a tela inteira agora?
+pub fn ocupa_agora(tela: &RECT) -> bool {
+    if LIVRE.load(Ordering::Relaxed) {
+        return true;
+    }
+    let sim = na_frente() && {
+        // A da frente, e não a guardada: o jogo troca de janela enquanto carrega.
+        let j = if de_mentira().is_some() { janela() } else { Some(unsafe { GetForegroundWindow() }.0 as isize) };
+        // Sem janela nenhuma, só nos testes que não abrem uma.
+        j.map_or_else(|| std::env::var_os("CORTA_JANELA").is_none(), |j| crate::janela::cobre(j, tela) && crate::janela::a_mostra(j, tela))
+    };
+    let agora = clock::now();
+    // Sem ninguém conferindo, não dá para dizer que ele acabou de chegar.
+    let seguido = agora - CONFERIDO.swap(agora, Ordering::Relaxed) < SECOND;
+    if !sim {
+        OCUPA_DESDE.store(FORA, Ordering::Relaxed);
+    } else if !seguido {
+        OCUPA_DESDE.store(0, Ordering::Relaxed);
+    } else if OCUPA_DESDE.load(Ordering::Relaxed) == FORA {
+        OCUPA_DESDE.store(agora, Ordering::Relaxed);
+    }
+    sim
+}
+
+/// A imagem da tela é só do jogo? Logo que ele volta, a tela ainda pode mostrar por um instante o que estava na frente.
+pub fn ocupa(tela: &RECT) -> bool {
+    ocupa_agora(tela) && (LIVRE.load(Ordering::Relaxed) || clock::now() - OCUPA_DESDE.load(Ordering::Relaxed) >= SECOND / 2)
 }
 
 /// A janela do jogo aberto, na frente ou não.

@@ -463,8 +463,6 @@ struct Olhar {
     /// Último quadro copiado da tela.
     copiada: i64,
     tentou: i64,
-    /// Desde quando espera a primeira cópia da janela.
-    espera: Option<i64>,
     /// Última vez que a imagem do jogo estava em dia.
     em_dia: i64,
 }
@@ -473,14 +471,14 @@ impl Olhar {
     /// `comeco`: a gravação está começando, e a tela com o jogo já serve. Em uma troca, ela ainda pode mostrar outra coisa.
     fn novo(tela: RECT, alvo: Option<isize>, comeco: bool) -> Self {
         let agora = clock::now();
-        let ocupa = comeco && alvo.is_none() && crate::jogo::na_frente() && crate::jogo::janela().is_none_or(|j| crate::janela::cobre(j, &tela));
-        Self { tela, alvo, pela_tela: false, janela: None, pronta: None, subida: None, desde: ocupa.then_some(agora - SECOND), copiada: 0, tentou: 0, espera: None, em_dia: 0 }
+        let ocupa = comeco && alvo.is_none() && crate::jogo::ocupa_agora(&tela);
+        Self { tela, alvo, pela_tela: false, janela: None, pronta: None, subida: None, desde: ocupa.then_some(agora - SECOND), copiada: 0, tentou: 0, em_dia: 0 }
     }
 
-    /// A imagem da tela pode ser usada? Só com o jogo ocupando tudo, ou se a cópia da janela não vem: antes disso,
-    /// apareceria o que está em volta dele.
+    /// A imagem da tela pode ser usada? Só com o jogo ocupando tudo. Se a cópia da janela demora, fica a última imagem
+    /// do jogo: a tela mostraria o que está em volta ou atrás dele.
     fn tela_serve(&self) -> bool {
-        self.desde.is_some() || self.espera.is_some_and(|e| clock::now() - e > SECOND)
+        self.desde.is_some()
     }
 
     /// Escolhe a imagem deste quadro. Devolve se ela vem da janela, e se o jogo está mesmo à vista.
@@ -493,15 +491,13 @@ impl Olhar {
         fps: u32,
     ) -> (bool, bool) {
         let agora = clock::now();
-        let frente = self.alvo.is_none() && crate::jogo::na_frente();
+        let ocupa = self.alvo.is_none() && crate::jogo::ocupa_agora(&self.tela);
         self.pela_tela = false;
         let Some(hwnd) = self.alvo.or_else(crate::jogo::janela) else {
             // Jogo na frente sem janela conhecida, ou jogo fechado.
-            self.espera = None;
             (self.janela, self.pronta, self.subida) = (None, None, None);
-            return (false, frente);
+            return (false, ocupa);
         };
-        let ocupa = frente && crate::janela::cobre(hwnd, &self.tela);
         // Na volta, a tela ainda pode mostrar por um instante o que estava na frente.
         self.desde = if ocupa { self.desde.or(Some(agora)) } else { None };
         if self.desde.is_some_and(|d| agora - d >= SECOND / 2 && (self.janela.is_none() || self.copiada - d >= SECOND * 4 / 10)) {
@@ -514,7 +510,6 @@ impl Olhar {
             self.tentou = agora;
             self.janela = Some(crate::janela::Janela::abrir(device, hwnd, fps, self.alvo.is_some()));
         }
-        self.espera = if self.pronta.is_some() { None } else { self.espera.or(Some(agora)) };
         if let Some(j) = &mut self.janela {
             let (pronta, subida) = (&mut self.pronta, &mut self.subida);
             let r = j.ler(|imagem| {
@@ -541,8 +536,8 @@ impl Olhar {
             }
             return (true, !minimizada && agora - self.em_dia < SECOND);
         }
-        // A cópia da janela ainda não chegou, ou este jogo não deixa: vale a tela, como sempre foi.
-        (false, !minimizada && (frente && self.tela_serve() || agora - self.em_dia < SECOND))
+        // A cópia da janela ainda não chegou: a tela, se for só do jogo, ou a última imagem dele.
+        (false, !minimizada && (ocupa || agora - self.em_dia < SECOND))
     }
 }
 
@@ -897,6 +892,7 @@ struct Traducao {
 /// A imagem de um dos três. Cada um diz quando a tela serve para ele.
 struct Leitor {
     imagem: ID3D11Texture2D,
+    tela: RECT,
     quer: AtomicU8,
     copiada: AtomicI64,
     /// Ainda não recebeu a primeira imagem.
@@ -941,7 +937,8 @@ impl Tela {
 
     fn entrar(&self) -> Result<Arc<Leitor>> {
         let imagem = texture(&self.device, self.tamanho.0, self.tamanho.1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE)?;
-        let l = Arc::new(Leitor { imagem, quer: AtomicU8::new(NADA), copiada: AtomicI64::new(0), falta: AtomicBool::new(true), desde: AtomicI64::new(clock::now()) });
+        let tela = unsafe { self.output.GetDesc()? }.DesktopCoordinates;
+        let l = Arc::new(Leitor { imagem, tela, quer: AtomicU8::new(NADA), copiada: AtomicI64::new(0), falta: AtomicBool::new(true), desde: AtomicI64::new(clock::now()) });
         self.copias.lock().leitores.push(Arc::downgrade(&l));
         Ok(l)
     }
@@ -1058,7 +1055,8 @@ impl Tela {
             let mut d = D3D11_TEXTURE2D_DESC::default();
             unsafe { t.GetDesc(&mut d) };
             medida = (d.Width, d.Height);
-            if medida != self.tamanho {
+            // A imagem pode ter chegado depois de o jogo sair.
+            if medida != self.tamanho || !servem.iter().all(|l| l.serve()) {
                 return Ok(());
             }
             let formato = match d.Format {
@@ -1118,7 +1116,7 @@ impl Leitor {
     fn serve(&self) -> bool {
         match self.quer.load(Ordering::Relaxed) {
             SEMPRE => true,
-            SO_COM_O_JOGO => crate::jogo::na_frente(),
+            SO_COM_O_JOGO => crate::jogo::ocupa(&self.tela),
             _ => false,
         }
     }

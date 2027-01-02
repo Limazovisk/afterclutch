@@ -74,6 +74,7 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Placas AMD (`gravador/src/amd.rs`): com o jogo ocupando a tela, a imagem vem da captura do próprio driver (AMF, "AMD Direct Capture"), e clipes e gravação usam o codificador dele. A cópia de tela do Windows tira do jogo o caminho direto até o monitor, mesmo copiando pouco; esta não.
   Ela espera pela imagem com a placa lotada, por isso tem linha e conexão próprias (`Direta`): na linha da captura, o clipe perdia quadros. `DuplicateOutput` fica sempre ligado: sem ele, o jogo de teste perdeu 31% do FPS.
   Voltam para o caminho do Windows: outras placas, HDR, formatos de cor desconhecidos, modo "Tela inteira" (precisa do mouse), três erros seguidos, ou a placa ter reiniciado (arquivo `sem-amd`, vale até a próxima versão). A live fica no codificador do Windows, que segura a taxa. Em testes, `CORTA_SEM_AMD=captura` ou `codificador` desliga cada parte.
+- A imagem da tela só entra no lugar do jogo com ele na frente, visível e cobrindo tudo há meio segundo (`jogo::ocupa`, conferido em `Leitor::serve` na hora de copiar). Fora disso vale a janela dele, mesmo preta. Até a 1.7.0, a tela servia de reserva quando a janela demorava, e um jogo carregando deixava no clipe o que estava atrás.
 - Gravando ou no ar, o que não dá para mudar andando (qualidade e faixas do arquivo) espera a próxima vez. Imagem, volumes e webcam dentro da imagem valem na hora.
 - Sem ajuste nenhum salvo, os clipes já vêm ligados e a tela abre o tutorial (`PASSOS`, em `ui/index.html`). Fechar o tutorial salva os ajustes, e ele não volta sozinho.
 - Os clipes ligam na faixa de cima ou em Configurações > Clipes. Só guardam com um jogo aberto, a não ser no modo "Tela inteira".
@@ -110,6 +111,8 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Notificação no canto superior direito por 3 segundos (`gravador/src/notificacao.rs`). Não rouba o foco, não recebe cliques e
   fica fora da captura. Em tela cheia exclusiva pode não aparecer. Para vê-la no clipe em teste: `CORTA_AVISO_NO_CLIPE=1`.
   `CORTA_DESENHO=<pasta> cargo test` grava o desenho e os sons para conferir.
+- No Windows 10 (19041 em diante), o som de um programa abre como no OBS: com evento e sem conversão (`som_do_windows_10`, em `audio.rs`).
+  Até a 1.7.0, a checagem exigia a compilação 20348 e o clipe saía só com o microfone. `CORTA_SOM10=1` testa esse caminho no Windows 11.
 - Som: jogo, Discord, microfone, navegador e outros programas com som. A faixa 1 mistura só o que foi escolhido;
   depois vem uma faixa por escolha.
 - Jogos: reconhece sozinho pela pasta da loja, pela lista do Modo de Jogo do Windows ou pela tela cheia exclusiva. O que
