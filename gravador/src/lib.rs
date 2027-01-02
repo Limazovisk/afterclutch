@@ -28,6 +28,7 @@ mod jogo;
 mod live;
 mod mixer;
 mod mostrar;
+mod mouse;
 #[allow(dead_code)]
 mod mux;
 mod notificacao;
@@ -74,6 +75,7 @@ const WM_BANDEJA: u32 = WM_APP + 1;
 const TECLA: i32 = 1;
 const TECLA_MUDO: i32 = 2;
 const TECLA_GRAVAR: i32 = 3;
+const RELOGIO_MOUSE: usize = 2;
 /// Começar (1) ou parar (0) o gravador, ou o contrário do que está (2).
 const WM_GRAVAR: u32 = WM_APP + 2;
 
@@ -267,6 +269,30 @@ struct App {
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
 
+/// Liga o atalho `id`, ou desliga com `None`. Tecla: o Windows avisa. Botão do mouse: `mouse.rs` consulta.
+/// Falso quando a tecla já é de outro programa.
+fn atalho(janela: HWND, id: i32, novo: Option<(u32, u32)>) -> bool {
+    let do_mouse = novo.filter(|&(_, t)| mouse::serve(t));
+    unsafe {
+        let _ = UnregisterHotKey(Some(janela), id);
+        if mouse::trocar(id, do_mouse) {
+            SetTimer(Some(janela), RELOGIO_MOUSE, 15, None);
+        } else {
+            let _ = KillTimer(Some(janela), RELOGIO_MOUSE);
+        }
+        do_mouse.is_some() || novo.is_none_or(|(m, t)| RegisterHotKey(Some(janela), id, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, t).is_ok())
+    }
+}
+
+/// O botão do mouse também é usado fora do jogo, como o "voltar" do navegador: ali ele não salva nem grava.
+fn mouse_vale(id: i32) -> bool {
+    match id {
+        TECLA => jogo::na_frente() || mostrar::sem_jogo(Uso::Clipe),
+        TECLA_GRAVAR => jogo::na_frente() || mostrar::sem_jogo(Uso::Gravacao),
+        _ => true,
+    }
+}
+
 /// Dois ajustes salvos no mesmo instante ficam com a mesma hora no arquivo: quem salva avisa.
 static RELER: AtomicBool = AtomicBool::new(false);
 
@@ -278,11 +304,7 @@ impl App {
     fn aplicar(&mut self, janela: HWND, novos: Ajustes) {
         jogo::definir(novos.lista_de_jogos(), novos.ignorados.clone(), novos.automatico);
         util::abrir_com_windows(novos.com_windows);
-        unsafe {
-            let _ = UnregisterHotKey(Some(janela), TECLA);
-            let m = HOT_KEY_MODIFIERS(novos.modificadores) | MOD_NOREPEAT;
-            self.tecla_ok = !novos.ligado || RegisterHotKey(Some(janela), TECLA, m, novos.tecla).is_ok();
-        }
+        self.tecla_ok = atalho(janela, TECLA, novos.ligado.then_some((novos.modificadores, novos.tecla)));
         LIGADO.store(novos.ligado, Ordering::Relaxed);
         mixer::LIVE.definir(novos.sons_na_live.clone());
         mixer::GRAVACAO.definir(novos.sons_na_gravacao.clone());
@@ -435,21 +457,15 @@ impl App {
         let gravar = self.ajustes.gravar_atalho.then_some((self.ajustes.gravar_modificadores, self.ajustes.gravar_tecla));
         if gravar != self.gravar {
             self.gravar = gravar;
-            unsafe {
-                let _ = UnregisterHotKey(Some(janela), TECLA_GRAVAR);
-                let ok = gravar.is_none_or(|(m, t)| RegisterHotKey(Some(janela), TECLA_GRAVAR, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, t).is_ok());
-                GRAVAR_OK.store(ok, Ordering::Relaxed);
-            }
+            GRAVAR_OK.store(atalho(janela, TECLA_GRAVAR, gravar), Ordering::Relaxed);
         }
         // Só durante a live a tecla deixa de funcionar nos outros programas.
         let mudo = ao_vivo().then_some((self.ajustes.mudo_modificadores, self.ajustes.mudo_tecla));
         if mudo != self.mudo {
             self.mudo = mudo;
-            unsafe {
-                let _ = UnregisterHotKey(Some(janela), TECLA_MUDO);
-                if let Some((m, t)) = mudo {
-                    MUDO_OK.store(RegisterHotKey(Some(janela), TECLA_MUDO, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, t).is_ok(), Ordering::Relaxed);
-                }
+            let ok = atalho(janela, TECLA_MUDO, mudo);
+            if mudo.is_some() {
+                MUDO_OK.store(ok, Ordering::Relaxed);
             }
         }
         if abertas(self) != antes {
@@ -714,6 +730,11 @@ fn com_app(f: impl FnOnce(&mut App)) {
 
 extern "system" fn janela_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_TIMER if wp.0 == RELOGIO_MOUSE => {
+            for id in mouse::olhar().into_iter().filter(|&id| mouse_vale(id)) {
+                janela_proc(h, WM_HOTKEY, WPARAM(id as usize), LPARAM(0));
+            }
+        }
         WM_TIMER => com_app(|a| a.passo(h)),
         WM_HOTKEY if wp.0 as i32 == TECLA_MUDO => silenciar(None),
         WM_HOTKEY if wp.0 as i32 == TECLA_GRAVAR => com_app(|a| a.mandar_gravar(h, 2)),

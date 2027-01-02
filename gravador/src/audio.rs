@@ -1,6 +1,6 @@
 // De github.com/veyzyn/bufferless (licença MIT, ver LICENCA-bufferless.txt). Alterado para o AfterClutch.
-//! Audio pipeline: WASAPI system loopback, an optional microphone and, on
-//! Windows 11, per-app loopback streams, mixed on the shared clock and encoded
+//! Audio pipeline: WASAPI system loopback, an optional microphone and
+//! per-app loopback streams (Windows 10 2004 and later), mixed on the shared clock and encoded
 //! to AAC-LC. Every WASAPI packet carries a QPC timestamp, which is what keeps
 //! audio in sync with video.
 //!
@@ -18,11 +18,13 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::rt::{Mutex, OnceLock};
 
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::{SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Threading::CreateEventW;
 use windows::core::{HSTRING, Interface, Result};
 
 use crate::clock::{self, SECOND};
@@ -146,10 +148,38 @@ impl AudioConfig {
     }
 }
 
-/// Per-app capture (process loopback) arrived in Windows 11 (build 20348).
-pub fn app_capture_supported() -> bool {
+fn windows() -> u32 {
     static BUILD: OnceLock<u32> = OnceLock::new();
-    *BUILD.get_or_init(crate::util::windows_build) >= 20348
+    *BUILD.get_or_init(crate::util::windows_build)
+}
+
+/// O som de um programa só. A Microsoft documenta a partir da compilação 20348, mas ele já existe no Windows 10 2004
+/// (19041), e é desde ali que o OBS usa. Exigir a 20348 deixava todo clipe do Windows 10 sem o som do jogo.
+pub fn app_capture_supported() -> bool {
+    windows() >= 19041
+}
+
+/// No Windows 10, o som de um programa é aberto como no OBS: com evento e sem conversão pelo Windows.
+/// No teste, `CORTA_SOM10` usa esse caminho no Windows 11.
+fn som_do_windows_10() -> bool {
+    windows() < 20348 || cfg!(debug_assertions) && std::env::var_os("CORTA_SOM10").is_some()
+}
+
+/// O evento que o Windows sinaliza quando chega som. Só precisa existir enquanto a captura existir: quem lê é o relógio do mixer.
+struct Evento(HANDLE);
+
+impl Evento {
+    fn novo() -> Result<Self> {
+        unsafe { CreateEventW(None, false, false, None).map(Self) }
+    }
+}
+
+impl Drop for Evento {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
 }
 
 pub struct DeviceInfo {
@@ -282,10 +312,13 @@ struct Source {
     block: Vec<f32>,
     /// The device went away; drop this source and reopen it.
     lost: bool,
+    /// Fecha depois do `client`, que é parado no Drop.
+    _evento: Option<Evento>,
 }
 
 /// Ask WASAPI to hand us 48k stereo float whatever the device runs at.
-fn start_client(client: &IAudioClient, loopback: bool) -> Result<IAudioCaptureClient> {
+/// Com `evento`, abre do jeito do Windows 10 (ver `som_do_windows_10`).
+fn start_client(client: &IAudioClient, loopback: bool, evento: Option<&Evento>) -> Result<IAudioCaptureClient> {
     let format = WAVEFORMATEXTENSIBLE {
         Format: WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_EXTENSIBLE as u16,
@@ -300,7 +333,10 @@ fn start_client(client: &IAudioClient, loopback: bool) -> Result<IAudioCaptureCl
         dwChannelMask: SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT,
         SubFormat: KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
     };
-    let mut flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    let (mut flags, espera) = match evento {
+        Some(_) => (AUDCLNT_STREAMFLAGS_EVENTCALLBACK, SECOND / 2),
+        None => (AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, SECOND / 5),
+    };
     if loopback {
         flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
     }
@@ -308,12 +344,15 @@ fn start_client(client: &IAudioClient, loopback: bool) -> Result<IAudioCaptureCl
         client.Initialize(
             AUDCLNT_SHAREMODE_SHARED,
             flags,
-            SECOND / 5,
+            espera,
             0,
             &format as *const _ as *const WAVEFORMATEX,
             None,
         )?;
         let capture: IAudioCaptureClient = client.GetService()?;
+        if let Some(e) = evento {
+            client.SetEventHandle(e.0)?;
+        }
         client.Start()?;
         Ok(capture)
     }
@@ -335,7 +374,8 @@ impl Source {
             },
             Kind::App { pid, .. } | Kind::Alertas { pid } => (process_loopback::activate(pid)?, String::new()),
         };
-        let capture = start_client(&client, !kind.voz())?;
+        let evento = (matches!(kind, Kind::App { .. } | Kind::Alertas { .. }) && som_do_windows_10()).then(Evento::novo).transpose()?;
+        let capture = start_client(&client, !kind.voz(), evento.as_ref())?;
         Ok(Self {
             kind,
             device,
@@ -348,6 +388,7 @@ impl Source {
             start: 0,
             block: vec![0.0; FRAME * CH],
             lost: false,
+            _evento: evento,
         })
     }
 
@@ -875,7 +916,7 @@ fn session(
     sources.update_devices(cfg);
     sources.update_mics(cfg);
     sources.update_apps(cfg, &tracks);
-    log!("audio ({}): {} track(s), {} source(s)", cfg.uso.id(), tracks.len(), sources.list.len());
+    log!("audio ({}): {} track(s), {} source(s), Windows {}{}", cfg.uso.id(), tracks.len(), sources.list.len(), windows(), if som_do_windows_10() { ", som por evento" } else { "" });
 
     let mut mix = vec![0f32; FRAME * CH];
     let mut pcm = vec![0i16; FRAME * CH];
@@ -975,7 +1016,7 @@ fn session(
 mod tests {
     use super::*;
 
-    /// Needs Windows 11 and an audio device, so it's opt-in:
+    /// Needs an audio device, so it's opt-in:
     /// `cargo test -- --ignored`.
     #[test]
     #[ignore]
@@ -985,7 +1026,50 @@ mod tests {
         }
         for _ in 0..3 {
             let client = process_loopback::activate(std::process::id()).unwrap();
-            start_client(&client, true).unwrap();
+            start_client(&client, true, None).unwrap();
+            let (client, evento) = (process_loopback::activate(std::process::id()).unwrap(), Evento::novo().unwrap());
+            start_client(&client, true, Some(&evento)).unwrap();
+            unsafe { client.Stop().unwrap() };
+        }
+    }
+
+    /// O som deste processo, pelo caminho do Windows 11 e pelo do Windows 10. O tom sai a -80 dB e 18 kHz: ninguém ouve.
+    /// `cargo test -- --ignored ouve_um_programa`.
+    #[test]
+    #[ignore]
+    fn ouve_um_programa() {
+        let cfg = crate::ajustes::Ajustes::de(&serde_json::json!({})).som(Uso::Clipe);
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let saida: IAudioClient = enumerator().unwrap().GetDefaultAudioEndpoint(eRender, eConsole).unwrap().Activate(CLSCTX_ALL, None).unwrap();
+            let f = WAVEFORMATEX { wFormatTag: 3, nChannels: 2, nSamplesPerSec: AUDIO_RATE, nAvgBytesPerSec: AUDIO_RATE * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
+            saida.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 6 * SECOND, 0, &f, None).unwrap();
+            let toca: IAudioRenderClient = saida.GetService().unwrap();
+            let n = saida.GetBufferSize().unwrap();
+            let b = core::slice::from_raw_parts_mut(toca.GetBuffer(n).unwrap() as *mut f32, n as usize * 2);
+            for (i, q) in b.chunks_exact_mut(2).enumerate() {
+                q.fill(1e-4 * (i as f64 * 18000.0 * core::f64::consts::TAU / AUDIO_RATE as f64).sin() as f32);
+            }
+            toca.ReleaseBuffer(n, 0).unwrap();
+            saida.Start().unwrap();
+            for evento in [false, true] {
+                if evento { std::env::set_var("CORTA_SOM10", "1") } else { std::env::remove_var("CORTA_SOM10") }
+                let mut s = Source::open(Kind::App { track: 0, pid: std::process::id() }, &cfg).unwrap();
+                assert_eq!(s._evento.is_some(), evento);
+                let origem = clock::now();
+                while clock::now() - origem < 2 * SECOND {
+                    s.read(origem).unwrap();
+                    crate::rt::thread::sleep_ms(10);
+                }
+                let agora = ((clock::now() - origem) as i128 * AUDIO_RATE as i128 / SECOND as i128) as i64;
+                let pico = s.fifo.iter().fold(0f32, |m, x| m.max(x.abs()));
+                let mudos = s.fifo.iter().skip(AUDIO_RATE as usize / 2).filter(|x| **x == 0.0).count();
+                println!("evento {evento}: {} quadros, pico {pico:.6}, atraso {} ms, amostras zeradas {mudos}", s.fifo.len() / CH, (agora - s.end()) * 1000 / AUDIO_RATE as i64);
+                assert!(pico > 5e-5 && pico < 2e-4);
+                assert!(s.fifo.len() / CH > AUDIO_RATE as usize * 3 / 2);
+                assert!((agora - s.end()).abs() < MIX_DELAY);
+            }
+            saida.Stop().unwrap();
         }
     }
 

@@ -101,6 +101,7 @@ Duas coisas podem chamar a atenção em uma verificação, e é melhor saber ant
 
 - O aviso de "Clipe salvo" é uma janela por cima do jogo que fica fora das gravações de tela, para não aparecer no seu clipe ([código](gravador/src/notificacao.rs)).
 - Se você escolher falar segurando uma tecla, o programa olha se **essa** tecla ou atalho está apertado, e não registra o que você digita ([código](gravador/src/portao.rs)).
+- Se você escolher um botão do mouse como atalho, o programa olha só se **esse** botão está apertado ([código](gravador/src/mouse.rs)).
 
 Nenhum anti-cheat aprovou ou avaliou o AfterClutch. Se o seu servidor tem regras sobre programas abertos durante o jogo, pergunte à equipe dele antes.
 
