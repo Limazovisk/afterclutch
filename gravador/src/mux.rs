@@ -83,6 +83,71 @@ fn keep_nal(nal: &[u8]) -> bool {
     !nal.is_empty() && !matches!(nal_type(nal), 7 | 8 | 9)
 }
 
+/// Um vídeo com este cabeçalho abre com o outro? O fim do SPS só descreve cor, proporção e tempo, e não conta: no arquivo
+/// vale o de quem começou.
+pub fn mesmo_cabecalho(a: &[u8], b: &[u8]) -> bool {
+    let partes = |d: &[u8]| {
+        let n = |tipo| nal_units(d).find(|n| nal_type(n) == tipo);
+        Some((ate_a_descricao(n(7)?)?, n(8)?.to_vec()))
+    };
+    partes(a).is_some_and(|p| partes(b) == Some(p))
+}
+
+/// Os bits do SPS antes da descrição.
+fn ate_a_descricao(sps: &[u8]) -> Option<Vec<bool>> {
+    let mut bits = Vec::with_capacity(sps.len() * 8);
+    for (i, b) in sps.iter().enumerate() {
+        // O 3 depois de dois zeros só separa; não é dado.
+        if !(*b == 3 && i >= 2 && sps[i - 2..i] == [0, 0]) {
+            bits.extend((0..8).rev().map(|n| b >> n & 1 == 1));
+        }
+    }
+    let mut p = 32;
+    let pular = |p: &mut usize, n: usize| {
+        *p += n;
+        (*p <= bits.len()).then_some(())
+    };
+    let numero = |p: &mut usize| {
+        let zeros = bits.get(*p..)?.iter().position(|b| *b).filter(|z| *z < 32)?;
+        let v = bits.get(*p + zeros..*p + 2 * zeros + 1)?.iter().fold(0u64, |v, b| v << 1 | *b as u64) - 1;
+        *p += 2 * zeros + 1;
+        Some(v)
+    };
+    numero(&mut p)?;
+    // Só o perfil que pedimos, com as cores do vídeo comum e sem tabelas próprias.
+    if sps.get(1) != Some(&100) || numero(&mut p)? != 1 {
+        return None;
+    }
+    (numero(&mut p)?, numero(&mut p)?);
+    if bits.get(p..p + 2)?.iter().any(|b| *b) {
+        return None;
+    }
+    p += 2;
+    numero(&mut p)?;
+    match numero(&mut p)? {
+        0 => drop(numero(&mut p)?),
+        2 => {}
+        _ => return None,
+    }
+    numero(&mut p)?;
+    pular(&mut p, 1)?;
+    (numero(&mut p)?, numero(&mut p)?);
+    if !*bits.get(p)? {
+        p += 1;
+    }
+    pular(&mut p, 2)?;
+    if *bits.get(p)? {
+        p += 1;
+        for _ in 0..4 {
+            numero(&mut p)?;
+        }
+    } else {
+        p += 1;
+    }
+    bits.truncate(p);
+    Some(bits)
+}
+
 pub fn avcc_size(annexb: &[u8]) -> u32 {
     nal_units(annexb).filter(|n| keep_nal(n)).map(|n| 4 + n.len() as u32).sum()
 }
@@ -978,6 +1043,22 @@ pub fn fechar(f: &File, cab: &Cabeca) -> std::io::Result<Option<i64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Os dois saíram da mesma placa: um do codificador comum, outro do que lê a captura, com ela lotada.
+    #[test]
+    fn o_cabecalho_so_muda_na_descricao() {
+        let comum = [0, 0, 0, 1, 0x67, 0x64, 4, 0x2a, 0xac, 0xd1, 0x40, 0x78, 2, 0x27, 0xe5, 0xff, 0xc0, 0, 0x40, 0, 0x50, 0x80, 0x80, 0x80, 0xa0, 0, 0, 3, 0, 0x20, 0, 0, 0xf, 0x11, 0xe1, 0x10, 0x8c, 0xb0, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80];
+        let direto = [0, 0, 0, 1, 0x67, 0x64, 4, 0x2a, 0xac, 0xd1, 0x40, 0x78, 2, 0x27, 0xe5, 0x80, 0x78, 0x44, 0x23, 0x2c, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80];
+        assert!(mesmo_cabecalho(&comum, &direto));
+        // Outra altura, outro PPS e sem cabeçalho.
+        for (i, v) in [(13, 0x26), (26, 0x3d)] {
+            let mut outro = direto;
+            outro[i] = v;
+            assert!(!mesmo_cabecalho(&comum, &outro));
+        }
+        assert!(!mesmo_cabecalho(&comum, &[0, 0, 0, 1, 0x65, 1, 2]));
+        assert!(!mesmo_cabecalho(&[], &[]));
+    }
 
     #[test]
     fn splits_annexb() {

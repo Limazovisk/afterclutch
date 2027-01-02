@@ -5,5 +5,7 @@ O AfterClutch usa programas e bibliotecas de outras pessoas:
   Código-fonte: https://github.com/FFmpeg/FFmpeg/commit/74e4393595
   Montagem e bibliotecas incluídas: ffmpeg-LEIAME.txt e https://www.gyan.dev/ffmpeg/builds/
 - bufferless (licença MIT), de onde vem parte da gravação: https://github.com/veyzyn/bufferless
+- AMF, da AMD (licença MIT), de onde vêm as declarações usadas para falar com o driver das placas AMD: amf.txt e
+  https://github.com/GPUOpen-LibrariesAndSDKs/AMF
 - Fonte Geist, da Vercel (licença OFL).
 - Bibliotecas em Rust: bibliotecas-rust.txt.

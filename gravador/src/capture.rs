@@ -1010,6 +1010,41 @@ impl Tela {
         Ok(true)
     }
 
+    /// Manda a imagem de agora da captura para o codificador, sem cópia nem conversão por aqui. Falso: este quadro vai
+    /// pelo caminho comum. Um erro é só deste caminho.
+    fn direto(&self, l: &Leitor, encoder: &mut Option<Arc<crate::amd::Codificador>>, s: &EncoderSettings, pts: i64, duracao: i64) -> Result<bool> {
+        let c = self.copias.lock();
+        if c.acabou || (s.width, s.height) != self.tamanho || c.leitores.iter().filter(|l| l.strong_count() > 0).count() != 1 || !l.serve() {
+            return Ok(false);
+        }
+        let Some(a) = &c.amd else { return Ok(false) };
+        if encoder.as_ref().is_none_or(|e| !a.minha(e)) {
+            *encoder = a.codificador(s)?;
+            if encoder.is_some() {
+                log!("video: da captura direto para o codificador");
+            }
+        }
+        let Some(e) = encoder else { return Ok(false) };
+        let foi = a.direto(e, pts, duracao, l.tela)?;
+        if foi {
+            l.copiada.store(clock::now(), Ordering::Relaxed);
+        }
+        Ok(foi)
+    }
+
+    /// O vídeo volta ao caminho comum a partir da última imagem que foi direto.
+    fn voltar(&self, l: &Leitor) {
+        if let Some(a) = &mut self.copias.lock().amd {
+            let r = a.ultima(&self.device, |t| {
+                unsafe { self.context.CopyResource(&l.imagem, t) };
+                Ok(())
+            });
+            if let Err(e) = r {
+                log!("video: a ultima imagem nao veio: {e}");
+            }
+        }
+    }
+
     /// O jogo ocupando a tela vem pela captura da AMD. Falso: este quadro é do Windows, que também diz onde está o mouse
     /// de quem grava a tela inteira.
     fn pela_amd(&self, c: &mut Copias, agora: i64) -> bool {
@@ -1261,6 +1296,11 @@ fn session(cfg: &VideoConfig, ring: Option<&Mutex<Ring>>, stop: &AtomicBool, sta
         }
     };
 
+    let mut quer_direto = uso != Uso::Live && encoder.as_ref().is_some_and(H264Encoder::da_amd) && crate::amd::pode(&device, "direto");
+    let mut direto: Option<Arc<crate::amd::Codificador>> = None;
+    let mut indo_direto = false;
+    let (mut conferido, mut outro_cabecalho) = (false, false);
+
     while !stop.load(Ordering::Relaxed) {
         // A pessoa trocou o que aparece.
         let quer = mostrar::atual(uso);
@@ -1282,7 +1322,65 @@ fn session(cfg: &VideoConfig, ring: Option<&Mutex<Ring>>, stop: &AtomicBool, sta
 
         // 1. Grab the newest desktop image if there is one.
         leitor.quer.store([Some(&cena), proxima.as_ref()].into_iter().flatten().map(Cena::precisa).max().unwrap_or(NADA), Ordering::Relaxed);
-        if !tela.buscar()? {
+        let pts = start + (tick as f64 * interval) as i64;
+        let pode = quer_direto && proxima.is_none() && pending.is_none()
+            && cena.olhar.as_ref().is_some_and(|o| o.pela_tela)
+            && !crate::camera::na_imagem(uso)
+            && !crate::previa::querem(uso);
+        let foi_direto = pode && {
+            if !indo_direto {
+                // O que já foi entregue sai antes, para os quadros ficarem em ordem.
+                let fim = clock::now() + SECOND / 20;
+                while encoder.as_ref().is_some_and(|e| !e.vazio()) && clock::now() < fim {
+                    encoder.as_mut().unwrap().poll(&mut on_packet, &mut on_seq)?;
+                    crate::rt::thread::sleep_ms(1);
+                }
+                if let Some(d) = &direto {
+                    d.comecar();
+                }
+            }
+            let antes = direto.as_ref().map(Arc::as_ptr);
+            let r = tela.direto(&leitor, &mut direto, &settings, pts, interval as i64);
+            conferido &= direto.as_ref().map(Arc::as_ptr) == antes;
+            r.unwrap_or_else(|e| {
+                log!("video: o caminho direto fica desligado: {e}");
+                (quer_direto, direto) = (false, None);
+                false
+            })
+        };
+        if let Some(d) = &direto {
+            let fim = clock::now() + SECOND / 20;
+            loop {
+                d.ler(|pts, key, data| {
+                    // O arquivo tem um cabeçalho só, o do codificador comum: os quadros deste precisam abrir com ele.
+                    conferido |= encoder.as_ref().and_then(H264Encoder::sequence_header).is_some_and(|c| {
+                        if cfg!(debug_assertions) && !conferido {
+                            log!("video: cabecalho igual ao comum: {}", data.windows(c.len()).take(64).any(|x| x == c));
+                        }
+                        crate::mux::mesmo_cabecalho(&c, data)
+                    });
+                    if conferido {
+                        on_packet(crate::ring::Packet { pts, key, data: data.to_vec() });
+                    } else {
+                        outro_cabecalho = true;
+                    }
+                })?;
+                if foi_direto || !indo_direto || d.vazio() || clock::now() > fim {
+                    break;
+                }
+                crate::rt::thread::sleep_ms(1);
+            }
+        }
+        if core::mem::take(&mut outro_cabecalho) {
+            log!("video: o caminho direto fica desligado: outro cabecalho");
+            (direto, quer_direto) = (None, false);
+        }
+        if indo_direto && !foi_direto {
+            encoder.as_ref().inspect(|e| e.comecar());
+            tela.voltar(&leitor);
+        }
+        indo_direto = foi_direto;
+        if !foi_direto && !tela.buscar()? {
             return Ok(Session::ModeChanged);
         }
         let copiada = leitor.copiada.load(Ordering::Relaxed);
@@ -1372,9 +1470,8 @@ fn session(cfg: &VideoConfig, ring: Option<&Mutex<Ring>>, stop: &AtomicBool, sta
         if let Some(e) = &mut encoder {
             e.poll(&mut on_packet, &mut on_seq)?;
         }
-        let pts = start + (tick as f64 * interval) as i64;
         // Só para a prévia, metade dos quadros basta.
-        if (copiada > 0 || da_janela) && (encoder.is_some() || live.is_some() || tick % 2 == 0) {
+        if !foi_direto && (copiada > 0 || da_janela) && (encoder.is_some() || live.is_some() || tick % 2 == 0) {
             if pending.take().is_some() {
                 // The encoder never got to the last one.
                 dropped += 1;

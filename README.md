@@ -83,7 +83,9 @@ Lives feitas no mesmo dia, todas a 60 quadros por segundo e sem cair. As duas pr
 - **Alt+Tab:** foram 20 nas quatro primeiras lives, e o jogo continuou no ar em todos.
 - **Clipe durante a live:** 2 minutos do RedM em 1080p60 ficaram com 189 MB, com o som do jogo e o microfone em faixas separadas.
 
-Ainda não medimos quanto o FPS do jogo muda, nem o uso em placas NVIDIA e Intel ou em PCs mais simples. Se você testar em outro PC, conte o resultado em [Issues](https://github.com/Limazovisk/afterclutch/issues).
+- **FPS do jogo em placa AMD (1.9.0):** em um jogo de teste a 208 quadros por segundo, na RX 7600, guardar clipes tirava cerca de 11 e agora tira cerca de 3. Vale com o jogo ocupando a tela. O ganho é menor com webcam, com a prévia aberta, com clipe e gravação ao mesmo tempo ou com o vídeo em tamanho diferente do da tela. Na live, só a captura ficou mais leve.
+
+Ainda não medimos o FPS e o uso em outras placas AMD, em NVIDIA e Intel ou em PCs mais simples. Se você testar em outro PC, conte o resultado em [Issues](https://github.com/Limazovisk/afterclutch/issues).
 
 ## Código aberto e anti-cheat
 
@@ -112,4 +114,4 @@ Para compilar ou entender o código: [DESENVOLVIMENTO.md](DESENVOLVIMENTO.md).
 O AfterClutch é distribuído pela [licença MIT](LICENSE).
 
 
-O instalador inclui o [FFmpeg](https://ffmpeg.org) 9.1 (GPL v3, [código-fonte](https://github.com/FFmpeg/FFmpeg/commit/74e4393595)), montado por [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), e partes do [bufferless](https://github.com/veyzyn/bufferless) (MIT). Os textos completos ficam na pasta `licencas` do programa.
+O instalador inclui o [FFmpeg](https://ffmpeg.org) 9.1 (GPL v3, [código-fonte](https://github.com/FFmpeg/FFmpeg/commit/74e4393595)), montado por [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), e partes do [bufferless](https://github.com/veyzyn/bufferless) (MIT). A captura em placas AMD segue os arquivos públicos do [AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF) (MIT). Os textos completos ficam na pasta `licencas` do programa.

@@ -1,6 +1,7 @@
 //! A captura de tela e o codificador das placas AMD, pelo AMF, que vem com o driver. A captura ("AMD Direct Capture") não
 //! entra no jogo e, ao contrário da cópia de tela do Windows, não tira dele o caminho direto até o monitor. Em um jogo de
-//! teste a 208 FPS, o programa inteiro tirava 11 FPS pelo caminho comum e tira 4,6 por aqui. Sem placa AMD, nada disto é carregado.
+//! teste a 208 FPS, o programa inteiro tirava 11 FPS pelo caminho comum, 4,9 por aqui e tira 2,6 com a imagem indo da captura
+//! direto para o codificador. Sem placa AMD, nada disto é carregado.
 //!
 //! Só as funções usadas aqui são declaradas; a posição de cada uma na tabela vem de `AMF/amf/public/include` (MIT).
 
@@ -8,11 +9,11 @@ use crate::prelude::*;
 
 use core::ffi::c_void;
 use core::mem::ManuallyDrop;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use alloc::sync::Arc;
-use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, HMODULE};
+use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D11::{D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D};
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM};
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DRIVER_INTERNAL_ERROR, IDXGIAdapter1, IDXGIDevice, IDXGIKeyedMutex,
     IDXGIResource,
@@ -60,6 +61,12 @@ impl Objeto {
         let mut p = core::ptr::null_mut();
         certo(unsafe { self.f::<unsafe extern "system" fn(*mut c_void, *const u8, *mut *mut c_void) -> i32>(2)(self.0 as _, tipo.as_ptr(), &mut p) }, "tipo")?;
         Ok(Objeto(p as _))
+    }
+
+    /// Mais um dono do mesmo objeto.
+    fn outra(&self) -> Objeto {
+        unsafe { self.simples::<i32>(0) };
+        Objeto(self.0)
     }
 
     /// O que a captura ou o codificador tem pronto.
@@ -114,7 +121,19 @@ fn par(tipo: i32, a: u32, b: u32) -> Valor {
 /// Uma parte do AMF (a captura ou o codificador) ligada à nossa placa.
 struct Parte {
     parte: Objeto,
-    contexto: Objeto,
+    contexto: Arc<Contexto>,
+}
+
+/// A ligação do AMF com a placa. A captura e o codificador podem dividir uma.
+struct Contexto(Objeto);
+
+unsafe impl Send for Contexto {}
+unsafe impl Sync for Contexto {}
+
+impl Drop for Contexto {
+    fn drop(&mut self) {
+        unsafe { self.0.simples::<i32>(13) };
+    }
 }
 
 /// O AMF aceita ser usado de qualquer linha, e cada parte só é usada por uma de cada vez.
@@ -122,15 +141,13 @@ unsafe impl Send for Parte {}
 
 impl Drop for Parte {
     fn drop(&mut self) {
-        unsafe {
-            self.parte.simples::<i32>(19);
-            self.contexto.simples::<i32>(13);
-        }
+        unsafe { self.parte.simples::<i32>(19) };
     }
 }
 
 impl Parte {
-    fn nova(device: &ID3D11Device, nome: PCWSTR) -> Result<Self> {
+    /// `contexto`: o de outra parte, ligado a esta mesma placa.
+    fn nova(device: &ID3D11Device, nome: PCWSTR, contexto: Option<Arc<Contexto>>) -> Result<Self> {
         unsafe {
             // Fica carregada até o programa fechar.
             let dll: HMODULE = LoadLibraryExW(w!("amfrt64.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
@@ -140,11 +157,17 @@ impl Parte {
             certo(inicio(VERSAO, &mut p), "inicio")?;
             // A fábrica é do próprio AMF: não é devolvida.
             let fabrica = ManuallyDrop::new(Objeto(p as _));
-            certo(fabrica.f::<unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32>(0)(fabrica.0 as _, &mut p), "contexto")?;
-            let contexto = Objeto(p as _);
-            certo(contexto.f::<unsafe extern "system" fn(*mut c_void, *mut c_void, i32) -> i32>(18)(contexto.0 as _, device.as_raw(), DX11_1), "placa")?;
+            let contexto = match contexto {
+                Some(c) => c,
+                None => {
+                    certo(fabrica.f::<unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32>(0)(fabrica.0 as _, &mut p), "contexto")?;
+                    let c = Contexto(Objeto(p as _));
+                    certo(c.0.f::<unsafe extern "system" fn(*mut c_void, *mut c_void, i32) -> i32>(18)(c.0.0 as _, device.as_raw(), DX11_1), "placa")?;
+                    Arc::new(c)
+                }
+            };
             let criar = fabrica.f::<unsafe extern "system" fn(*mut c_void, *mut c_void, PCWSTR, *mut *mut c_void) -> i32>(1);
-            certo(criar(fabrica.0 as _, contexto.0 as _, nome, &mut p), "parte")?;
+            certo(criar(fabrica.0 as _, contexto.0.0 as _, nome, &mut p), "parte")?;
             Ok(Self { parte: Objeto(p as _), contexto })
         }
     }
@@ -201,7 +224,7 @@ struct Captura(Parte);
 impl Captura {
     /// `monitor` é a posição da tela na placa.
     fn abrir(device: &ID3D11Device, monitor: u32) -> Result<Self> {
-        let p = Parte::nova(device, w!("AMFDisplayCapture"))?;
+        let p = Parte::nova(device, w!("AMFDisplayCapture"), None)?;
         unsafe {
             p.parte.ajustar(w!("MonitorIndex"), inteiro(monitor as i64))?;
             p.parte.ajustar(w!("FrameRate"), par(7, 60, 1))?;
@@ -215,7 +238,7 @@ impl Captura {
     }
 
     /// Mostra a imagem de agora. Com a placa lotada, espera até uns 15 ms por ela.
-    fn ler(&mut self, usar: impl FnOnce(&ID3D11Texture2D) -> Result<()>) -> Result<bool> {
+    fn ler(&mut self, usar: impl FnOnce(&Objeto, &ID3D11Texture2D) -> Result<()>) -> Result<bool> {
         unsafe {
             let Some(dado) = self.0.parte.pronto()? else { return Ok(false) };
             let imagem = dado.como(&SUPERFICIE)?;
@@ -225,7 +248,7 @@ impl Captura {
                 return Err(Error::new(E_FAIL, "AMF: imagem vazia"));
             }
             let textura = ManuallyDrop::new(Objeto(plano as _)).simples::<*mut c_void>(4);
-            usar(ID3D11Texture2D::from_raw_borrowed(&textura).ok_or_else(|| Error::new(E_FAIL, "AMF: imagem sem textura"))?)?;
+            usar(&imagem, ID3D11Texture2D::from_raw_borrowed(&textura).ok_or_else(|| Error::new(E_FAIL, "AMF: imagem sem textura"))?)?;
             Ok(true)
         }
     }
@@ -258,6 +281,13 @@ impl Dividida {
 /// Uma é a mais nova, outra pode estar sendo lida, e a terceira recebe a próxima.
 const DIVIDIDAS: usize = 3;
 
+struct Pedido {
+    para: Arc<Codificador>,
+    pts: i64,
+    duracao: i64,
+    tela: RECT,
+}
+
 #[derive(Default)]
 struct Mural {
     /// Endereços das imagens, para abrir na outra conexão. Mudam junto com a medida ou o formato.
@@ -268,6 +298,13 @@ struct Mural {
     numero: u64,
     /// Quando a mais nova foi pedida à placa.
     quando: i64,
+    formato: DXGI_FORMAT,
+    /// Quadros que vão da captura para o codificador, sem passar por mais ninguém.
+    diretos: Vec<Pedido>,
+    /// Alguém quer a última imagem que foi direto.
+    quer_ultima: bool,
+    /// O codificador recusou a imagem da captura, que segue inteira.
+    recusa: Option<Error>,
     erro: Option<Error>,
 }
 
@@ -309,6 +346,8 @@ pub struct Direta {
     abertas: Vec<Dividida>,
     troca: u32,
     visto: u64,
+    device: ID3D11Device,
+    contexto: Arc<Contexto>,
 }
 
 impl Drop for Direta {
@@ -330,6 +369,7 @@ impl Direta {
         let (device, context) = crate::capture::criar(&placa)?;
         let comum = Arc::new(Comum { mural: Mutex::default(), parar: AtomicBool::new(false), pedido: Sinal::novo()?, chegou: Sinal::novo()? });
         let captura = Captura::abrir(&device, monitor)?;
+        let (contexto, dele) = (captura.0.contexto.clone(), device.clone());
         let c = comum.clone();
         let linha = std::thread::spawn(move || {
             unsafe {
@@ -340,7 +380,54 @@ impl Direta {
                 c.chegou.dar();
             }
         });
-        Ok(Self { comum, linha: Some(linha), abertas: vec![], troca: 0, visto: 0 })
+        Ok(Self { comum, linha: Some(linha), abertas: vec![], troca: 0, visto: 0, device: dele, contexto })
+    }
+
+    /// Um codificador que recebe a imagem como ela sai da captura. Só quando ela já vem no formato que ele lê.
+    pub fn codificador(&self, s: &crate::encoder::EncoderSettings) -> Result<Option<Arc<Codificador>>> {
+        if self.comum.mural.lock().formato != DXGI_FORMAT_B8G8R8A8_UNORM {
+            return Ok(None);
+        }
+        let c = Codificador::novo(&self.device, s, Some(self.contexto.clone()))?;
+        // Sem isto no próprio codificador, a conversão seria feita na parte da placa que o jogo usa.
+        if !c.converte() {
+            return Err(Error::new(E_FAIL, "o codificador desta placa nao converte as cores"));
+        }
+        Ok(Some(Arc::new(c)))
+    }
+
+    /// Este codificador ainda é o desta captura? Ela pode ter sido aberta de novo.
+    pub fn minha(&self, c: &Codificador) -> bool {
+        Arc::ptr_eq(&self.contexto, &c.p.contexto)
+    }
+
+    /// Pede um quadro, que vai da captura para este codificador enquanto o jogo ocupar a tela. Um erro da captura em si
+    /// aparece na próxima leitura comum.
+    pub fn direto(&self, para: &Arc<Codificador>, pts: i64, duracao: i64, tela: RECT) -> Result<bool> {
+        let mut m = self.comum.mural.lock();
+        if let Some(e) = m.recusa.take() {
+            return Err(e);
+        }
+        if m.erro.is_some() {
+            return Ok(false);
+        }
+        m.diretos.push(Pedido { para: para.clone(), pts, duracao, tela });
+        drop(m);
+        self.comum.pedido.dar();
+        Ok(true)
+    }
+
+    /// A última imagem que foi direto, para o vídeo continuar dela por outro caminho.
+    pub fn ultima(&mut self, device: &ID3D11Device, usar: impl FnOnce(&ID3D11Texture2D) -> Result<()>) -> Result<bool> {
+        self.comum.mural.lock().quer_ultima = true;
+        self.comum.pedido.dar();
+        for _ in 0..20 {
+            self.comum.chegou.esperar(5);
+            if !self.comum.mural.lock().quer_ultima {
+                break;
+            }
+        }
+        self.pegar(device, usar)
     }
 
     /// Mostra a imagem mais nova e pede a próxima. Falso: nenhuma nova ainda.
@@ -350,6 +437,10 @@ impl Direta {
             // Com folga na placa, a de agora chega antes disto.
             self.comum.chegou.esperar(4);
         }
+        self.pegar(device, usar)
+    }
+
+    fn pegar(&mut self, device: &ID3D11Device, usar: impl FnOnce(&ID3D11Texture2D) -> Result<()>) -> Result<bool> {
         let (vez, enderecos) = {
             let mut m = self.comum.mural.lock();
             if let Some(e) = m.erro.take() {
@@ -388,13 +479,47 @@ impl Direta {
 fn capturar(c: &Comum, mut captura: Captura, device: &ID3D11Device, context: &ID3D11DeviceContext) -> Result<()> {
     let mut imagens: Vec<Dividida> = vec![];
     let mut feita = (0, 0, DXGI_FORMAT::default());
+    // A última imagem que foi direto para um codificador.
+    let mut ultima: Option<(Objeto, ID3D11Texture2D)> = None;
     while !c.parar.load(Ordering::Relaxed) {
         c.pedido.esperar(1000);
         if c.parar.load(Ordering::Relaxed) {
             break;
         }
         let quando = clock::now();
-        captura.ler(|t| {
+        let (diretos, quer_ultima) = {
+            let mut m = c.mural.lock();
+            (core::mem::take(&mut m.diretos), m.quer_ultima)
+        };
+        if !diretos.is_empty() {
+            captura.ler(|imagem, t| {
+                // O jogo pode ter saído enquanto a placa copiava: vale a imagem de antes, e nunca o que entrou na frente.
+                let nova = diretos.iter().all(|d| crate::jogo::ocupa(&d.tela));
+                if nova {
+                    ultima = Some((imagem.outra(), t.clone()));
+                }
+                let Some((imagem, t)) = &ultima else { return Ok(()) };
+                for (i, d) in diretos.iter().enumerate() {
+                    // A hora fica guardada na imagem: a que se repete vai em outra, sobre a mesma textura.
+                    let r = match (d.para.cabe(), nova && i == 0) {
+                        _ if cfg!(debug_assertions) && std::env::var("CORTA_SEM_AMD").is_ok_and(|x| x == "recusa") => Err(Error::new(E_FAIL, "recusa de teste")),
+                        (false, _) => Ok(false),
+                        (_, true) => d.para.entregar(imagem, d.pts, d.duracao),
+                        _ => d.para.enviar(t, d.pts, d.duracao),
+                    };
+                    match r {
+                        Ok(true) => {}
+                        Ok(false) => log!("encoder: full, a frame was left out"),
+                        Err(e) => c.mural.lock().recusa = Some(e),
+                    }
+                }
+                Ok(())
+            })?;
+            if !quer_ultima {
+                continue;
+            }
+        }
+        let mut publicar = |t: &ID3D11Texture2D| {
             let mut d = D3D11_TEXTURE2D_DESC::default();
             unsafe { t.GetDesc(&mut d) };
             let trocou = feita != (d.Width, d.Height, d.Format);
@@ -417,11 +542,20 @@ fn capturar(c: &Comum, mut captura: Captura, device: &ID3D11Device, context: &ID
                 }
                 m.troca += 1;
             }
-            m.nova = livre;
+            (m.nova, m.formato) = (livre, d.Format);
             m.numero += 1;
             m.quando = quando;
             Ok(())
-        })?;
+        };
+        if quer_ultima {
+            if let Some((_, t)) = ultima.take() {
+                publicar(&t)?;
+            }
+            c.mural.lock().quer_ultima = false;
+        } else {
+            ultima = None;
+            captura.ler(|_, t| publicar(t))?;
+        }
         c.chegou.dar();
     }
     Ok(())
@@ -432,12 +566,23 @@ const DENTRO: u32 = 10;
 
 pub struct Codificador {
     p: Parte,
-    dentro: u32,
+    dentro: AtomicU32,
+    /// O próximo quadro começa um trecho: o vídeo vinha de outro codificador.
+    comecar: AtomicBool,
 }
+
+/// Uma linha entrega os quadros e outra recebe o que ficou pronto, como o AMF permite.
+unsafe impl Sync for Codificador {}
 
 impl Codificador {
     pub fn abrir(device: &ID3D11Device, s: &crate::encoder::EncoderSettings) -> Result<Self> {
-        let p = Parte::nova(device, w!("AMFVideoEncoderVCE_AVC"))?;
+        Self::novo(device, s, None)
+    }
+
+    /// `da_captura`: recebe as cores da tela, e o próprio codificador as converte.
+    fn novo(device: &ID3D11Device, s: &crate::encoder::EncoderSettings, da_captura: Option<Arc<Contexto>>) -> Result<Self> {
+        let rgb = da_captura.is_some();
+        let p = Parte::nova(device, w!("AMFVideoEncoderVCE_AVC"), da_captura)?;
         unsafe {
             let a = |nome, v| p.parte.ajustar(nome, v);
             a(w!("Usage"), inteiro(0))?;
@@ -456,23 +601,35 @@ impl Codificador {
                 a(n, inteiro(1))?;
             }
             a(w!("FullRangeColor"), sim_ou_nao(false))?;
+            if rgb {
+                a(w!("InColorProfile"), inteiro(7))?;
+                a(w!("InputFullRangeColor"), sim_ou_nao(true))?;
+            }
         }
-        p.abrir(1, s.width, s.height)?;
-        Ok(Self { p, dentro: 0 })
+        p.abrir(if rgb { 3 } else { 1 }, s.width, s.height)?;
+        Ok(Self { p, dentro: AtomicU32::new(0), comecar: AtomicBool::new(false) })
     }
 
     pub fn cabe(&self) -> bool {
-        self.dentro < DENTRO
+        self.dentro.load(Ordering::Relaxed) < DENTRO
     }
 
     /// Entrega um quadro. Falso: o codificador estava cheio, e ele ficou de fora.
-    pub fn enviar(&mut self, textura: &ID3D11Texture2D, pts: i64, duracao: i64) -> Result<bool> {
+    pub fn enviar(&self, textura: &ID3D11Texture2D, pts: i64, duracao: i64) -> Result<bool> {
         unsafe {
-            let c = &self.p.contexto;
+            let c = &self.p.contexto.0;
             let mut p = core::ptr::null_mut();
             let f = c.f::<unsafe extern "system" fn(*mut c_void, *mut c_void, *mut *mut c_void, *mut c_void) -> i32>(49);
             certo(f(c.0 as _, textura.as_raw(), &mut p, core::ptr::null_mut()), "imagem")?;
-            let imagem = Objeto(p as _);
+            self.entregar(&Objeto(p as _), pts, duracao)
+        }
+    }
+
+    fn entregar(&self, imagem: &Objeto, pts: i64, duracao: i64) -> Result<bool> {
+        unsafe {
+            if self.comecar.swap(false, Ordering::Relaxed) {
+                imagem.ajustar(w!("ForcePictureType"), inteiro(2))?;
+            }
             imagem.f::<unsafe extern "system" fn(*mut c_void, i64)>(19)(imagem.0 as _, pts);
             imagem.f::<unsafe extern "system" fn(*mut c_void, i64)>(21)(imagem.0 as _, duracao);
             match self.p.parte.f::<unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32>(22)(self.p.parte.0 as _, imagem.0 as _) {
@@ -480,16 +637,33 @@ impl Codificador {
                 r => certo(r, "envio")?,
             }
         }
-        self.dentro += 1;
+        self.dentro.fetch_add(1, Ordering::Relaxed);
         Ok(true)
     }
 
+    /// O próprio codificador passa as cores da tela para as do vídeo?
+    fn converte(&self) -> bool {
+        unsafe {
+            let mut p = core::ptr::null_mut();
+            let r = self.p.parte.f::<unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32>(26)(self.p.parte.0 as _, &mut p);
+            r == 0 && !p.is_null() && Objeto(p as _).propriedade(w!("ColorConversion")).is_ok_and(|v| v.tipo == 2 && v.dados[0] == 0)
+        }
+    }
+
+    pub fn comecar(&self) {
+        self.comecar.store(true, Ordering::Relaxed);
+    }
+
+    pub fn vazio(&self) -> bool {
+        self.dentro.load(Ordering::Relaxed) == 0
+    }
+
     /// Entrega o que ficou pronto: o momento, se começa um trecho, e os dados.
-    pub fn ler(&mut self, mut usar: impl FnMut(i64, bool, &[u8])) -> Result<()> {
+    pub fn ler(&self, mut usar: impl FnMut(i64, bool, &[u8])) -> Result<()> {
         unsafe {
             while let Some(dado) = self.p.parte.pronto()? {
                 let b = dado.como(&PACOTE)?;
-                self.dentro = self.dentro.saturating_sub(1);
+                let _ = self.dentro.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
                 let inteiro = b.propriedade(w!("OutputDataType")).is_ok_and(|v| v.dados[0] as i64 == 0);
                 usar(b.simples::<i64>(20), inteiro, b.bytes());
             }

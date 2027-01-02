@@ -181,6 +181,20 @@ impl H264Encoder {
         }
     }
 
+    pub fn da_amd(&self) -> bool {
+        self.amd.is_some()
+    }
+
+    /// Nada entregue e ainda por sair.
+    pub fn vazio(&self) -> bool {
+        self.amd.as_ref().is_none_or(crate::amd::Codificador::vazio)
+    }
+
+    /// O próximo quadro começa um trecho.
+    pub fn comecar(&self) {
+        self.amd.as_ref().inspect(|a| a.comecar());
+    }
+
     pub fn sequence_header(&self) -> Option<Vec<u8>> {
         self.amd.as_ref().map_or_else(|| self.windows.as_ref().and_then(DoWindows::sequence_header), crate::amd::Codificador::cabecalho)
     }
