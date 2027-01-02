@@ -476,7 +476,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
           <div id="aj-atalhos" data-aj>
             <h1>Atalhos</h1><p class="sub">Clique em um atalho e aperte a tecla nova ou um botão do mouse. Esc cancela.</p>
             <div class="cartao"><h2>Durante o jogo</h2>
-              <div class="linha-aj"><div><b>Salvar clipe</b><span class="sub">Guarda os últimos segundos. Uma tecla deixa de funcionar nos outros programas enquanto os clipes estão ligados. Um botão do mouse continua, e só salva com o jogo na frente.</span></div><button class="bt" data-ouvir="salvar"></button></div>
+              <div class="linha-aj"><div><b>Salvar clipe</b><span class="sub">Guarda os últimos segundos. Uma tecla deixa de funcionar nos outros programas enquanto os clipes estão ligados. Um botão do mouse continua, e só salva com o jogo na frente.</span></div><button class="bt" data-ouvir="salvar" data-novo="1.8.0 atalho-mouse" data-dica="Agora aceita o botão do meio e os laterais do mouse"></button></div>
               <div class="linha-aj"><div><b>Segurar para falar</b><span class="sub" id="g-falar-d"></span></div><button class="bt" data-ouvir="falar"></button></div>
               <div class="linha-aj"><div><b>Silenciar o microfone na live</b><span class="sub">Aperte de novo para voltar a falar. O clipe continua com a sua voz.</span></div><button class="bt" data-ouvir="mudo"></button></div>
             </div>
@@ -1764,6 +1764,11 @@ setTimeout(olharVersao, 3000); setInterval(olharVersao, 6 * 3600e3); telaVersao(
 // ---------- o que há de novo ----------
 // Aparece uma vez depois de atualizar. A cada versão, escreva aqui o que mudou, da mais nova para a mais antiga.
 const NOVIDADES = [
+  { v: '1.8.0', itens: [
+    ['som', 'Som no Windows 10', 'O jogo, o Discord, o navegador e os outros programas não saíam nos clipes, nas gravações e na live do Windows 10. Foi corrigido. Se algum ainda faltar, avise pelo contato da tela inicial.'],
+    ['teclado', 'Clipe com o botão do mouse', 'Em Atalhos, escolha o botão do meio ou um dos laterais para salvar clipe, gravar ou silenciar o microfone na live.'],
+    ['github', 'Contato', 'No canto de baixo da tela inicial: o GitHub abre no navegador e o nome no Discord é copiado com um clique.'],
+  ] },
   { v: '1.7.0', itens: [
     ['som', 'Um som para cada', 'Dois navegadores, dois jogos ou dois microfones? Escolha um por um. Na gravação e na live, em Mixer > Escolher os sons, com volume próprio; nos clipes, em Áudio.'],
     ['ajustes', 'Ajustes separados', 'Clipes, gravação e live têm cada um a sua imagem, qualidade, sons e webcam. Mexer em um não muda nem interrompe os outros.'],
