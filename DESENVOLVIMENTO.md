@@ -107,6 +107,10 @@ Lista os vídeos de `Vídeos\Clipes` (gravados por ele) e `Vídeos\Ascent`, e sa
 - Notificação no canto superior direito por 3 segundos (`gravador/src/notificacao.rs`). Não rouba o foco, não recebe cliques e
   fica fora da captura. Em tela cheia exclusiva pode não aparecer. Para vê-la no clipe em teste: `CORTA_AVISO_NO_CLIPE=1`.
   `CORTA_DESENHO=<pasta> cargo test` grava o desenho e os sons para conferir.
+- Atalhos (`atalho`, em `lib.rs`): tecla por `RegisterHotKey`; botão do mouse por consulta a cada 15 ms (`mouse.rs`), só com um escolhido e, para clipe e
+  gravação, só com o jogo na frente. Nada de gancho de mouse nem entrada bruta: pesam a cada movimento e parecem trapaça para o anti-cheat.
+- No Windows 10 (19041 em diante), o som de um programa abre como no OBS: com evento e sem conversão (`som_do_windows_10`, em `audio.rs`).
+  Até a 1.7.0, a checagem exigia a compilação 20348 e o clipe saía só com o microfone. `CORTA_SOM10=1` testa esse caminho no Windows 11.
 - Som: jogo, Discord, microfone, navegador e outros programas com som. A faixa 1 mistura só o que foi escolhido;
   depois vem uma faixa por escolha.
 - Jogos: reconhece sozinho pela pasta da loja, pela lista do Modo de Jogo do Windows ou pela tela cheia exclusiva. O que

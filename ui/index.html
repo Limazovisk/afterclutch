@@ -48,6 +48,7 @@ nav { flex: 1; display: flex; flex-direction: column; gap: 1px; min-height: 0; o
 .ir[aria-current=true] { background: var(--alto); color: var(--texto); }
 .ir span { margin-left: auto; color: var(--suave); font-size: 12px; font-weight: 400; }
 .ir svg { width: 14px; height: 14px; }
+.contato .grupo { padding-top: 12px; }
 .grupo { padding: 20px 9px 6px; color: var(--suave); font-size: 12.5px; }
 .espaco { flex: 1; }
 .dentro { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 32px 8px 8px 0; }
@@ -349,6 +350,7 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
   <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10.2 11v5.5M13.8 11v5.5"/></symbol>
   <symbol id="i-pasta" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 5.5A2 2 0 0 0 13.5 4H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 1.5 2"/></symbol>
+  <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
   <symbol id="i-discord" viewBox="0 0 24 24"><path d="M4 6.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5L7 20v-3.5H6a2 2 0 0 1-2-2zM9 10.5h.01M12 10.5h.01M15 10.5h.01"/></symbol>
   <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4V5.5l-4.5 4zM16 9.5l5 5M21 9.5l-5 5"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></symbol>
@@ -396,6 +398,11 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
       <div class="grupo">Aplicativo</div>
       <button class="ir" data-ir="aj-inicio"><svg><use href="#i-janela"/></svg>Inicialização</button>
     </nav>
+    <div class="contato" id="contato">
+      <div class="grupo">Contato</div>
+      <button class="ir" id="c-github" title="Abrir meu GitHub no navegador"><svg><use href="#i-github"/></svg>GitHub<span>Limazovisk</span></button>
+      <button class="ir" id="c-discord" title="Copiar meu nome no Discord"><svg><use href="#i-discord"/></svg>Discord<span aria-live="polite">zkxxx10</span></button>
+    </div>
   </aside>
 
   <div class="dentro" data-arrasta>
@@ -467,9 +474,9 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
             <div class="cartao"><h2>Outros programas nos clipes</h2><div id="g-outros"></div></div>
           </div>
           <div id="aj-atalhos" data-aj>
-            <h1>Atalhos</h1><p class="sub">Clique em um atalho e aperte a tecla nova. Esc cancela.</p>
+            <h1>Atalhos</h1><p class="sub">Clique em um atalho e aperte a tecla nova ou um botão do mouse. Esc cancela.</p>
             <div class="cartao"><h2>Durante o jogo</h2>
-              <div class="linha-aj"><div><b>Salvar clipe</b><span class="sub">Guarda os últimos segundos. A tecla deixa de funcionar nos outros programas enquanto os clipes estão ligados.</span></div><button class="bt" data-ouvir="salvar"></button></div>
+              <div class="linha-aj"><div><b>Salvar clipe</b><span class="sub">Guarda os últimos segundos. Uma tecla deixa de funcionar nos outros programas enquanto os clipes estão ligados. Um botão do mouse continua, e só salva com o jogo na frente.</span></div><button class="bt" data-ouvir="salvar"></button></div>
               <div class="linha-aj"><div><b>Segurar para falar</b><span class="sub" id="g-falar-d"></span></div><button class="bt" data-ouvir="falar"></button></div>
               <div class="linha-aj"><div><b>Silenciar o microfone na live</b><span class="sub">Aperte de novo para voltar a falar. O clipe continua com a sua voz.</span></div><button class="bt" data-ouvir="mudo"></button></div>
             </div>
@@ -1279,7 +1286,7 @@ function ir(nova) {
   $('editor').hidden = !corte; $('app').hidden = corte;
   if (corte) return pedir();
   $('biblioteca').hidden = aj; $('ajustes').hidden = !aj;
-  $('menu-app').hidden = aj; $('menu-ajustes').hidden = !aj;
+  $('menu-app').hidden = $('contato').hidden = aj; $('menu-ajustes').hidden = !aj;
   document.querySelectorAll('.ir[data-ir]').forEach(b => b.setAttribute('aria-current', b.dataset.ir === nova && !(nova === 'clipes' && b.closest('#menu-ajustes'))));
   document.querySelectorAll('[data-aj]').forEach(d => { d.hidden = d.id !== nova; });
   $('painel').scrollTop = 0;
@@ -2092,6 +2099,15 @@ $('f-origem').onchange = e => filtrar({ origem: e.target.value });
 document.querySelectorAll('#visual button').forEach(b => { b.onclick = () => filtrar({ visual: b.dataset.v }); });
 $('recarregar').onclick = () => { recebidos = ''; mandar('listar'); };
 $('armazenamento').onclick = () => mandar('pasta');
+$('c-github').onclick = () => mandar('github');
+// O Discord não abre perfil pelo nome de usuário: o clique copia, para colar em "Adicionar amigo".
+$('c-discord').onclick = async () => {
+  const s = $('c-discord').querySelector('span');
+  let ok = true;
+  try { await navigator.clipboard.writeText('zkxxx10'); } catch { ok = false; }
+  s.textContent = ok ? 'Nome copiado' : 'zkxxx10';
+  clearTimeout(s.volta); s.volta = setTimeout(() => { s.textContent = 'zkxxx10'; }, 1800);
+};
 addEventListener('focus', () => mandar('listar'));
 
 // ---------- corte: botões, painéis e teclado ----------
@@ -2456,7 +2472,7 @@ function telaGravador() {
   document.querySelectorAll('.g-tecla').forEach(k => { k.textContent = grav.nome_tecla; });
   document.querySelectorAll('[data-ouvir]').forEach(b => {
     const q = b.dataset.ouvir, on = ouvindo === q;
-    b.textContent = on ? (q === 'falar' ? 'Aperte a tecla ou o botão…' : 'Aperte a tecla…') : { salvar: grav.nome_tecla, falar: grav.nome_mic_tecla, mudo: grav.nome_mudo_tecla, gravar: grav.nome_gravar_tecla, cortar: corte.nome }[q];
+    b.textContent = on ? (q === 'cortar' ? 'Aperte a tecla…' : 'Aperte a tecla ou o botão…') : { salvar: grav.nome_tecla, falar: grav.nome_mic_tecla, mudo: grav.nome_mudo_tecla, gravar: grav.nome_gravar_tecla, cortar: corte.nome }[q];
     b.classList.toggle('ouvindo', on);
   });
   document.querySelectorAll('[data-atalho-gravar]').forEach(b => b.setAttribute('aria-checked', grav.gravar_atalho));
@@ -2561,8 +2577,10 @@ document.addEventListener('keyup', e => {
 }, true);
 const BOTOES = { 1: [4, 'Botão do meio'], 2: [2, 'Botão direito'], 3: [5, 'Botão lateral 1'], 4: [6, 'Botão lateral 2'] };
 document.addEventListener('mousedown', e => {
-  if (ouvindo !== 'falar' || !BOTOES[e.button]) return;
+  if (!ouvindo || ouvindo === 'cortar' || !BOTOES[e.button]) return;
   e.preventDefault(); e.stopPropagation();
+  // No jogo, o direito é a mira: cada mirada salvaria um clipe.
+  if (e.button === 2 && ouvindo !== 'falar') return aviso('Escolha outro botão', 'O direito é a mira em quase todo jogo. Use o do meio ou um dos laterais.', '', 4000);
   escolher(BOTOES[e.button][0], modificadores(e), BOTOES[e.button][1]);
 }, true);
 // Os botões laterais não voltam de página aqui dentro.

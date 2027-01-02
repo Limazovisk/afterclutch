@@ -648,6 +648,10 @@ fn receber(app: &Arc<App>, texto: &str) {
             }
             let _ = Command::new("explorer.exe").arg(p).spawn();
         }
+        // Endereço fixo aqui: a página não escolhe o que abrir.
+        "github" => {
+            let _ = Command::new("explorer.exe").arg("https://github.com/Limazovisk").spawn();
+        }
         "escolher_pasta" => escolher_pasta(&app),
         "mostrar" => {
             if let Some(p) = escolhido(&app, &m) {
